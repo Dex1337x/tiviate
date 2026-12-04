@@ -1,0 +1,69 @@
+name: Build Tiviate Mod
+
+on:
+  workflow_dispatch:          # "Run workflow" button
+  push:                       # also builds whenever you upload a file
+    branches: [main]
+
+permissions:
+  contents: write             # to publish the APK as a download (GitHub Release)
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Apply the Tiviate Mod changes (tiviate-mod.patch)
+        run: |
+          git apply --whitespace=nowarn tiviate-mod.patch
+          git --no-pager diff --stat
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Signing key (from the KEYSTORE_B64 and KEYSTORE_PASSWORD secrets)
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASSWORD" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > tiviate-mod.jks
+            printf 'storeFile=tiviate-mod.jks\nstorePassword=%s\nkeyAlias=tiviatemod\nkeyPassword=%s\n' "$KEYSTORE_PASSWORD" "$KEYSTORE_PASSWORD" > keystore.properties
+            echo "Signing with your key: updates install over the previous version."
+          else
+            echo "::warning::No signing secrets: signed with a throwaway key, so each update needs the old app uninstalled first."
+          fi
+
+      - name: Build the APK (optimised release build)
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon :app:assembleRelease
+
+      - name: Upload the APK
+        uses: actions/upload-artifact@v5
+        with:
+          name: tiviate-mod-apk
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+
+      - name: Publish the APK at a fixed link
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp app/build/outputs/apk/release/*.apk tiviate-mod.apk
+          gh release delete latest --yes --cleanup-tag 2>/dev/null || true
+          gh release create latest tiviate-mod.apk --title "Tiviate Mod (latest build)" \
+            --notes "Built $(date -u '+%Y-%m-%d %H:%M UTC'). Install: https://github.com/${{ github.repository }}/releases/latest/download/tiviate-mod.apk"
+          echo "Download link: https://github.com/${{ github.repository }}/releases/latest/download/tiviate-mod.apk"
+
+      - name: Remove the key from the runner
+        if: always()
+        run: rm -f tiviate-mod.jks keystore.properties
