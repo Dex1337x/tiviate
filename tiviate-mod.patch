@@ -1,8 +1,37 @@
+diff --git a/NOTICE b/NOTICE
+index 9ae41e7..b91620c 100644
+--- a/NOTICE
++++ b/NOTICE
+@@ -14,3 +14,8 @@ This product includes software developed by third parties:
+ - ZXing (QR codes) — Apache License 2.0 — ZXing authors
+ 
+ Tiviate does not contain code, images or text from TiviMate or any other proprietary player.
++
++Tiviate Mod (a modified version of Tiviate) adds:
++- WireGuard tunnel library for Android (com.wireguard.android:tunnel), Apache License 2.0.
++- The Private Internet Access CA certificate (app/src/main/res/raw/pia_ca.crt) from
++  github.com/pia-foss/manual-connections, MIT License, Copyright (C) 2020 Private Internet Access, Inc.
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index 370e314..9d4f202 100644
+index 370e314..a98426f 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
-@@ -48,8 +48,18 @@ android {
+@@ -23,6 +23,15 @@ android {
+         testInstrumentationRunnerArguments["clearPackageData"] = "true"
+         // F-Droid builds (-Pfdroid) leave updates to F-Droid: no GitHub check and no install permission.
+         buildConfigField("boolean", "SELF_UPDATE", (!project.hasProperty("fdroid")).toString())
++        // Tiviate Mod: builds from your fork (-PmodBuild=<run number> -PupdateRepo=<owner/repo>) get a rising version,
++        // 0.7.7.<run>, and look for updates on that fork's GitHub Releases.
++        val modBuild = (project.findProperty("modBuild") as String?)?.toIntOrNull()
++        if (modBuild != null) {
++            versionCode = (versionCode ?: 1) * 1000 + modBuild
++            versionName = "$versionName.$modBuild"
++        }
++        val updateRepo = (project.findProperty("updateRepo") as String?) ?: "Amitk2108/tiviate"
++        buildConfigField("String", "UPDATE_REPO", "\"$updateRepo\"")
+     }
+     if (project.hasProperty("fdroid")) sourceSets["release"].manifest.srcFile("src/fdroid/AndroidManifest.xml")
+ 
+@@ -48,8 +57,17 @@ android {
      }
  
      buildTypes {
@@ -17,11 +46,31 @@ index 370e314..9d4f202 100644
 +            // Tiviate Mod: the optimised (R8) build is the one to install: its own app next to the official one,
 +            // signed with your key from keystore.properties, or the debug key when there is none.
 +            applicationIdSuffix = ".mod"
-+            versionNameSuffix = "-mod"
 +            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
              isMinifyEnabled = true
              isShrinkResources = true
              proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+@@ -117,6 +135,8 @@ dependencies {
+     implementation(libs.paging.runtime)
+     implementation(libs.paging.compose)
+     implementation(libs.okhttp)
++    // Tiviate Mod: the official WireGuard library for the PIA VPN.
++    implementation("com.wireguard.android:tunnel:1.0.20230706")
+     implementation(libs.work.runtime)
+     implementation(libs.datastore.preferences)
+     implementation(libs.media3.exoplayer)
+diff --git a/app/proguard-rules.pro b/app/proguard-rules.pro
+index 62575fa..efd38aa 100644
+--- a/app/proguard-rules.pro
++++ b/app/proguard-rules.pro
+@@ -8,3 +8,7 @@
+ -keep class androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer {
+     <init>(android.os.Handler, androidx.media3.exoplayer.audio.AudioRendererEventListener, androidx.media3.exoplayer.audio.AudioSink);
+ }
++
++# Tiviate Mod: WireGuard (PIA VPN) reaches its Go library through JNI; keep its classes as they are.
++-keep class com.wireguard.** { *; }
++-dontwarn com.wireguard.**
 diff --git a/app/src/debug/res/values/ic_launcher_background.xml b/app/src/debug/res/values/ic_launcher_background.xml
 new file mode 100644
 index 0000000..cf3b7e4
@@ -45,7 +94,7 @@ index 0000000..c083521
 +    <string name="app_name">Tiviate Mod</string>
 +</resources>
 diff --git a/app/src/main/java/app/tiviate/data/PhoneLink.kt b/app/src/main/java/app/tiviate/data/PhoneLink.kt
-index 6d92725..b2b16e4 100644
+index 6d92725..ca98324 100644
 --- a/app/src/main/java/app/tiviate/data/PhoneLink.kt
 +++ b/app/src/main/java/app/tiviate/data/PhoneLink.kt
 @@ -144,6 +144,9 @@ class PhoneLink(
@@ -66,7 +115,7 @@ index 6d92725..b2b16e4 100644
  </style></head><body><main><h1>Tiviate</h1><p>${h(intro)}</p>
  <form id="f">${field(t("Code shown on the TV"), "code", "text")}$fields
  <button type="submit">${h(t("Send to the TV"))}</button><div id="status" role="status"></div></form></main>
-@@ -205,13 +209,19 @@ input{box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid #2a
+@@ -205,13 +209,26 @@ input{box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid #2a
  button{padding:9px 12px;border:1px solid #2a3a52;border-radius:9px;background:#121c2e;color:#e8eef7;font-size:14px}
  button.main{background:#3fd0e0;color:#08131f;border:0;font-weight:600;padding:12px 18px}
  .row{display:flex;align-items:center;gap:6px;padding:10px 0;border-bottom:1px solid #1c2940;flex-wrap:wrap}.row .name{flex:1;min-width:140px}
@@ -83,18 +132,26 @@ index 6d92725..b2b16e4 100644
 +<h2>${h(t("TV guides"))}</h2><p>${h(t("Turn guides on or off and put them in order: when two guides have the same channel, the higher one wins."))}</p>
 +<div id="guides"></div>
 +<input id="guide" type="url" placeholder="https://…/guide.xml.gz" style="width:100%"> <button id="addGuide">${h(t("Add"))}</button> <button id="updateGuide">${h(t("Update guide now"))}</button>
++<h2>VPN (PIA)</h2><p>Only Tiviate Mod's traffic goes through PIA.</p>
++<div id="vpnState" class="count"></div>
++<input id="vpnUser" placeholder="PIA username" autocomplete="off" style="width:100%;margin:6px 0">
++<input id="vpnPass" type="password" placeholder="PIA password (leave empty to keep)" autocomplete="off" style="width:100%;margin:6px 0">
++<select id="vpnRegion" style="width:100%;margin:6px 0"></select>
++<label class="row"><input id="vpnAuto" type="checkbox"> <span class="name">Connect automatically when Tiviate Mod starts</span></label>
++<button id="vpnSave">Save</button> <button id="vpnConnect" class="main">Connect</button> <button id="vpnDisconnect">Disconnect</button>
 +<h2>${h(t("Playback and logos"))}</h2><div id="prefs"></div>
 +<button id="clearPics">${h(t("Clear picture cache"))}</button>
 +<h2>${h(t("Groups"))}</h2><div id="groups"></div>
  <h2>${h(t("Backup"))}</h2><p>${h(t("Copy this TV's setup to another TV: download the backup here, then restore it there."))}</p>
  <button id="backup">${h(t("Download backup"))}</button> <label><button id="restorePick">${h(t("Restore a backup"))}</button><input id="restoreFile" type="file" accept=".json,application/json" class="hide"></label></div>
  </main><script>
-@@ -252,9 +262,48 @@ async function showChannels(group, box) {
+@@ -252,9 +269,65 @@ async function showChannels(group, box) {
      box.append(row);
    }
  }
 +async function panel() {
 +  const s = await api('status');
++  showVpn(s);
 +  const acc = $('account'); acc.textContent = '';
 +  if (s.account) {
 +    const exp = s.account.expires ? new Date(s.account.expires).toLocaleDateString() : '-';
@@ -132,6 +189,22 @@ index 6d92725..b2b16e4 100644
 +    row.append(name, sel); prefs.append(row);
 +  }
 +}
++function showVpn(s) {
++  if (!s.vpn) return;
++  const v = s.vpn;
++  $('vpnState').textContent = v.state === 'ON' ? 'Connected' + (v.where ? ' · ' + v.where : '') : v.state === 'CONNECTING' ? 'Connecting…' : 'Not connected' + (v.message ? ': ' + v.message : '');
++  if (document.activeElement !== $('vpnUser')) $('vpnUser').value = v.user || '';
++  $('vpnPass').placeholder = v.hasPass ? 'PIA password (saved - leave empty to keep)' : 'PIA password';
++  $('vpnAuto').checked = !!v.auto;
++  const sel = $('vpnRegion'); sel.textContent = '';
++  [{ id: 'auto', name: 'Auto (fastest)' }].concat(s.regions || []).forEach(r => {
++    const o = document.createElement('option'); o.value = r.id; o.textContent = r.name; o.selected = r.id === v.region; sel.append(o);
++  });
++}
++async function vpnSave() {
++  await api('vpnSave', { user: $('vpnUser').value.trim(), pass: $('vpnPass').value, region: $('vpnRegion').value, auto: $('vpnAuto').checked ? '1' : '0' });
++  $('vpnPass').value = '';
++}
  async function open() {
    if (!code) code = $('code').value.trim();
 -  try { await groups(); $('login').classList.add('hide'); $('app').classList.remove('hide'); say(''); } catch (x) { if (x !== 0) say(${js(t("Couldn't reach the TV. Is the phone on the same Wi-Fi?"))}); code = ''; }
@@ -139,20 +212,28 @@ index 6d92725..b2b16e4 100644
  }
  $('open').onclick = () => { code = $('code').value.trim(); open(); };
  $('backup').onclick = async () => {
-@@ -265,8 +314,10 @@ $('addGuide').onclick = async () => {
+@@ -265,8 +338,18 @@ $('addGuide').onclick = async () => {
    const url = $('guide').value.trim(); if (!url) return;
    const r = await api('addGuide', { url });
    say(r.ok ? ${js(t("Guide link added. It loads with the next guide update."))} : ${js(t("Only web links (http or https) can be added."))});
 -  if (r.ok) $('guide').value = '';
 +  if (r.ok) { $('guide').value = ''; panel(); }
++};
++$('vpnSave').onclick = async () => { await vpnSave(); say('VPN settings saved.'); panel(); };
++$('vpnConnect').onclick = async () => {
++  await vpnSave();
++  const r = await api('vpnConnect');
++  say(r.ok ? 'Connecting on the TV…' : (r.message || 'Couldn\'t connect.'));
++  setTimeout(panel, 4000);
  };
++$('vpnDisconnect').onclick = async () => { await api('vpnDisconnect'); say('Disconnected.'); setTimeout(panel, 1500); };
 +$('updateGuide').onclick = async () => { await api('guideUpdate'); say(${js(t("Updating the guide on the TV…"))}); };
 +$('clearPics').onclick = async () => { await api('clearPictures'); say(${js(t("Picture cache cleared. Logos load again."))}); };
  $('restorePick').onclick = () => $('restoreFile').click();
  $('restoreFile').onchange = async e => {
    const file = e.target.files[0]; if (!file) return;
 diff --git a/app/src/main/java/app/tiviate/data/PhoneOrganiser.kt b/app/src/main/java/app/tiviate/data/PhoneOrganiser.kt
-index 5a691a1..f2e5e6e 100644
+index 5a691a1..be077c8 100644
 --- a/app/src/main/java/app/tiviate/data/PhoneOrganiser.kt
 +++ b/app/src/main/java/app/tiviate/data/PhoneOrganiser.kt
 @@ -1,5 +1,7 @@
@@ -163,7 +244,7 @@ index 5a691a1..f2e5e6e 100644
  import kotlinx.coroutines.flow.first
  import org.json.JSONArray
  import org.json.JSONObject
-@@ -17,6 +19,11 @@ class PhoneOrganiser(
+@@ -17,6 +19,14 @@ class PhoneOrganiser(
      private val restore: suspend (String) -> Unit,
      /** A guide (XMLTV) link typed on the phone (an imd-tv idea). */
      private val addGuide: suspend (String) -> Unit = {},
@@ -172,10 +253,13 @@ index 5a691a1..f2e5e6e 100644
 +    private val settings: SettingsStore? = null,
 +    private val inBackground: (suspend () -> Unit) -> Unit = {},
 +    private val clearPictures: () -> Unit = {},
++    /** Tiviate Mod: the PIA VPN from the phone (login, server, auto-connect, connect / disconnect). */
++    private val vpnContext: android.content.Context? = null,
++    private val http: okhttp3.OkHttpClient? = null,
  ) {
      suspend fun answer(f: Map<String, String>): String = when (f["action"]) {
          "groups" -> JSONObject().put("groups", JSONArray().apply {
-@@ -53,9 +60,59 @@ class PhoneOrganiser(
+@@ -53,9 +63,85 @@ class PhoneOrganiser(
          "backup" -> backup()
          "restore" -> done { restore(need(f, "json")) }
          "addGuide" -> need(f, "url").trim().let { url -> if (url.startsWith("http://") || url.startsWith("https://")) done { addGuide(url) } else ERROR }
@@ -206,6 +290,22 @@ index 5a691a1..f2e5e6e 100644
 +            }
 +        }
 +        "clearPictures" -> done { clearPictures() }
++        "vpnSave" -> done {
++            val ctx = vpnContext ?: return@done
++            val p = app.tiviate.vpn.PiaVpn.prefs(ctx)
++            f["user"]?.let { p.user = it }
++            f["pass"]?.takeIf { it.isNotEmpty() }?.let { p.pass = it; p.forgetToken() }
++            f["region"]?.takeIf { it.isNotBlank() }?.let { p.region = it }
++            f["auto"]?.let { p.autoConnect = it == "1" }
++        }
++        "vpnConnect" -> {
++            val ctx = vpnContext
++            val client = http
++            if (ctx == null || client == null) ERROR
++            else if (app.tiviate.vpn.PiaVpn.permissionIntent(ctx) != null) """{"ok":false,"message":"Allow the VPN once on the TV: Settings, VPN, Connect."}"""
++            else { inBackground { app.tiviate.vpn.PiaVpn.connect(ctx, client) }; """{"ok":true}""" }
++        }
++        "vpnDisconnect" -> done { inBackground { app.tiviate.vpn.PiaVpn.disconnect() } }
          else -> ERROR
      }
  
@@ -223,6 +323,16 @@ index 5a691a1..f2e5e6e 100644
 +                        .put("own", s.origin == EpgOrigin.AUTO).put("updated", s.lastSyncAt ?: 0L).put("error", s.lastError ?: ""))
 +                }
 +            })
++        }
++        vpnContext?.let { ctx ->
++            val p = app.tiviate.vpn.PiaVpn.prefs(ctx)
++            val st = app.tiviate.vpn.PiaVpn.status.value
++            out.put("vpn", JSONObject().put("user", p.user).put("hasPass", p.pass.isNotEmpty()).put("region", p.region)
++                .put("auto", p.autoConnect).put("state", st.state.name).put("where", st.region ?: "").put("message", st.message ?: ""))
++            http?.let { client ->
++                val regions = runCatching { app.tiviate.vpn.PiaVpn.regions(client) }.getOrDefault(emptyList())
++                out.put("regions", JSONArray().apply { regions.forEach { r -> put(JSONObject().put("id", r.id).put("name", r.name)) } })
++            }
 +        }
 +        settings?.settings?.first()?.let { s ->
 +            out.put("settings", JSONObject().put("guideLogosFirst", s.guideLogosFirst).put("tunneling", s.tunneling)
@@ -321,6 +431,23 @@ index aabbf28..fe706c4 100644
      )
      suspend fun sourcesFor(playlistId: Long): List<EpgSourceEntity>
  
+diff --git a/app/src/main/java/app/tiviate/data/update/UpdateChecker.kt b/app/src/main/java/app/tiviate/data/update/UpdateChecker.kt
+index d89546d..da928f6 100644
+--- a/app/src/main/java/app/tiviate/data/update/UpdateChecker.kt
++++ b/app/src/main/java/app/tiviate/data/update/UpdateChecker.kt
+@@ -21,8 +21,10 @@ data class Release(val version: String, val apkUrl: String, val apkSize: Long, v
+  * its APK and hands it to the system installer. Nothing else is sent — just one request to GitHub.
+  */
+ object UpdateChecker {
+-    const val LATEST_URL = "https://api.github.com/repos/Amitk2108/tiviate/releases/latest"
+-    private const val DAY_MS = 24 * 3_600_000L
++    /** Tiviate Mod: the GitHub repo the build came from (your fork), set by the build. */
++    val LATEST_URL = "https://api.github.com/repos/${app.tiviate.BuildConfig.UPDATE_REPO}/releases/latest"
++    /** Tiviate Mod: checks every 6 hours instead of once a day, so new builds turn up the same day. */
++    private const val DAY_MS = 6 * 3_600_000L
+ 
+     /** True when [remote] is a plain release (x.y.z) newer than [current]. Pre-releases are never offered. */
+     fun isNewer(remote: String, current: String): Boolean {
 diff --git a/app/src/main/java/app/tiviate/player/Media3Engine.kt b/app/src/main/java/app/tiviate/player/Media3Engine.kt
 index 86fb574..e84ea29 100644
 --- a/app/src/main/java/app/tiviate/player/Media3Engine.kt
@@ -386,6 +513,27 @@ index 86fb574..e84ea29 100644
 +    }
 +    return mb * 1024 * 1024
 +}
+diff --git a/app/src/main/java/app/tiviate/ui/AppRoot.kt b/app/src/main/java/app/tiviate/ui/AppRoot.kt
+index 2fae78c..c3b4431 100644
+--- a/app/src/main/java/app/tiviate/ui/AppRoot.kt
++++ b/app/src/main/java/app/tiviate/ui/AppRoot.kt
+@@ -87,6 +87,16 @@ fun AppRoot() {
+         }
+     }
+ 
++    // Tiviate Mod: connect the PIA VPN at start when that is switched on (and Android already allowed it).
++    LaunchedEffect(Unit) {
++        val vpn = app.tiviate.vpn.PiaVpn.prefs(context)
++        if (vpn.autoConnect && vpn.user.isNotBlank() && app.tiviate.vpn.PiaVpn.permissionIntent(context) == null &&
++            app.tiviate.vpn.PiaVpn.status.value.state != app.tiviate.vpn.PiaVpn.State.ON
++        ) {
++            graph.appScope.launch { app.tiviate.vpn.PiaVpn.connect(context, graph.http) }
++        }
++    }
++
+     // Once a day: is there a newer Tiviate on GitHub Releases?
+     LaunchedEffect(Unit) {
+         val s = graph.settings.settings.first()
 diff --git a/app/src/main/java/app/tiviate/ui/images/Images.kt b/app/src/main/java/app/tiviate/ui/images/Images.kt
 index 1997715..c58cce4 100644
 --- a/app/src/main/java/app/tiviate/ui/images/Images.kt
@@ -416,10 +564,34 @@ index 1997715..c58cce4 100644
 +    return am.isLowRamDevice || info.totalMem <= 2_300L * 1024 * 1024
 +}
 diff --git a/app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt b/app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt
-index 56d31d3..fe7e964 100644
+index 56d31d3..76dab65 100644
 --- a/app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt
 +++ b/app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt
-@@ -810,6 +810,12 @@ private fun PlaylistsSection() {
+@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.MoreHoriz
+ import androidx.compose.material.icons.rounded.SettingsRemote
+ import androidx.compose.material.icons.rounded.SportsSoccer
+ import androidx.compose.material.icons.rounded.PlayCircle
++import androidx.compose.material.icons.rounded.VpnKey
+ import androidx.compose.material.icons.rounded.PlayArrow
+ import androidx.compose.material.icons.rounded.Palette
+ import androidx.compose.material.icons.rounded.CalendarMonth
+@@ -123,6 +124,7 @@ private enum class Section(val tag: String, val english: String, val icon: Image
+     SPORTS("section_sports", "Sports", Icons.Rounded.SportsSoccer),
+     APPEARANCE("section_appearance", "Appearance", Icons.Rounded.Palette),
+     PLAYER("section_player", "Playback", Icons.Rounded.PlayCircle),
++    VPN("section_vpn", "VPN", Icons.Rounded.VpnKey),
+     REMOTE("section_remote", "Remote control", Icons.Rounded.SettingsRemote),
+     RECORDING("section_recording", "Recording", Icons.Rounded.FiberManualRecord),
+     PARENTAL("section_parental", "Parental control", Icons.Rounded.Lock),
+@@ -232,6 +234,7 @@ private fun SectionContent(section: Section) {
+                 Section.SPORTS -> SportsSection()
+                 Section.APPEARANCE -> AppearanceSection()
+                 Section.PLAYER -> PlayerSection()
++                Section.VPN -> VpnSection()
+                 Section.REMOTE -> RemoteSection()
+                 Section.RECORDING -> RecordingSection()
+                 Section.PARENTAL -> ParentalSection()
+@@ -810,6 +813,14 @@ private fun PlaylistsSection() {
                              }
                          },
                          addGuide = { url -> graph.playlists.addEpgSource(url) },
@@ -429,10 +601,12 @@ index 56d31d3..fe7e964 100644
 +                        clearPictures = {
 +                            activity?.let { coil3.SingletonImageLoader.get(it).let { l -> l.memoryCache?.clear(); l.diskCache?.clear() } }
 +                        },
++                        vpnContext = activity?.applicationContext,
++                        http = graph.http,
                      )
                  }
                  app.tiviate.ui.components.PhonePanel(app.tiviate.data.PhoneLink.Form.ORGANISE, onReceive = {}, Modifier.fillMaxWidth(), onAsk = organiser::answer)
-@@ -955,13 +961,16 @@ private fun GuideSection() {
+@@ -955,13 +966,16 @@ private fun GuideSection() {
          }
          return
      }
@@ -451,7 +625,7 @@ index 56d31d3..fe7e964 100644
                  Text(XtreamUrls.redact(s.url), maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize))
                  Caption(s.lastSyncAt?.let { tf("Updated %s", DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it))) } ?: t("Not updated yet"))
                  s.lastError?.let { Text(t(it), style = TextStyle(color = Tokens.Danger, fontSize = Tokens.CaptionSize)) } // known errors are translated
-@@ -979,8 +988,16 @@ private fun GuideSection() {
+@@ -979,8 +993,16 @@ private fun GuideSection() {
                  }
                  Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                      if (!renaming) ActionButton(t("Rename"), { renaming = true }, tag = "epg_rename_${s.id}")
@@ -469,7 +643,7 @@ index 56d31d3..fe7e964 100644
                          ActionButton(t("Move up"), { scope.launch { graph.playlists.moveEpgSource(s.id, up = true) } }, tag = "epg_up_${s.id}")
                          ActionButton(t("Move down"), { scope.launch { graph.playlists.moveEpgSource(s.id, up = false) } }, tag = "epg_down_${s.id}")
                      }
-@@ -997,7 +1014,7 @@ private fun GuideSection() {
+@@ -997,7 +1019,7 @@ private fun GuideSection() {
                  if (!updating) graph.appScope.launch { runCatching { graph.playlists.refreshGuide(pid) } }
              }, primary = true, tag = "epg_refresh")
          }
@@ -478,6 +652,67 @@ index 56d31d3..fe7e964 100644
          settings.activePlaylistId?.let { pid ->
              Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                  ActionButton(if (unguided == null) t("Channels without a guide") else t("Hide the list"), {
+@@ -1100,6 +1122,60 @@ private fun SportsSection() {
+     }
+ }
+ 
++/** Tiviate Mod: Private Internet Access for this app only (see [app.tiviate.vpn.PiaVpn]). */
++@Composable
++private fun VpnSection() {
++    val graph = LocalGraph.current
++    val context = androidx.compose.ui.platform.LocalContext.current
++    val prefs = remember { app.tiviate.vpn.PiaVpn.prefs(context) }
++    var user by remember { mutableStateOf(prefs.user) }
++    var pass by remember { mutableStateOf(prefs.pass) }
++    var region by remember { mutableStateOf(prefs.region) }
++    var auto by remember { mutableStateOf(prefs.autoConnect) }
++    var regions by remember { mutableStateOf<List<app.tiviate.vpn.PiaVpn.Region>>(emptyList()) }
++    val status by app.tiviate.vpn.PiaVpn.status.collectAsStateWithLifecycle()
++    LaunchedEffect(Unit) { regions = runCatching { app.tiviate.vpn.PiaVpn.regions(graph.http) }.getOrDefault(emptyList()) }
++    fun save() { prefs.user = user; if (pass.isNotEmpty()) prefs.pass = pass; prefs.region = region }
++    val connectNow = { graph.appScope.launch { app.tiviate.vpn.PiaVpn.connect(context, graph.http) }; Unit }
++    // Android asks once whether Tiviate Mod may set up a VPN; after that it connects straight away (and at start).
++    val allow = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) {
++        if (app.tiviate.vpn.PiaVpn.permissionIntent(context) == null) connectNow()
++    }
++    SectionColumn {
++        Heading("VPN (Private Internet Access)")
++        Caption("Only Tiviate Mod's traffic goes through PIA; the rest of this box stays on its normal connection.")
++        TvTextField("PIA username", user, { user = it }, tag = "vpn_user", hint = "p1234567", keyboardType = androidx.compose.ui.text.input.KeyboardType.Text)
++        TvTextField("PIA password", pass, { pass = it }, tag = "vpn_pass", password = true)
++        val regionName = if (region == app.tiviate.vpn.PiaVpn.AUTO) "Auto (fastest)" else regions.firstOrNull { it.id == region }?.name ?: region
++        ValueRow("Server", regionName, "vpn_region") {
++            val ids = listOf(app.tiviate.vpn.PiaVpn.AUTO) + regions.map { it.id }
++            region = ids[(ids.indexOf(region).coerceAtLeast(0) + 1) % ids.size]
++            prefs.region = region
++        }
++        ToggleRow("Connect automatically when Tiviate Mod starts", auto, { auto = !auto; prefs.autoConnect = auto }, tag = "vpn_auto")
++        val state = when (status.state) {
++            app.tiviate.vpn.PiaVpn.State.ON -> "Connected" + (status.region?.let { " · $it" } ?: "")
++            app.tiviate.vpn.PiaVpn.State.CONNECTING -> "Connecting…"
++            app.tiviate.vpn.PiaVpn.State.ERROR -> "Not connected: " + (status.message ?: "error")
++            app.tiviate.vpn.PiaVpn.State.OFF -> "Not connected"
++        }
++        Text(state, style = TextStyle(color = if (status.state == app.tiviate.vpn.PiaVpn.State.ON) Tokens.Cyan else Tokens.Text, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold), modifier = Modifier.testTag("vpn_status"))
++        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
++            if (status.state == app.tiviate.vpn.PiaVpn.State.ON || status.state == app.tiviate.vpn.PiaVpn.State.CONNECTING) {
++                ActionButton("Disconnect", { graph.appScope.launch { app.tiviate.vpn.PiaVpn.disconnect() } }, tag = "vpn_disconnect")
++            } else {
++                ActionButton("Connect", {
++                    save()
++                    val ask = app.tiviate.vpn.PiaVpn.permissionIntent(context)
++                    if (ask != null) allow.launch(ask) else connectNow()
++                }, primary = true, tag = "vpn_connect")
++            }
++            ActionButton("Save", { save() }, tag = "vpn_save")
++        }
++        Caption("The server list loads from PIA; pick Auto to use the fastest region. You can also set all of this from your phone: Settings → Playlists → Organise from your phone.")
++    }
++}
++
+ @Composable
+ private fun PlayerSection() {
+     val graph = LocalGraph.current
 diff --git a/app/src/main/java/app/tiviate/ui/welcome/AddPlaylistScreen.kt b/app/src/main/java/app/tiviate/ui/welcome/AddPlaylistScreen.kt
 index 9012a21..1898dfa 100644
 --- a/app/src/main/java/app/tiviate/ui/welcome/AddPlaylistScreen.kt
@@ -496,6 +731,306 @@ index 9012a21..1898dfa 100644
          nav.push(Screen.Syncing(id))
      }
      val phoneHelp = editId == null && LocalFormFactor.current == FormFactor.TV
+diff --git a/app/src/main/java/app/tiviate/vpn/PiaVpn.kt b/app/src/main/java/app/tiviate/vpn/PiaVpn.kt
+new file mode 100644
+index 0000000..7a1e312
+--- /dev/null
++++ b/app/src/main/java/app/tiviate/vpn/PiaVpn.kt
+@@ -0,0 +1,245 @@
++package app.tiviate.vpn
++
++import android.content.Context
++import android.content.Intent
++import android.net.VpnService
++import com.wireguard.android.backend.GoBackend
++import com.wireguard.android.backend.Tunnel
++import com.wireguard.config.Config
++import com.wireguard.config.InetNetwork
++import com.wireguard.config.Interface
++import com.wireguard.config.Peer
++import com.wireguard.crypto.KeyPair
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.async
++import kotlinx.coroutines.awaitAll
++import kotlinx.coroutines.coroutineScope
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.StateFlow
++import kotlinx.coroutines.sync.Mutex
++import kotlinx.coroutines.sync.withLock
++import kotlinx.coroutines.withContext
++import okhttp3.Dns
++import okhttp3.MultipartBody
++import okhttp3.OkHttpClient
++import okhttp3.Request
++import org.json.JSONObject
++import java.net.InetAddress
++import java.net.InetSocketAddress
++import java.net.Socket
++import java.security.KeyStore
++import java.security.cert.CertificateFactory
++import java.security.cert.X509Certificate
++import java.util.concurrent.TimeUnit
++import javax.net.ssl.SSLContext
++import javax.net.ssl.TrustManagerFactory
++import javax.net.ssl.X509TrustManager
++
++/**
++ * Tiviate Mod: a Private Internet Access (PIA) VPN for this app only.
++ *
++ * Follows PIA's own manual-connections method (github.com/pia-foss/manual-connections): the PIA login gets a token,
++ * the server list gives the regions, a fresh WireGuard key is registered with the chosen server (its certificate
++ * checked against PIA's CA), and the official WireGuard library brings the tunnel up. Only Tiviate Mod's traffic
++ * goes through it (includeApplication); the rest of the device stays on its normal connection.
++ */
++object PiaVpn {
++    enum class State { OFF, CONNECTING, ON, ERROR }
++
++    data class Status(val state: State = State.OFF, val region: String? = null, val message: String? = null)
++
++    /** A PIA region: [wg] are its WireGuard servers (ip to certificate name), [meta] one server for the speed test. */
++    data class Region(val id: String, val name: String, val country: String, val wg: List<Pair<String, String>>, val meta: String?)
++
++    const val AUTO = "auto"
++    private const val TOKEN_URL = "https://www.privateinternetaccess.com/api/client/v2/token"
++    private const val SERVERS_URL = "https://serverlist.piaservers.net/vpninfo/servers/v6"
++    private const val TOKEN_LIFE_MS = 20 * 3_600_000L
++
++    private val _status = MutableStateFlow(Status())
++    val status: StateFlow<Status> = _status
++    private val lock = Mutex()
++    @Volatile private var backend: GoBackend? = null
++    @Volatile private var cachedRegions: List<Region>? = null
++
++    private val tunnel = object : Tunnel {
++        override fun getName(): String = "pia"
++        override fun onStateChange(newState: Tunnel.State) {
++            if (newState == Tunnel.State.DOWN && _status.value.state == State.ON) _status.value = Status(State.OFF)
++        }
++    }
++
++    /** The saved login and choices, in the app's private storage (like the playlist logins). */
++    class Prefs(context: Context) {
++        private val sp = context.applicationContext.getSharedPreferences("tiviate_mod_vpn", Context.MODE_PRIVATE)
++        var user: String
++            get() = sp.getString("user", "").orEmpty()
++            set(v) = sp.edit().putString("user", v.trim()).apply()
++        var pass: String
++            get() = sp.getString("pass", "").orEmpty()
++            set(v) = sp.edit().putString("pass", v).apply()
++        var region: String
++            get() = sp.getString("region", AUTO) ?: AUTO
++            set(v) = sp.edit().putString("region", v).apply()
++        var autoConnect: Boolean
++            get() = sp.getBoolean("auto", false)
++            set(v) = sp.edit().putBoolean("auto", v).apply()
++        var token: String
++            get() = sp.getString("token", "").orEmpty()
++            set(v) = sp.edit().putString("token", v).apply()
++        var tokenAt: Long
++            get() = sp.getLong("tokenAt", 0L)
++            set(v) = sp.edit().putLong("tokenAt", v).apply()
++
++        fun forgetToken() { token = ""; tokenAt = 0L }
++    }
++
++    fun prefs(context: Context) = Prefs(context)
++
++    /** Android's "allow this app to set up a VPN" screen, or null when it was already allowed. */
++    fun permissionIntent(context: Context): Intent? = VpnService.prepare(context)
++
++    /** PIA's regions, sorted by name (cached for the app's lifetime). */
++    suspend fun regions(http: OkHttpClient): List<Region> = withContext(Dispatchers.IO) {
++        cachedRegions?.let { return@withContext it }
++        val text = http.newCall(Request.Builder().url(SERVERS_URL).build()).execute().use { r ->
++            check(r.isSuccessful) { "PIA server list: HTTP ${r.code}" }
++            r.body.string()
++        }
++        val root = JSONObject(text.lineSequence().first())
++        val list = root.getJSONArray("regions")
++        val out = ArrayList<Region>()
++        for (i in 0 until list.length()) {
++            val o = list.getJSONObject(i)
++            if (o.optBoolean("offline")) continue
++            val servers = o.optJSONObject("servers") ?: continue
++            val wgArr = servers.optJSONArray("wg") ?: continue
++            val wg = (0 until wgArr.length()).map { wgArr.getJSONObject(it) }.map { it.getString("ip") to it.getString("cn") }
++            if (wg.isEmpty()) continue
++            val meta = servers.optJSONArray("meta")?.optJSONObject(0)?.optString("ip")
++            out += Region(o.getString("id"), o.optString("name", o.getString("id")), o.optString("country"), wg, meta)
++        }
++        out.sortedBy { it.name.lowercase() }.also { cachedRegions = it }
++    }
++
++    suspend fun connect(context: Context, http: OkHttpClient): Boolean = lock.withLock {
++        withContext(Dispatchers.IO) {
++            val app = context.applicationContext
++            val p = Prefs(app)
++            if (p.user.isBlank() || p.pass.isBlank()) return@withContext fail("Enter your PIA username and password first.")
++            if (permissionIntent(app) != null) return@withContext fail("Allow the VPN on the TV first (Settings → VPN → Connect).")
++            _status.value = Status(State.CONNECTING)
++            runCatching {
++                val be = backend ?: GoBackend(app).also { backend = it }
++                // A new key needs the normal connection: take the tunnel down first.
++                runCatching { be.setState(tunnel, Tunnel.State.DOWN, null) }
++                val token = token(http, p)
++                val regions = regions(http)
++                val region = if (p.region == AUTO) fastest(regions) else regions.firstOrNull { it.id == p.region } ?: fastest(regions)
++                val (ip, cn) = region.wg.random()
++                val keys = KeyPair()
++                val answer = addKey(app, http, ip, cn, token, keys.publicKey.toBase64())
++                val dns = answer.optJSONArray("dns_servers")?.optString(0)?.takeIf { it.isNotBlank() } ?: "10.0.0.243"
++                val iface = Interface.Builder()
++                    .addAddress(InetNetwork.parse(answer.getString("peer_ip") + "/32"))
++                    .setKeyPair(keys)
++                    .addDnsServer(InetAddress.getByName(dns))
++                    .includeApplication(app.packageName)
++                    .build()
++                val peer = Peer.Builder()
++                    .parsePublicKey(answer.getString("server_key"))
++                    .parseEndpoint(answer.optString("server_ip", ip) + ":" + answer.getInt("server_port"))
++                    .parseAllowedIPs("0.0.0.0/0")
++                    .setPersistentKeepalive(25)
++                    .build()
++                be.setState(tunnel, Tunnel.State.UP, Config.Builder().setInterface(iface).addPeer(peer).build())
++                _status.value = Status(State.ON, region.name)
++                true
++            }.getOrElse { e ->
++                fail(e.message ?: e.javaClass.simpleName)
++            }
++        }
++    }
++
++    suspend fun disconnect() = lock.withLock {
++        withContext(Dispatchers.IO) {
++            runCatching { backend?.setState(tunnel, Tunnel.State.DOWN, null) }
++            _status.value = Status(State.OFF)
++        }
++    }
++
++    private fun fail(message: String): Boolean {
++        _status.value = Status(State.ERROR, message = message)
++        return false
++    }
++
++    /** PIA's login → a token, reused for 20 hours. */
++    private fun token(http: OkHttpClient, p: Prefs): String {
++        if (p.token.isNotBlank() && System.currentTimeMillis() - p.tokenAt < TOKEN_LIFE_MS) return p.token
++        val body = MultipartBody.Builder().setType(MultipartBody.FORM)
++            .addFormDataPart("username", p.user).addFormDataPart("password", p.pass).build()
++        val text = http.newCall(Request.Builder().url(TOKEN_URL).post(body).build()).execute().use { r ->
++            if (r.code == 401 || r.code == 403) error("PIA didn't accept the username or password.")
++            check(r.isSuccessful) { "PIA login: HTTP ${r.code}" }
++            r.body.string()
++        }
++        val token = JSONObject(text).optString("token")
++        if (token.isBlank()) error("PIA didn't accept the username or password.")
++        p.token = token
++        p.tokenAt = System.currentTimeMillis()
++        return token
++    }
++
++    /** "Auto": the region whose server answers fastest (a quick connection to each, all at once). */
++    private suspend fun fastest(regions: List<Region>): Region = coroutineScope {
++        require(regions.isNotEmpty()) { "PIA gave no servers." }
++        val timed = regions.map { r ->
++            async(Dispatchers.IO) {
++                val host = r.meta ?: r.wg.first().first
++                val start = System.nanoTime()
++                val ok = runCatching { Socket().use { it.connect(InetSocketAddress(host, 443), 1_500) } }.isSuccess
++                r to if (ok) System.nanoTime() - start else Long.MAX_VALUE
++            }
++        }.awaitAll()
++        timed.minByOrNull { it.second }?.takeIf { it.second != Long.MAX_VALUE }?.first ?: regions.first()
++    }
++
++    /** Registers the key with the server, trusting only PIA's CA and checking the certificate name, as PIA's scripts do. */
++    private fun addKey(context: Context, http: OkHttpClient, ip: String, cn: String, token: String, pubKey: String): JSONObject {
++        val ca = context.resources.openRawResource(app.tiviate.R.raw.pia_ca).use {
++            CertificateFactory.getInstance("X.509").generateCertificate(it)
++        }
++        val keyStore = KeyStore.getInstance(KeyStore.getDefaultType()).apply { load(null, null); setCertificateEntry("pia", ca) }
++        val tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(keyStore) }
++        val trust = tmf.trustManagers.filterIsInstance<X509TrustManager>().first()
++        val ssl = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }
++        val client = http.newBuilder()
++            .sslSocketFactory(ssl.socketFactory, trust)
++            .hostnameVerifier { host, session ->
++                val cert = session.peerCertificates.firstOrNull() as? X509Certificate ?: return@hostnameVerifier false
++                val cnName = cert.subjectX500Principal.name.split(',').map { it.trim() }
++                    .firstOrNull { it.startsWith("CN=") }?.removePrefix("CN=")
++                val alt = runCatching { cert.subjectAlternativeNames?.mapNotNull { it?.getOrNull(1)?.toString() } }.getOrNull().orEmpty()
++                host.equals(cnName, ignoreCase = true) || alt.any { host.equals(it, ignoreCase = true) }
++            }
++            .dns(object : Dns {
++                override fun lookup(hostname: String): List<InetAddress> =
++                    if (hostname.equals(cn, ignoreCase = true)) listOf(InetAddress.getByName(ip)) else Dns.SYSTEM.lookup(hostname)
++            })
++            .connectTimeout(10, TimeUnit.SECONDS)
++            .build()
++        val url = okhttp3.HttpUrl.Builder().scheme("https").host(cn).port(1337).addPathSegment("addKey")
++            .addQueryParameter("pt", token).addQueryParameter("pubkey", pubKey).build()
++        val text = client.newCall(Request.Builder().url(url).build()).execute().use { r ->
++            check(r.isSuccessful) { "PIA server: HTTP ${r.code}" }
++            r.body.string()
++        }
++        val o = JSONObject(text)
++        if (o.optString("status") != "OK") {
++            // An expired token: forget it so the next try logs in again.
++            Prefs(context).forgetToken()
++            error("PIA server refused the connection (${o.optString("status", "no status")}).")
++        }
++        return o
++    }
++}
+diff --git a/app/src/main/res/raw/pia_ca.crt b/app/src/main/res/raw/pia_ca.crt
+new file mode 100644
+index 0000000..82dec69
+--- /dev/null
++++ b/app/src/main/res/raw/pia_ca.crt
+@@ -0,0 +1,43 @@
++-----BEGIN CERTIFICATE-----
++MIIHqzCCBZOgAwIBAgIJAJ0u+vODZJntMA0GCSqGSIb3DQEBDQUAMIHoMQswCQYD
++VQQGEwJVUzELMAkGA1UECBMCQ0ExEzARBgNVBAcTCkxvc0FuZ2VsZXMxIDAeBgNV
++BAoTF1ByaXZhdGUgSW50ZXJuZXQgQWNjZXNzMSAwHgYDVQQLExdQcml2YXRlIElu
++dGVybmV0IEFjY2VzczEgMB4GA1UEAxMXUHJpdmF0ZSBJbnRlcm5ldCBBY2Nlc3Mx
++IDAeBgNVBCkTF1ByaXZhdGUgSW50ZXJuZXQgQWNjZXNzMS8wLQYJKoZIhvcNAQkB
++FiBzZWN1cmVAcHJpdmF0ZWludGVybmV0YWNjZXNzLmNvbTAeFw0xNDA0MTcxNzQw
++MzNaFw0zNDA0MTIxNzQwMzNaMIHoMQswCQYDVQQGEwJVUzELMAkGA1UECBMCQ0Ex
++EzARBgNVBAcTCkxvc0FuZ2VsZXMxIDAeBgNVBAoTF1ByaXZhdGUgSW50ZXJuZXQg
++QWNjZXNzMSAwHgYDVQQLExdQcml2YXRlIEludGVybmV0IEFjY2VzczEgMB4GA1UE
++AxMXUHJpdmF0ZSBJbnRlcm5ldCBBY2Nlc3MxIDAeBgNVBCkTF1ByaXZhdGUgSW50
++ZXJuZXQgQWNjZXNzMS8wLQYJKoZIhvcNAQkBFiBzZWN1cmVAcHJpdmF0ZWludGVy
++bmV0YWNjZXNzLmNvbTCCAiIwDQYJKoZIhvcNAQEBBQADggIPADCCAgoCggIBALVk
++hjumaqBbL8aSgj6xbX1QPTfTd1qHsAZd2B97m8Vw31c/2yQgZNf5qZY0+jOIHULN
++De4R9TIvyBEbvnAg/OkPw8n/+ScgYOeH876VUXzjLDBnDb8DLr/+w9oVsuDeFJ9K
++V2UFM1OYX0SnkHnrYAN2QLF98ESK4NCSU01h5zkcgmQ+qKSfA9Ny0/UpsKPBFqsQ
++25NvjDWFhCpeqCHKUJ4Be27CDbSl7lAkBuHMPHJs8f8xPgAbHRXZOxVCpayZ2SND
++fCwsnGWpWFoMGvdMbygngCn6jA/W1VSFOlRlfLuuGe7QFfDwA0jaLCxuWt/BgZyl
++p7tAzYKR8lnWmtUCPm4+BtjyVDYtDCiGBD9Z4P13RFWvJHw5aapx/5W/CuvVyI7p
++Kwvc2IT+KPxCUhH1XI8ca5RN3C9NoPJJf6qpg4g0rJH3aaWkoMRrYvQ+5PXXYUzj
++tRHImghRGd/ydERYoAZXuGSbPkm9Y/p2X8unLcW+F0xpJD98+ZI+tzSsI99Zs5wi
++jSUGYr9/j18KHFTMQ8n+1jauc5bCCegN27dPeKXNSZ5riXFL2XX6BkY68y58UaNz
++meGMiUL9BOV1iV+PMb7B7PYs7oFLjAhh0EdyvfHkrh/ZV9BEhtFa7yXp8XR0J6vz
++1YV9R6DYJmLjOEbhU8N0gc3tZm4Qz39lIIG6w3FDAgMBAAGjggFUMIIBUDAdBgNV
++HQ4EFgQUrsRtyWJftjpdRM0+925Y6Cl08SUwggEfBgNVHSMEggEWMIIBEoAUrsRt
++yWJftjpdRM0+925Y6Cl08SWhge6kgeswgegxCzAJBgNVBAYTAlVTMQswCQYDVQQI
++EwJDQTETMBEGA1UEBxMKTG9zQW5nZWxlczEgMB4GA1UEChMXUHJpdmF0ZSBJbnRl
++cm5ldCBBY2Nlc3MxIDAeBgNVBAsTF1ByaXZhdGUgSW50ZXJuZXQgQWNjZXNzMSAw
++HgYDVQQDExdQcml2YXRlIEludGVybmV0IEFjY2VzczEgMB4GA1UEKRMXUHJpdmF0
++ZSBJbnRlcm5ldCBBY2Nlc3MxLzAtBgkqhkiG9w0BCQEWIHNlY3VyZUBwcml2YXRl
++aW50ZXJuZXRhY2Nlc3MuY29tggkAnS7684Nkme0wDAYDVR0TBAUwAwEB/zANBgkq
++hkiG9w0BAQ0FAAOCAgEAJsfhsPk3r8kLXLxY+v+vHzbr4ufNtqnL9/1Uuf8NrsCt
++pXAoyZ0YqfbkWx3NHTZ7OE9ZRhdMP/RqHQE1p4N4Sa1nZKhTKasV6KhHDqSCt/dv
++Em89xWm2MVA7nyzQxVlHa9AkcBaemcXEiyT19XdpiXOP4Vhs+J1R5m8zQOxZlV1G
++tF9vsXmJqWZpOVPmZ8f35BCsYPvv4yMewnrtAC8PFEK/bOPeYcKN50bol22QYaZu
++LfpkHfNiFTnfMh8sl/ablPyNY7DUNiP5DRcMdIwmfGQxR5WEQoHL3yPJ42LkB5zs
++6jIm26DGNXfwura/mi105+ENH1CaROtRYwkiHb08U6qLXXJz80mWJkT90nr8Asj3
++5xN2cUppg74nG3YVav/38P48T56hG1NHbYF5uOCske19F6wi9maUoto/3vEr0rnX
++JUp2KODmKdvBI7co245lHBABWikk8VfejQSlCtDBXn644ZMtAdoxKNfR2WTFVEwJ
++iyd1Fzx0yujuiXDROLhISLQDRjVVAvawrAtLZWYK31bY7KlezPlQnl/D9Asxe85l
++8jO5+0LdJ6VyOs/Hd4w52alDW/MFySDZSfQHMTIc30hLBJ8OnCEIvluVQQ2UQvoW
+++no177N9L2Y+M9TcTA62ZyMXShHQGeh20rb4kK8f+iFX8NxtdHVSkxMEFSfDDyQ=
++-----END CERTIFICATE-----
 diff --git a/app/src/release/res/values/ic_launcher_background.xml b/app/src/release/res/values/ic_launcher_background.xml
 new file mode 100644
 index 0000000..cf3b7e4
