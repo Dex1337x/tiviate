@@ -1,21 +1,22 @@
 diff --git a/NOTICE b/NOTICE
-index 9ae41e7..b91620c 100644
+index 9ae41e7..2a44f93 100644
 --- a/NOTICE
 +++ b/NOTICE
-@@ -14,3 +14,8 @@ This product includes software developed by third parties:
+@@ -14,3 +14,9 @@ This product includes software developed by third parties:
  - ZXing (QR codes) — Apache License 2.0 — ZXing authors
  
  Tiviate does not contain code, images or text from TiviMate or any other proprietary player.
 +
 +Tiviate Mod (a modified version of Tiviate) adds:
 +- WireGuard tunnel library for Android (com.wireguard.android:tunnel), Apache License 2.0.
++- LibVLC for Android (org.videolan.android:libvlc-all), VideoLAN, GNU Lesser General Public License 2.1.
 +- The Private Internet Access CA certificate (app/src/main/res/raw/pia_ca.crt) from
 +  github.com/pia-foss/manual-connections, MIT License, Copyright (C) 2020 Private Internet Access, Inc.
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index 370e314..4b51411 100644
+index 370e314..8b0966d 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
-@@ -23,6 +23,21 @@ android {
+@@ -23,6 +23,23 @@ android {
          testInstrumentationRunnerArguments["clearPackageData"] = "true"
          // F-Droid builds (-Pfdroid) leave updates to F-Droid: no GitHub check and no install permission.
          buildConfigField("boolean", "SELF_UPDATE", (!project.hasProperty("fdroid")).toString())
@@ -34,10 +35,12 @@ index 370e314..4b51411 100644
 +        val reportToken = (project.findProperty("reportToken") as String?).orEmpty().filter { it.isLetterOrDigit() || it == '_' }
 +        buildConfigField("String", "REPORT_REPO", "\"$reportRepo\"")
 +        buildConfigField("String", "REPORT_TOKEN", "\"$reportToken\"")
++        // Tiviate Mod: ARM only (every Android TV box and phone); keeps VLC's and FFmpeg's native code to two copies.
++        ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
      }
      if (project.hasProperty("fdroid")) sourceSets["release"].manifest.srcFile("src/fdroid/AndroidManifest.xml")
  
-@@ -48,8 +63,17 @@ android {
+@@ -48,8 +65,17 @@ android {
      }
  
      buildTypes {
@@ -56,20 +59,31 @@ index 370e314..4b51411 100644
              isMinifyEnabled = true
              isShrinkResources = true
              proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-@@ -117,6 +141,8 @@ dependencies {
+@@ -74,6 +100,8 @@ android {
+ 
+     packaging {
+         resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "META-INF/versions/9/OSGI-INF/MANIFEST.MF")
++        // Tiviate Mod: VLC and FFmpeg may both bring the C++ runtime.
++        jniLibs.pickFirsts += setOf("**/libc++_shared.so")
+     }
+ }
+ 
+@@ -117,6 +145,10 @@ dependencies {
      implementation(libs.paging.runtime)
      implementation(libs.paging.compose)
      implementation(libs.okhttp)
 +    // Tiviate Mod: the official WireGuard library for the PIA VPN.
 +    implementation("com.wireguard.android:tunnel:1.0.20230706")
++    // Tiviate Mod: VLC as a second player (LGPL 2.1).
++    implementation("org.videolan.android:libvlc-all:3.6.0")
      implementation(libs.work.runtime)
      implementation(libs.datastore.preferences)
      implementation(libs.media3.exoplayer)
 diff --git a/app/proguard-rules.pro b/app/proguard-rules.pro
-index 62575fa..efd38aa 100644
+index 62575fa..637d9e3 100644
 --- a/app/proguard-rules.pro
 +++ b/app/proguard-rules.pro
-@@ -8,3 +8,7 @@
+@@ -8,3 +8,10 @@
  -keep class androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer {
      <init>(android.os.Handler, androidx.media3.exoplayer.audio.AudioRendererEventListener, androidx.media3.exoplayer.audio.AudioSink);
  }
@@ -77,6 +91,9 @@ index 62575fa..efd38aa 100644
 +# Tiviate Mod: WireGuard (PIA VPN) reaches its Go library through JNI; keep its classes as they are.
 +-keep class com.wireguard.** { *; }
 +-dontwarn com.wireguard.**
++# Tiviate Mod: VLC (JNI calls back into these classes)
++-keep class org.videolan.libvlc.** { *; }
++-dontwarn org.videolan.**
 diff --git a/app/src/debug/res/values/ic_launcher_background.xml b/app/src/debug/res/values/ic_launcher_background.xml
 new file mode 100644
 index 0000000..cf3b7e4
@@ -113,7 +130,7 @@ index e4d9ce7..5fc0c06 100644
      val db: TiviateDatabase by lazy { TiviateDatabase.create(appContext) }
      val http: OkHttpClient by lazy { HttpClients.create() }
 diff --git a/app/src/main/java/app/tiviate/data/PhoneLink.kt b/app/src/main/java/app/tiviate/data/PhoneLink.kt
-index 6d92725..bbdaeee 100644
+index 6d92725..ee466de 100644
 --- a/app/src/main/java/app/tiviate/data/PhoneLink.kt
 +++ b/app/src/main/java/app/tiviate/data/PhoneLink.kt
 @@ -28,7 +28,8 @@ class PhoneLink(
@@ -269,7 +286,7 @@ index 6d92725..bbdaeee 100644
  <h2>${h(t("Backup"))}</h2><p>${h(t("Copy this TV's setup to another TV: download the backup here, then restore it there."))}</p>
  <button id="backup">${h(t("Download backup"))}</button> <label><button id="restorePick">${h(t("Restore a backup"))}</button><input id="restoreFile" type="file" accept=".json,application/json" class="hide"></label></div>
  </main><script>
-@@ -252,9 +324,77 @@ async function showChannels(group, box) {
+@@ -252,9 +324,82 @@ async function showChannels(group, box) {
      box.append(row);
    }
  }
@@ -302,6 +319,11 @@ index 6d92725..bbdaeee 100644
 +      row.append(name, button(s.settings[key] ? ${js(t("On"))} : ${js(t("Off"))}, async () => { await api('setting', { name: key, value: s.settings[key] ? '0' : '1' }); panel(); }));
 +      prefs.append(row);
 +    };
++    toggle('simpleMode', ${js(t("Simple mode (fullscreen TV only, for older viewers)"))});
++    toggle('useVlc', ${js(t("Use the VLC player"))});
++    toggle('hideSports', ${js(t("Hide Sports in the side menu"))});
++    toggle('hideLibrary', ${js(t("Hide Movies & Series in the side menu"))});
++    toggle('hideRecordings', ${js(t("Hide Recordings in the side menu"))});
 +    toggle('guideLogosFirst', ${js(t("Prefer the guide's channel logos"))});
 +    toggle('matchRefreshRate', ${js(t("Match the TV's refresh rate to the channel"))});
 +    toggle('tunneling', ${js(t("Tunneled playback"))});
@@ -348,7 +370,7 @@ index 6d92725..bbdaeee 100644
  }
  $('open').onclick = () => { code = $('code').value.trim(); open(); };
  $('backup').onclick = async () => {
-@@ -265,8 +405,18 @@ $('addGuide').onclick = async () => {
+@@ -265,8 +410,18 @@ $('addGuide').onclick = async () => {
    const url = $('guide').value.trim(); if (!url) return;
    const r = await api('addGuide', { url });
    say(r.ok ? ${js(t("Guide link added. It loads with the next guide update."))} : ${js(t("Only web links (http or https) can be added."))});
@@ -369,7 +391,7 @@ index 6d92725..bbdaeee 100644
  $('restoreFile').onchange = async e => {
    const file = e.target.files[0]; if (!file) return;
 diff --git a/app/src/main/java/app/tiviate/data/PhoneOrganiser.kt b/app/src/main/java/app/tiviate/data/PhoneOrganiser.kt
-index 5a691a1..956fde2 100644
+index 5a691a1..d40a463 100644
 --- a/app/src/main/java/app/tiviate/data/PhoneOrganiser.kt
 +++ b/app/src/main/java/app/tiviate/data/PhoneOrganiser.kt
 @@ -1,5 +1,7 @@
@@ -395,7 +417,7 @@ index 5a691a1..956fde2 100644
  ) {
      suspend fun answer(f: Map<String, String>): String = when (f["action"]) {
          "groups" -> JSONObject().put("groups", JSONArray().apply {
-@@ -53,9 +63,88 @@ class PhoneOrganiser(
+@@ -53,9 +63,95 @@ class PhoneOrganiser(
          "backup" -> backup()
          "restore" -> done { restore(need(f, "json")) }
          "addGuide" -> need(f, "url").trim().let { url -> if (url.startsWith("http://") || url.startsWith("https://")) done { addGuide(url) } else ERROR }
@@ -420,6 +442,11 @@ index 5a691a1..956fde2 100644
 +                    "guideLogosFirst" -> s.copy(guideLogosFirst = on)
 +                    "tunneling" -> s.copy(tunneling = on)
 +                    "matchRefreshRate" -> s.copy(matchRefreshRate = on)
++                    "useVlc" -> s.copy(useVlc = on)
++                    "simpleMode" -> s.copy(simpleMode = on)
++                    "hideSports" -> s.copy(hideSports = on)
++                    "hideLibrary" -> s.copy(hideLibrary = on)
++                    "hideRecordings" -> s.copy(hideRecordings = on)
 +                    "buffer" -> s.copy(bufferPreset = BufferPreset.fromStored(f["value"]))
 +                    else -> s
 +                }
@@ -475,7 +502,9 @@ index 5a691a1..956fde2 100644
 +        }
 +        settings?.settings?.first()?.let { s ->
 +            out.put("settings", JSONObject().put("guideLogosFirst", s.guideLogosFirst).put("tunneling", s.tunneling)
-+                .put("matchRefreshRate", s.matchRefreshRate).put("buffer", s.bufferPreset.name))
++                .put("matchRefreshRate", s.matchRefreshRate).put("buffer", s.bufferPreset.name)
++                .put("useVlc", s.useVlc).put("simpleMode", s.simpleMode)
++                .put("hideSports", s.hideSports).put("hideLibrary", s.hideLibrary).put("hideRecordings", s.hideRecordings))
 +            out.put("buffers", JSONArray().apply { BufferPreset.entries.forEach { b -> put(JSONObject().put("name", b.name).put("label", b.label)) } })
 +        }
 +        return out.toString()
@@ -611,6 +640,61 @@ index 5a84476..7dfcb2c 100644
      internal suspend fun post(
          http: OkHttpClient, relay: String, kind: String, note: String, log: String, version: String, android: String, device: String,
      ): Int = withContext(Dispatchers.IO) {
+diff --git a/app/src/main/java/app/tiviate/data/Settings.kt b/app/src/main/java/app/tiviate/data/Settings.kt
+index 9d14c7a..140763f 100644
+--- a/app/src/main/java/app/tiviate/data/Settings.kt
++++ b/app/src/main/java/app/tiviate/data/Settings.kt
+@@ -118,6 +118,14 @@ data class AppSettings(
+     val activePlaylistId: Long? = null,
+     val bufferPreset: BufferPreset = BufferPreset.MEDIUM,
+     val preferSoftwareDecoder: Boolean = false,
++    /** Tiviate Mod: VLC plays instead of the Media3 player. */
++    val useVlc: Boolean = false,
++    /** Tiviate Mod: simple mode: fullscreen TV only, Up/Down change channel, Left/Right change the volume. */
++    val simpleMode: Boolean = false,
++    /** Tiviate Mod: side menu entries the viewer doesn't use. */
++    val hideSports: Boolean = false,
++    val hideLibrary: Boolean = false,
++    val hideRecordings: Boolean = false,
+     val tunneling: Boolean = false,
+     /** Always play the best quality the TV supports; off = automatic (adapts to the connection). */
+     val highestQuality: Boolean = true,
+@@ -406,6 +414,11 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
+             p.setOrRemove(ACTIVE_PLAYLIST, next.activePlaylistId)
+             p[BUFFER] = next.bufferPreset.name
+             p[SOFTWARE_DECODER] = next.preferSoftwareDecoder
++            p[MOD_VLC] = next.useVlc
++            p[MOD_SIMPLE] = next.simpleMode
++            p[MOD_HIDE_SPORTS] = next.hideSports
++            p[MOD_HIDE_LIBRARY] = next.hideLibrary
++            p[MOD_HIDE_RECORDINGS] = next.hideRecordings
+             p[TUNNELING] = next.tunneling
+             p[HIGHEST_QUALITY] = next.highestQuality
+             p[MATCH_REFRESH] = next.matchRefreshRate
+@@ -551,6 +564,11 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
+         activePlaylistId = p[ACTIVE_PLAYLIST],
+         bufferPreset = BufferPreset.fromStored(p[BUFFER]),
+         preferSoftwareDecoder = p[SOFTWARE_DECODER] ?: false,
++        useVlc = p[MOD_VLC] ?: false,
++        simpleMode = p[MOD_SIMPLE] ?: false,
++        hideSports = p[MOD_HIDE_SPORTS] ?: false,
++        hideLibrary = p[MOD_HIDE_LIBRARY] ?: false,
++        hideRecordings = p[MOD_HIDE_RECORDINGS] ?: false,
+         tunneling = p[TUNNELING] ?: false,
+         highestQuality = p[HIGHEST_QUALITY] ?: true,
+         matchRefreshRate = p[MATCH_REFRESH] ?: false,
+@@ -707,6 +725,11 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
+         private val ACTIVE_PLAYLIST = longPreferencesKey("active_playlist")
+         private val BUFFER = stringPreferencesKey("buffer_preset")
+         private val SOFTWARE_DECODER = booleanPreferencesKey("prefer_software_decoder")
++        private val MOD_VLC = booleanPreferencesKey("mod_use_vlc")
++        private val MOD_SIMPLE = booleanPreferencesKey("mod_simple_mode")
++        private val MOD_HIDE_SPORTS = booleanPreferencesKey("mod_hide_sports")
++        private val MOD_HIDE_LIBRARY = booleanPreferencesKey("mod_hide_library")
++        private val MOD_HIDE_RECORDINGS = booleanPreferencesKey("mod_hide_recordings")
+         private val TUNNELING = booleanPreferencesKey("tunneling")
+         private val HIGHEST_QUALITY = booleanPreferencesKey("highest_quality")
+         private val MATCH_REFRESH = booleanPreferencesKey("match_refresh_rate")
 diff --git a/app/src/main/java/app/tiviate/data/backup/Backup.kt b/app/src/main/java/app/tiviate/data/backup/Backup.kt
 index cf10a4f..a4c3b9e 100644
 --- a/app/src/main/java/app/tiviate/data/backup/Backup.kt
@@ -736,7 +820,7 @@ index d89546d..da928f6 100644
      /** True when [remote] is a plain release (x.y.z) newer than [current]. Pre-releases are never offered. */
      fun isNewer(remote: String, current: String): Boolean {
 diff --git a/app/src/main/java/app/tiviate/player/Media3Engine.kt b/app/src/main/java/app/tiviate/player/Media3Engine.kt
-index 86fb574..e231481 100644
+index 86fb574..9b2209e 100644
 --- a/app/src/main/java/app/tiviate/player/Media3Engine.kt
 +++ b/app/src/main/java/app/tiviate/player/Media3Engine.kt
 @@ -28,7 +28,6 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -747,7 +831,7 @@ index 86fb574..e231481 100644
  import app.tiviate.data.AppSettings
  import java.util.Locale
  import kotlinx.coroutines.flow.MutableStateFlow
-@@ -95,6 +94,17 @@ class Media3Engine(
+@@ -95,6 +94,22 @@ class Media3Engine(
      private var unbufferable: String? = null
      private val bufferScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
  
@@ -758,6 +842,11 @@ index 86fb574..e231481 100644
 +     */
 +    private var softwareNow = false
 +    private val softwareLinks = HashSet<String>()
++    /** Tiviate Mod: VLC plays instead of Media3 (Settings → Playback → "Use the VLC player"). */
++    private var vlc: VlcPlayback? = null
++    private var vlcNow = false
++    /** VLC couldn't start on this device (its native code is missing): Media3 plays. */
++    private var vlcBroken = false
 +    private var freezes = 0
 +    private var lastRendered = -1
 +    private var renderedAtMs = 0L
@@ -765,7 +854,7 @@ index 86fb574..e231481 100644
      /** Reddit (Mi Box S): MPEG-TS streams don't state their frame rate, so "Match refresh rate" measures it. */
      private val frameRateMeter = FrameRateMeter()
  
-@@ -148,7 +158,9 @@ class Media3Engine(
+@@ -148,7 +163,9 @@ class Media3Engine(
      var startCount: Int = 0
          private set
      private var pausedAtMs: Long? = null
@@ -776,15 +865,38 @@ index 86fb574..e231481 100644
  
      private val retryRunnable = Runnable { startCurrent(keepPlace = true) }
      private val reconnector: Reconnector = Reconnector(
-@@ -182,6 +194,7 @@ class Media3Engine(
+@@ -163,6 +180,7 @@ class Media3Engine(
+     internal fun gaveUp(issue: PlaybackIssue, detail: String?) {
+         handingOver = true // set before stop(): its idle event must not hide the spinner
+         player.stop() // a stalled stream still holds the account's connection
++        vlc?.stop()
+         when {
+             onGiveUp?.invoke(issue, detail) != true -> showIssue(issue, detail)
+             handingOver -> _state.update { it.copy(isBuffering = true, retrying = 0, notice = null) } // not answered at once: still looking
+@@ -180,8 +198,12 @@ class Media3Engine(
+     private val tick = object : Runnable {
+         override fun run() {
              val p = player
-             if (request != null && pausedAtMs == null) {
+-            if (request != null && pausedAtMs == null) {
++            val v = vlc
++            if (request != null && pausedAtMs == null && vlcNow && v != null) {
++                reconnector.onSample(SystemClock.elapsedRealtime(), v.isPlaying, _state.value.isBuffering, v.positionMs)
++            } else if (request != null && pausedAtMs == null) {
                  reconnector.onSample(SystemClock.elapsedRealtime(), p.isPlaying, p.playbackState == Player.STATE_BUFFERING, p.currentPosition)
 +                checkFrozen(p)
              }
              main.postDelayed(this, 1_000)
          }
-@@ -237,9 +250,53 @@ class Media3Engine(
+@@ -203,7 +225,7 @@ class Media3Engine(
+                 request?.let {
+                     if (!it.played) {
+                         app.tiviate.data.EventLog.note("Player", "Playing ${app.tiviate.data.Logs.archiveForm(it.url)}")
+-                        val film = player.isCurrentMediaItemSeekable && !player.isCurrentMediaItemLive && player.duration != C.TIME_UNSET
++                        val film = if (vlcNow) vlc?.isFilm == true else player.isCurrentMediaItemSeekable && !player.isCurrentMediaItemLive && player.duration != C.TIME_UNSET
+                         request = it.copy(played = true, film = film)
+                     }
+                 }
+@@ -237,9 +259,113 @@ class Media3Engine(
      }
  
      // Declared after the listener/runnables above: Kotlin initialises properties in order.
@@ -792,11 +904,71 @@ index 86fb574..e231481 100644
 +    var player: ExoPlayer = buildPlayer(settings, settings.preferSoftwareDecoder)
          private set
  
++    /** Tiviate Mod: what VLC reports, fed into the same handling as the Media3 player's events. */
++    private val vlcEvents = object : VlcPlayback.Events {
++        override fun onPlaying() {
++            _state.update { it.copy(isBuffering = false) }
++            listener.onIsPlayingChanged(true)
++        }
++        override fun onBuffering(buffering: Boolean) {
++            _state.update { it.copy(isBuffering = buffering || handingOver) }
++        }
++        override fun onPausedOrStopped() = listener.onIsPlayingChanged(false)
++        override fun onEnded() {
++            listener.onIsPlayingChanged(false)
++            listener.onPlaybackStateChanged(Player.STATE_ENDED)
++        }
++        override fun onError() {
++            val r = request ?: return
++            app.tiviate.data.EventLog.note("Player", "VLC couldn't play ${app.tiviate.data.Logs.archiveForm(r.url)}, played=${r.played}")
++            val next = r.alternatives.firstOrNull()
++            if (next != null && !r.played) {
++                request = r.copy(url = next, originalUrl = next, forcedMime = null, alternatives = r.alternatives.drop(1))
++                startCurrent()
++                return
++            }
++            reconnector.onIssue(PlaybackIssue.NO_CONNECTION, "VLC couldn't play this stream")
++        }
++        override fun onVideoSize(width: Int, height: Int) {
++            _state.update { it.copy(videoWidth = width, videoHeight = height) }
++        }
++    }
++
++    /** Tiviate Mod: VLC when chosen in Settings, except for DRM channels (only Media3 plays those). */
++    private fun wantsVlc(): Boolean = settings.useVlc && !vlcBroken && request?.drm == null
++
++    /** Hands the picture between Media3 and VLC: one of them at a time holds the stream and the surface. */
++    private fun switchVlc(on: Boolean) {
++        if (on) {
++            val v = vlc ?: runCatching { VlcPlayback(context, vlcEvents) }
++                .onFailure {
++                    vlcBroken = true
++                    app.tiviate.data.EventLog.note("Player", "VLC isn't available on this device: ${it.message}")
++                    _state.update { s -> s.copy(notice = "VLC isn't available on this device: playing with the built-in player") }
++                }
++                .getOrNull() ?: return
++            vlc = v
++            player.stop()
++            player.clearMediaItems()
++            boundView?.player = null
++            boundView?.let { v.attach(it.surface) }
++            vlcNow = true
++        } else {
++            vlc?.stop()
++            vlc?.detach()
++            vlcNow = false
++            boundView?.player = player
++        }
++    }
++
 +    /** Tiviate Mod: software for everything when chosen in Settings, or for a channel that froze on hardware twice. */
 +    private fun wantsSoftware(url: String?): Boolean = settings.preferSoftwareDecoder || (url != null && url in softwareLinks)
 +
 +    /** Tiviate Mod: rebuilds the player when this channel needs the other decoder. */
 +    private fun ensureDecoder(url: String?) {
++        val useVlc = wantsVlc()
++        if (useVlc != vlcNow) switchVlc(useVlc)
++        if (vlcNow) return
 +        val software = wantsSoftware(url)
 +        if (software == softwareNow) return
 +        player.removeListener(listener)
@@ -839,7 +1011,7 @@ index 86fb574..e231481 100644
      init {
          applyPreferences(settings)
          main.post(tick)
-@@ -261,7 +318,9 @@ class Media3Engine(
+@@ -261,7 +387,9 @@ class Media3Engine(
              .build()
      }
  
@@ -850,7 +1022,7 @@ index 86fb574..e231481 100644
          val renderers = object : DefaultRenderersFactory(context) {
              // Audio sync: the picture follows the audio clock, so shifting the reported clock shifts sound against picture.
              override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink? {
-@@ -286,12 +345,15 @@ class Media3Engine(
+@@ -286,12 +414,15 @@ class Media3Engine(
              .setEnableDecoderFallback(true)
              // FFmpeg audio only when the device has no decoder for the track (AC3/DTS on many TV chips).
              .setExtensionRendererMode(if (s.preferSoftwareAudio) DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER else DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
@@ -868,7 +1040,7 @@ index 86fb574..e231481 100644
              .build()
          val trackSelector = DefaultTrackSelector(context).apply {
              setParameters(buildUponParameters().setTunnelingEnabled(s.tunneling && !s.videoTextureView)) // tunnelling needs a SurfaceView
-@@ -306,7 +368,9 @@ class Media3Engine(
+@@ -306,7 +437,9 @@ class Media3Engine(
              .setWakeMode(C.WAKE_MODE_NETWORK)
              .build()
              .apply {
@@ -879,7 +1051,7 @@ index 86fb574..e231481 100644
                  // shortcut: tunnelled playback reports no frames here, so a TS stream's rate stays unknown with tunnelling on.
                  setVideoFrameMetadataListener { presentationTimeUs, _, format, _ ->
                      if (format.frameRate <= 0) frameRateMeter.onFrame(presentationTimeUs)?.let { fps ->
-@@ -319,6 +383,67 @@ class Media3Engine(
+@@ -319,13 +452,75 @@ class Media3Engine(
      }
  
      /** Rebuilds the player when buffer/decoder/tunneling settings change, resuming the current channel. */
@@ -947,16 +1119,30 @@ index 86fb574..e231481 100644
      fun reconfigure(newSettings: AppSettings) {
          val needsRebuild = newSettings.bufferPreset != settings.bufferPreset ||
              newSettings.preferSoftwareDecoder != settings.preferSoftwareDecoder ||
-@@ -338,7 +463,7 @@ class Media3Engine(
+             newSettings.preferSoftwareAudio != settings.preferSoftwareAudio ||
+             newSettings.audioPassthrough != settings.audioPassthrough ||
+             newSettings.tunneling != settings.tunneling ||
+-            newSettings.videoTextureView != settings.videoTextureView
++            newSettings.videoTextureView != settings.videoTextureView ||
++            newSettings.useVlc != settings.useVlc
+         val prefsChanged = newSettings.preferredAudioLanguage != settings.preferredAudioLanguage ||
+             newSettings.subtitlesForAll != settings.subtitlesForAll ||
+             newSettings.preferredTextLanguage != settings.preferredTextLanguage ||
+@@ -338,10 +533,10 @@ class Media3Engine(
          }
          player.removeListener(listener)
          player.release()
 -        player = buildPlayer(newSettings)
 +        player = buildPlayer(newSettings, wantsSoftware(request?.url))
          applyPreferences(newSettings)
-         boundView?.player = player
-         if (request != null) startCurrent(keepPlace = true)
-@@ -360,6 +485,8 @@ class Media3Engine(
+-        boundView?.player = player
+-        if (request != null) startCurrent(keepPlace = true)
++        if (!vlcNow) boundView?.player = player
++        if (request != null) startCurrent(keepPlace = true) else if (vlcNow && !wantsVlc()) switchVlc(false)
+     }
+ 
+     override fun play(
+@@ -360,6 +555,8 @@ class Media3Engine(
          surroundChecked = false
          subtitlesChecked = false
          frameRateMeter.reset()
@@ -965,7 +1151,7 @@ index 86fb574..e231481 100644
          if (player.playbackParameters.speed != 1f) player.setPlaybackSpeed(1f) // a film's speed never carries over
          _state.value = PlaybackState(channelKey = channelKey, isBuffering = true)
          startCurrent()
-@@ -370,6 +497,7 @@ class Media3Engine(
+@@ -370,6 +567,7 @@ class Media3Engine(
  
      private fun startCurrent(keepPlace: Boolean = false) {
          val r = request ?: return
@@ -973,7 +1159,21 @@ index 86fb574..e231481 100644
          handingOver = false
          // A film reconnecting mid-way carries on where it was (at its end it starts again, as before).
          val place = if (keepPlace && isFilm() && player.playbackState != Player.STATE_ENDED) player.currentPosition
-@@ -411,7 +539,8 @@ class Media3Engine(
+@@ -395,6 +593,13 @@ class Media3Engine(
+         }
+         // Rewind live TV: an ordinary live link plays from the buffer once it has a few seconds (else as usual).
+         val local = if (bufferable(r)) bufferedLocal?.takeIf { bufferedLink == r.url && liveBuffer?.alive == true } ?: run { startBuffer(r); return } else null
++        // Tiviate Mod: VLC plays the link itself (with the same user agent and referrer).
++        vlc?.takeIf { vlcNow }?.let { v ->
++            val proxied = UdpProxy.rewrite(r.url, settings.udpProxy)
++            v.play(local ?: proxied, r.userAgent, r.headers, place?.takeIf { it > 1 } ?: 0L)
++            if (pausedAtMs != null) v.pause()
++            return
++        }
+         val item = MediaItem.Builder()
+             .setUri(local ?: r.url)
+             .setMimeType(if (local != null) androidx.media3.common.MimeTypes.APPLICATION_M3U8 else r.forcedMime ?: r.manifestMime ?: StreamType.mimeFromUrl(r.url))
+@@ -411,7 +616,8 @@ class Media3Engine(
                  }
              }
              .build()
@@ -983,16 +1183,128 @@ index 86fb574..e231481 100644
          r.drm?.let { spec -> val manager = DrmSupport.sessionManager(spec, network); factory.setDrmSessionManagerProvider { manager } }
          val source = factory.createMediaSource(item)
          if (place != null) player.setMediaSource(source, place) else player.setMediaSource(source, /* resetPosition = */ true)
-@@ -645,7 +774,7 @@ class Media3Engine(
+@@ -482,17 +688,17 @@ class Media3Engine(
+         if (request == null) return
+         val paused = pausedAtMs
+         if (paused == null) {
+-            player.pause()
++            if (vlcNow) vlc?.pause() else player.pause()
+             pausedAtMs = SystemClock.elapsedRealtime()
+             _state.update { it.copy(isPaused = true) }
+         } else {
+             pausedAtMs = null
+             _state.update { it.copy(isPaused = false) }
+             when {
+-                isFilm() -> player.play() // a paused film carries on from the same place
++                isFilm() -> if (vlcNow) vlc?.resume() else player.play() // a paused film carries on from the same place
+                 // Long pauses on live streams: rejoin the live edge with a fresh connection.
+                 SystemClock.elapsedRealtime() - paused > LIVE_REJOIN_MS -> startCurrent()
+-                else -> player.play()
++                else -> if (vlcNow) vlc?.resume() else player.play()
+             }
+         }
+     }
+@@ -532,6 +738,14 @@ class Media3Engine(
+     @Volatile var archiveSpan: Pair<Long, Long>? = null
+ 
+     override fun seekInfo(): SeekInfo? {
++        vlc?.takeIf { vlcNow }?.let { v ->
++            archiveSpan?.let { span ->
++                val total = (span.second - span.first).coerceAtLeast(1L)
++                return SeekInfo(v.positionMs.coerceIn(0, total), total, live = false)
++            }
++            if (request == null || !v.isFilm) return null
++            return SeekInfo(v.positionMs.coerceIn(0, v.lengthMs), v.lengthMs, live = false)
++        }
+         val p = player
+         // An archive knows its own span before the player has parsed anything: the bar is there from the
+         // first moment of the stretch, so it does not blink away between one stretch and the next.
+@@ -551,6 +765,7 @@ class Media3Engine(
+ 
+     override fun seekTo(positionMs: Long) {
+         val info = seekInfo() ?: return
++        if (vlcNow) { vlc?.seekTo(positionMs.coerceIn(0, info.durationMs)); return }
+         val target = positionMs.coerceIn(0, info.durationMs)
+         if (archiveSpan != null) app.tiviate.data.EventLog.note("Player", "Archive seek ${info.positionMs / 1000}s → ${target / 1000}s of ${info.durationMs / 1000}s")
+         // Forward into the live end of a rewind window: back to the live edge (going back always goes back, even in a short window).
+@@ -561,9 +776,9 @@ class Media3Engine(
+         seekInfo()?.let { seekTo(it.positionMs + deltaMs) }
+     }
+ 
+-    override fun setSpeed(speed: Float) = player.setPlaybackSpeed(speed)
++    override fun setSpeed(speed: Float) { if (vlcNow) vlc?.rate = speed else player.setPlaybackSpeed(speed) }
+ 
+-    override val speed: Float get() = player.playbackParameters.speed
++    override val speed: Float get() = if (vlcNow) vlc?.rate ?: 1f else player.playbackParameters.speed
+ 
+     override fun stop() {
+         // Callers may arrive from a background coroutine (e.g. after a playlist sync): the player only runs on its own thread.
+@@ -574,6 +789,7 @@ class Media3Engine(
+         handingOver = false
+         player.stop()
+         player.clearMediaItems()
++        vlc?.stop()
+         _state.value = PlaybackState()
+         liveBuffer?.clear()
+         bufferedLink = null
+@@ -584,13 +800,17 @@ class Media3Engine(
+         liveBuffer?.clear()
+         player.removeListener(listener)
+         player.release()
++        vlc?.release()
++        vlc = null
++        vlcNow = false
+     }
+ 
+-    override fun audioTracks(): List<TrackOption> = options(C.TRACK_TYPE_AUDIO)
+-    override fun textTracks(): List<TrackOption> = options(C.TRACK_TYPE_TEXT)
+-    override fun videoTracks(): List<TrackOption> = options(C.TRACK_TYPE_VIDEO)
++    override fun audioTracks(): List<TrackOption> = if (vlcNow) vlc?.audioTracks().orEmpty() else options(C.TRACK_TYPE_AUDIO)
++    override fun textTracks(): List<TrackOption> = if (vlcNow) vlc?.textTracks().orEmpty() else options(C.TRACK_TYPE_TEXT)
++    override fun videoTracks(): List<TrackOption> = if (vlcNow) vlc?.videoTracks().orEmpty() else options(C.TRACK_TYPE_VIDEO)
+ 
+     override fun selectVideo(option: TrackOption?) {
++        if (vlcNow) { vlc?.selectVideo(option?.trackIndex); return }
+         val builder = player.trackSelectionParameters.buildUpon()
+         if (option == null) {
+             builder.clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+@@ -605,6 +825,7 @@ class Media3Engine(
+     fun isAutoQuality(): Boolean = player.trackSelectionParameters.overrides.values.none { it.type == C.TRACK_TYPE_VIDEO }
+ 
+     override fun stats(): PlaybackStats {
++        vlc?.takeIf { vlcNow }?.let { return it.stats() }
+         val v = player.videoFormat
+         val a = player.audioFormat
+         return PlaybackStats(
+@@ -626,6 +847,7 @@ class Media3Engine(
+         (f.codecs?.substringBefore('.')?.takeIf { it.isNotBlank() } ?: f.sampleMimeType?.substringAfter('/') ?: "?").uppercase(Locale.ROOT)
+ 
+     override fun selectAudio(option: TrackOption) {
++        if (vlcNow) { vlc?.selectAudio(option.trackIndex); return }
+         val group = player.currentTracks.groups.getOrNull(option.groupIndex) ?: return
+         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+             .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+@@ -634,6 +856,7 @@ class Media3Engine(
+     }
+ 
+     override fun selectText(option: TrackOption?) {
++        if (vlcNow) { vlc?.selectText(option?.trackIndex); return }
+         val builder = player.trackSelectionParameters.buildUpon()
+         if (option == null) {
+             builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+@@ -645,9 +868,9 @@ class Media3Engine(
          player.trackSelectionParameters = builder.build()
      }
  
 -    override fun bindView(view: PlayerView) {
 +    override fun bindView(view: VideoLayerView) {
          boundView = view
-         view.player = player
+-        view.player = player
++        if (vlcNow) vlc?.attach(view.surface) else view.player = player
      }
-@@ -700,6 +829,18 @@ class Media3Engine(
+ 
+     private fun options(type: Int): List<TrackOption> {
+@@ -700,6 +923,18 @@ class Media3Engine(
              .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS)
              .setConstantBitrateSeekingEnabled(true)
  
@@ -1011,7 +1323,7 @@ index 86fb574..e231481 100644
          private val SOFTWARE_FIRST = MediaCodecSelector { mimeType, secure, tunneling ->
              MediaCodecUtil.getDecoderInfos(mimeType, secure, tunneling).sortedBy { it.hardwareAccelerated }
          }
-@@ -739,3 +880,30 @@ internal fun autoSubtitles(audioLanguage: String?, enabled: Boolean, forAll: Boo
+@@ -739,3 +974,30 @@ internal fun autoSubtitles(audioLanguage: String?, enabled: Boolean, forAll: Boo
  /** Which subtitle track: English first, then one without a language; none otherwise. */
  internal fun pickSubtitle(languages: List<String?>): Int? =
      languages.indexOfFirst(::isEnglish).takeIf { it >= 0 } ?: languages.indexOfFirst { it == null || it == "und" }.takeIf { it >= 0 }
@@ -1211,8 +1523,172 @@ index 0000000..1a7a490
 +        v.layoutParams = lp
 +    }
 +}
+diff --git a/app/src/main/java/app/tiviate/player/VlcPlayback.kt b/app/src/main/java/app/tiviate/player/VlcPlayback.kt
+new file mode 100644
+index 0000000..50eb77a
+--- /dev/null
++++ b/app/src/main/java/app/tiviate/player/VlcPlayback.kt
+@@ -0,0 +1,158 @@
++package app.tiviate.player
++
++import android.content.Context
++import android.net.Uri
++import android.view.SurfaceView
++import org.videolan.libvlc.LibVLC
++import org.videolan.libvlc.Media
++import org.videolan.libvlc.MediaPlayer
++import org.videolan.libvlc.interfaces.IVLCVout
++
++/**
++ * Tiviate Mod: VLC as a second built-in player (Settings → Playback → "Use the VLC player"), as Televizo offers.
++ * VLC has its own network reader, demuxer, clock and hardware decoding, so a stream or box the Media3 player
++ * struggles with often plays fine here. [Media3Engine] keeps doing everything around it (reconnects, other
++ * playlists, the error card); this class only plays one link on the video layer's surface.
++ */
++class VlcPlayback(context: Context, private val events: Events) {
++    interface Events {
++        fun onPlaying()
++        fun onBuffering(buffering: Boolean)
++        fun onPausedOrStopped()
++        fun onEnded()
++        fun onError()
++        fun onVideoSize(width: Int, height: Int)
++    }
++
++    private val libVlc = LibVLC(
++        context.applicationContext,
++        arrayListOf(
++            "--http-reconnect",
++            "--network-caching=1500",
++            "--live-caching=1500",
++            "--audio-time-stretch",
++            "--avcodec-skiploopfilter=1", // cheaper software decoding of HD H.264 on small boxes
++            "--no-sub-autodetect-file",
++            "-v",
++        ),
++    )
++    private val mp = MediaPlayer(libVlc)
++    private var surface: SurfaceView? = null
++    private var layoutListener: android.view.View.OnLayoutChangeListener? = null
++    private var started = false
++
++    init {
++        mp.setEventListener { e ->
++            when (e.type) {
++                MediaPlayer.Event.Playing -> events.onPlaying()
++                MediaPlayer.Event.Buffering -> events.onBuffering(e.buffering < 100f)
++                MediaPlayer.Event.Paused, MediaPlayer.Event.Stopped -> if (started) events.onPausedOrStopped()
++                MediaPlayer.Event.EndReached -> if (started) events.onEnded()
++                MediaPlayer.Event.EncounteredError -> if (started) events.onError()
++            }
++        }
++    }
++
++    private val videoLayout = IVLCVout.OnNewVideoLayoutListener { _, width, height, visibleWidth, visibleHeight, sarNum, sarDen ->
++        val w = if (visibleWidth > 0) visibleWidth else width
++        val h = if (visibleHeight > 0) visibleHeight else height
++        if (w > 0 && h > 0) {
++            // Anamorphic SD (576i 16:9) states a pixel shape: the picture's real width follows it.
++            val shown = if (sarNum > 0 && sarDen > 0 && sarNum != sarDen) Math.round(w.toDouble() * sarNum / sarDen).toInt() else w
++            events.onVideoSize(shown, h)
++        }
++    }
++
++    /** Puts VLC's picture on [view] (the video layer's surface, which never changes size). */
++    fun attach(view: SurfaceView) {
++        if (surface === view && mp.vlcVout.areViewsAttached()) return
++        detach()
++        surface = view
++        val vout = mp.vlcVout
++        vout.setVideoView(view)
++        vout.attachViews(videoLayout)
++        if (view.width > 0 && view.height > 0) vout.setWindowSize(view.width, view.height)
++        val l = android.view.View.OnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
++            if (v.width > 0 && v.height > 0) mp.vlcVout.setWindowSize(v.width, v.height)
++        }
++        view.addOnLayoutChangeListener(l)
++        layoutListener = l
++    }
++
++    fun detach() {
++        val view = surface ?: return
++        layoutListener?.let { view.removeOnLayoutChangeListener(it) }
++        layoutListener = null
++        surface = null
++        runCatching { mp.vlcVout.detachViews() }
++    }
++
++    /** Plays [url] from [startAtMs] (0 = the start, or the live edge). */
++    fun play(url: String, userAgent: String, headers: Map<String, String>, startAtMs: Long) {
++        started = true
++        val uri = when {
++            url.startsWith("/") -> Uri.fromFile(java.io.File(url))
++            url.startsWith("file:") -> Uri.fromFile(java.io.File(java.net.URI(url))) // Rewind live TV's own list
++            else -> Uri.parse(url)
++        }
++        val media = Media(libVlc, uri)
++        media.setHWDecoderEnabled(true, false)
++        media.addOption(":http-user-agent=$userAgent")
++        headers.entries.firstOrNull { it.key.equals("Referer", ignoreCase = true) }?.let { media.addOption(":http-referrer=${it.value}") }
++        if (startAtMs > 0) media.addOption(":start-time=${startAtMs / 1000.0}")
++        mp.setMedia(media)
++        media.release()
++        mp.play()
++    }
++
++    fun pause() = mp.pause()
++    fun resume() = mp.play()
++
++    fun stop() {
++        started = false
++        runCatching { mp.stop() }
++    }
++
++    fun release() {
++        stop()
++        detach()
++        runCatching { mp.setEventListener(null) }
++        runCatching { mp.release() }
++        runCatching { libVlc.release() }
++    }
++
++    val isPlaying: Boolean get() = mp.isPlaying
++    val positionMs: Long get() = mp.time
++    val lengthMs: Long get() = mp.length
++    val seekable: Boolean get() = mp.isSeekable
++    fun seekTo(ms: Long) { mp.setTime(ms) }
++    var rate: Float
++        get() = mp.rate
++        set(value) { mp.setRate(value) }
++
++    /** A film: a fixed length that can be moved through (live streams report none). */
++    val isFilm: Boolean get() = mp.length > 0 && mp.isSeekable
++
++    // Tracks: VLC numbers them itself; the option's trackIndex is VLC's id. Subtitles "off" is id -1.
++    fun audioTracks(): List<TrackOption> = tracks(mp.audioTracks, mp.audioTrack)
++    fun textTracks(): List<TrackOption> = tracks(mp.spuTracks, mp.spuTrack).filter { it.trackIndex >= 0 }
++    fun videoTracks(): List<TrackOption> = tracks(mp.videoTracks, mp.videoTrack).filter { it.trackIndex >= 0 }
++    fun selectAudio(id: Int) { mp.setAudioTrack(id) }
++    fun selectText(id: Int?) { mp.setSpuTrack(id ?: -1) }
++    fun selectVideo(id: Int?) { if (id != null) mp.setVideoTrack(id) }
++
++    private fun tracks(list: Array<MediaPlayer.TrackDescription>?, selected: Int): List<TrackOption> =
++        list.orEmpty().map { TrackOption(0, it.id, it.name ?: "Track ${it.id}", it.id == selected) }
++
++    /** What the Stats overlay can show for VLC. */
++    fun stats(): PlaybackStats {
++        val video = mp.currentVideoTrack
++        return PlaybackStats(
++            videoCodec = video?.codec?.takeIf { it.isNotBlank() }?.uppercase(java.util.Locale.ROOT),
++            width = video?.width ?: 0,
++            height = video?.height ?: 0,
++            frameRate = video?.let { if (it.frameRateDen > 0) it.frameRateNum.toFloat() / it.frameRateDen else null },
++            videoBitrate = video?.bitrate?.takeIf { it > 0 },
++        )
++    }
++}
 diff --git a/app/src/main/java/app/tiviate/ui/AppRoot.kt b/app/src/main/java/app/tiviate/ui/AppRoot.kt
-index 2fae78c..81afb3e 100644
+index 2fae78c..d1b4fe3 100644
 --- a/app/src/main/java/app/tiviate/ui/AppRoot.kt
 +++ b/app/src/main/java/app/tiviate/ui/AppRoot.kt
 @@ -87,11 +87,21 @@ fun AppRoot() {
@@ -1239,6 +1715,34 @@ index 2fae78c..81afb3e 100644
              graph.settings.update { it.copy(lastUpdateCheck = now) }
              val latest = app.tiviate.data.update.UpdateChecker.latest(graph.http)
              if (latest != null && app.tiviate.data.update.UpdateChecker.shouldOffer(latest.version, app.tiviate.BuildConfig.VERSION_NAME, s.skippedUpdate)) {
+@@ -161,6 +171,14 @@ fun AppRoot() {
+             }
+             // Parental control: a locked channel waits for the PIN; locked Settings open only with it.
+             val appSettings by graph.settings.settings.collectAsState(initial = app.tiviate.data.AppSettings())
++            // Tiviate Mod: simple mode (TVs): only the fullscreen TV screen, whatever screen the app was on.
++            val simple = appSettings.simpleMode && formFactor == FormFactor.TV
++            LaunchedEffect(simple, nav.current) {
++                val screen = nav.current
++                if (simple && screen != Screen.Player && screen != Screen.Loading && screen != Screen.Welcome &&
++                    screen !is Screen.AddPlaylist && screen !is Screen.Syncing
++                ) nav.replaceAll(Screen.Player)
++            }
+             val pinRequest by graph.player.pinRequest.collectAsState()
+             val unlocked by graph.player.unlocked.collectAsState()
+             // "Stay unlocked: Ask every time": back on the live screens, the PIN is needed again (Settings' own screens keep it).
+@@ -229,7 +247,11 @@ fun AppRoot() {
+                 Screen.Welcome -> WelcomeScreen()
+                 is Screen.AddPlaylist -> AddPlaylistScreen(screen.type, screen.editId)
+                 is Screen.Syncing -> SyncingScreen(screen.playlistId, screen.isEdit)
+-                Screen.Player -> if (phoneLayout && portrait) app.tiviate.ui.phone.PhoneHome() else PlayerScreen()
++                Screen.Player -> when {
++                    simple -> app.tiviate.ui.simple.SimpleTvScreen()
++                    phoneLayout && portrait -> app.tiviate.ui.phone.PhoneHome()
++                    else -> PlayerScreen()
++                }
+                 Screen.Guide -> if (phoneLayout) app.tiviate.ui.phone.PhoneGuide() else GuideScreen()
+                 Screen.Search -> SearchScreen()
+                 Screen.Sports -> SearchScreen(sports = true)
 diff --git a/app/src/main/java/app/tiviate/ui/components/BottomSheet.kt b/app/src/main/java/app/tiviate/ui/components/BottomSheet.kt
 index 62d28c4..70d6483 100644
 --- a/app/src/main/java/app/tiviate/ui/components/BottomSheet.kt
@@ -1276,6 +1780,77 @@ index 65cfbba..7415ada 100644
          })
          status?.let { Text(it, modifier = Modifier.testTag("phone_status"), style = TextStyle(color = Tokens.Cyan, fontSize = Tokens.CaptionSize, fontWeight = FontWeight.SemiBold)) }
      }
+diff --git a/app/src/main/java/app/tiviate/ui/guide/GuideSideNav.kt b/app/src/main/java/app/tiviate/ui/guide/GuideSideNav.kt
+index eab4f2b..245fef1 100644
+--- a/app/src/main/java/app/tiviate/ui/guide/GuideSideNav.kt
++++ b/app/src/main/java/app/tiviate/ui/guide/GuideSideNav.kt
+@@ -38,6 +38,7 @@ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.LaunchedEffect
+ import androidx.compose.runtime.remember
+ import androidx.compose.runtime.getValue
++import androidx.compose.runtime.collectAsState
+ import androidx.compose.runtime.setValue
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.focus.FocusRequester
+@@ -263,6 +264,11 @@ fun NavRail(
+     /** Right: by default the groups beside it ([onTv]). */
+     onRight: () -> Unit = onTv,
+ ) {
++    // Tiviate Mod: entries the viewer turned off in Settings → Appearance → Side menu stay out.
++    val prefs by app.tiviate.ui.LocalGraph.current.settings.settings.collectAsState(initial = app.tiviate.data.AppSettings())
++    val onSports = onSports.takeIf { !prefs.hideSports }
++    val onLibrary = onLibrary.takeIf { !prefs.hideLibrary }
++    val showRecordings = !prefs.hideRecordings
+     val search = remember { FocusRequester() }
+     val tv = remember { FocusRequester() }
+     val settings = remember { FocusRequester() }
+@@ -285,27 +291,34 @@ fun NavRail(
+         RailRow(Icons.Rounded.Search, t("Search"), "rail_search", onSearch, Modifier.focusRequester(search).focusProperties { up = FocusRequester.Cancel; down = tv })
+         val sports = remember { FocusRequester() }
+         val recordings = remember { FocusRequester() }
+-        val belowSports = if (onLibrary != null) library else recordings
+-        val aboveLibrary = if (onSports != null) sports else tv
+-        RailRow(Icons.Rounded.LiveTv, "TV", "rail_tv", onTv, Modifier.focusRequester(tv).focusProperties { up = search; down = if (onSports != null) sports else belowSports }, selected = here == RailItem.TV)
++        val profile = remember { FocusRequester() }
++        // Up/Down go to the entry above/below among those shown.
++        val order = listOfNotNull(
++            tv, sports.takeIf { onSports != null }, library.takeIf { onLibrary != null }, recordings.takeIf { showRecordings },
++            profile.takeIf { profileName != null }, settings,
++        )
++        fun above(r: FocusRequester) = order.getOrNull(order.indexOf(r) - 1) ?: search
++        fun below(r: FocusRequester) = order.getOrNull(order.indexOf(r) + 1) ?: FocusRequester.Cancel
++        RailRow(Icons.Rounded.LiveTv, "TV", "rail_tv", onTv, Modifier.focusRequester(tv).focusProperties { up = search; down = below(tv) }, selected = here == RailItem.TV)
+         onSports?.let {
+-            RailRow(Icons.Rounded.SportsSoccer, t("Sports"), "rail_sports", it, Modifier.focusRequester(sports).focusProperties { up = tv; down = belowSports })
++            RailRow(Icons.Rounded.SportsSoccer, t("Sports"), "rail_sports", it, Modifier.focusRequester(sports).focusProperties { up = above(sports); down = below(sports) })
+         }
+         onLibrary?.let {
+-            RailRow(Icons.Rounded.Movie, t("Movies & Series"), "rail_library", it, Modifier.focusRequester(library).focusProperties { up = aboveLibrary; down = recordings }, selected = here == RailItem.LIBRARY)
++            RailRow(Icons.Rounded.Movie, t("Movies & Series"), "rail_library", it, Modifier.focusRequester(library).focusProperties { up = above(library); down = below(library) }, selected = here == RailItem.LIBRARY)
++        }
++        if (showRecordings) {
++            RailRow(
++                Icons.Rounded.FiberManualRecord, t("Recordings"), "rail_recordings", onRecordings,
++                Modifier.focusRequester(recordings).focusProperties { up = above(recordings); down = below(recordings) },
++            )
+         }
+-        RailRow(
+-            Icons.Rounded.FiberManualRecord, t("Recordings"), "rail_recordings", onRecordings,
+-            Modifier.focusRequester(recordings).focusProperties { up = if (onLibrary != null) library else aboveLibrary; down = settings },
+-        )
+         Spacer(Modifier.weight(1f))
+-        val profile = remember { FocusRequester() }
+         profileName?.let { name ->
+-            RailRow(Icons.Rounded.Person, name, "rail_profile", onProfile, Modifier.focusRequester(profile).focusProperties { up = recordings; down = settings })
++            RailRow(Icons.Rounded.Person, name, "rail_profile", onProfile, Modifier.focusRequester(profile).focusProperties { up = above(profile); down = below(profile) })
+         }
+         RailRow(
+             Icons.Rounded.Settings, t("Settings"), "rail_settings", onSettings,
+-            Modifier.focusRequester(settings).focusProperties { up = if (profileName != null) profile else recordings; down = FocusRequester.Cancel },
++            Modifier.focusRequester(settings).focusProperties { up = above(settings); down = FocusRequester.Cancel },
+         )
+     }
+ }
 diff --git a/app/src/main/java/app/tiviate/ui/images/Images.kt b/app/src/main/java/app/tiviate/ui/images/Images.kt
 index 1997715..c58cce4 100644
 --- a/app/src/main/java/app/tiviate/ui/images/Images.kt
@@ -1305,6 +1880,23 @@ index 1997715..c58cce4 100644
 +    val info = android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
 +    return am.isLowRamDevice || info.totalMem <= 2_300L * 1024 * 1024
 +}
+diff --git a/app/src/main/java/app/tiviate/ui/player/PlayerScreen.kt b/app/src/main/java/app/tiviate/ui/player/PlayerScreen.kt
+index c0ae88f..7a02581 100644
+--- a/app/src/main/java/app/tiviate/ui/player/PlayerScreen.kt
++++ b/app/src/main/java/app/tiviate/ui/player/PlayerScreen.kt
+@@ -526,10 +526,10 @@ fun PlayerScreen() {
+                     category = category,
+                     current = current,
+                     categoriesFocused = o.categoriesFocused,
+-                    railEntries = remember(groups, playlists, playlist?.id, customGroups, settings.showAllChannels, settings.showFavoritesGroup, settings.showRecentGroup, hasGuide, settings.sportsScores, settings.favoritesOnly, settings.showCatchupGroup) {
++                    railEntries = remember(groups, playlists, playlist?.id, customGroups, settings.showAllChannels, settings.showFavoritesGroup, settings.showRecentGroup, hasGuide, settings.sportsScores, settings.favoritesOnly, settings.showCatchupGroup, settings.hideSports) {
+                         railEntries(
+                             groups, playlists, playlist?.id, customGroups,
+-                            settings.showAllChannels, settings.showFavoritesGroup, settings.showRecentGroup, sports = hasGuide || settings.sportsScores, favoritesOnly = settings.favoritesOnly, showCatchup = settings.showCatchupGroup,
++                            settings.showAllChannels, settings.showFavoritesGroup, settings.showRecentGroup, sports = (hasGuide || settings.sportsScores) && !settings.hideSports, favoritesOnly = settings.favoritesOnly, showCatchup = settings.showCatchupGroup,
+                         )
+                     },
+                     onRowMenu = { ch -> sheet = SheetTarget(ch.playlistId, ch, category) },
 diff --git a/app/src/main/java/app/tiviate/ui/player/VideoHost.kt b/app/src/main/java/app/tiviate/ui/player/VideoHost.kt
 index 1edd6de..8b6cfa5 100644
 --- a/app/src/main/java/app/tiviate/ui/player/VideoHost.kt
@@ -1458,7 +2050,7 @@ index 42e3f2c..656a773 100644
  
  /**
 diff --git a/app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt b/app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt
-index 56d31d3..1d73d44 100644
+index 56d31d3..41caa0a 100644
 --- a/app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt
 +++ b/app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt
 @@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.MoreHoriz
@@ -1485,7 +2077,19 @@ index 56d31d3..1d73d44 100644
                  Section.REMOTE -> RemoteSection()
                  Section.RECORDING -> RecordingSection()
                  Section.PARENTAL -> ParentalSection()
-@@ -801,7 +804,7 @@ private fun PlaylistsSection() {
+@@ -480,6 +483,11 @@ private fun GeneralSection() {
+     }
+     SectionColumn {
+         Heading(t("General"))
++        // Tiviate Mod: simple mode for older viewers (TVs only).
++        if (LocalFormFactor.current == FormFactor.TV) {
++            ToggleRow(t("Simple mode"), settings.simpleMode, { update { it.copy(simpleMode = !it.simpleMode) } }, tag = "setting_simple_mode")
++            Caption(t("Fullscreen TV only, for older viewers: Up and Down change the channel, Left and Right change the volume, OK shows what's on. To leave it, press Back five times in a row."))
++        }
+         ValueRow(t("Language"), settings.language?.let { tag -> app.tiviate.ui.I18n.LANGUAGES.firstOrNull { it.first == tag }?.second } ?: t("TV's language"), "setting_language") { pickLanguage = true }
+         ToggleRow(t("Open last channel fullscreen on start"), settings.startFullscreen, { update { it.copy(startFullscreen = !it.startFullscreen) } }, tag = "setting_start_fullscreen")
+         // Phones upright (GitHub discussion #42): the last channel plays below the list; a TV always resumes it.
+@@ -801,7 +809,7 @@ private fun PlaylistsSection() {
                  val organiser = remember(active) {
                      app.tiviate.data.PhoneOrganiser(
                          graph.channels, active,
@@ -1494,7 +2098,7 @@ index 56d31d3..1d73d44 100644
                          restore = { json ->
                              require(org.json.JSONObject(json).optString("app") == "Tiviate") { "Not a Tiviate backup" }
                              graph.appScope.launch {
-@@ -810,6 +813,14 @@ private fun PlaylistsSection() {
+@@ -810,6 +818,14 @@ private fun PlaylistsSection() {
                              }
                          },
                          addGuide = { url -> graph.playlists.addEpgSource(url) },
@@ -1509,7 +2113,7 @@ index 56d31d3..1d73d44 100644
                      )
                  }
                  app.tiviate.ui.components.PhonePanel(app.tiviate.data.PhoneLink.Form.ORGANISE, onReceive = {}, Modifier.fillMaxWidth(), onAsk = organiser::answer)
-@@ -955,13 +966,16 @@ private fun GuideSection() {
+@@ -955,13 +971,16 @@ private fun GuideSection() {
          }
          return
      }
@@ -1528,7 +2132,7 @@ index 56d31d3..1d73d44 100644
                  Text(XtreamUrls.redact(s.url), maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize))
                  Caption(s.lastSyncAt?.let { tf("Updated %s", DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it))) } ?: t("Not updated yet"))
                  s.lastError?.let { Text(t(it), style = TextStyle(color = Tokens.Danger, fontSize = Tokens.CaptionSize)) } // known errors are translated
-@@ -979,8 +993,16 @@ private fun GuideSection() {
+@@ -979,8 +998,16 @@ private fun GuideSection() {
                  }
                  Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                      if (!renaming) ActionButton(t("Rename"), { renaming = true }, tag = "epg_rename_${s.id}")
@@ -1546,7 +2150,7 @@ index 56d31d3..1d73d44 100644
                          ActionButton(t("Move up"), { scope.launch { graph.playlists.moveEpgSource(s.id, up = true) } }, tag = "epg_up_${s.id}")
                          ActionButton(t("Move down"), { scope.launch { graph.playlists.moveEpgSource(s.id, up = false) } }, tag = "epg_down_${s.id}")
                      }
-@@ -997,7 +1019,7 @@ private fun GuideSection() {
+@@ -997,7 +1024,7 @@ private fun GuideSection() {
                  if (!updating) graph.appScope.launch { runCatching { graph.playlists.refreshGuide(pid) } }
              }, primary = true, tag = "epg_refresh")
          }
@@ -1555,7 +2159,7 @@ index 56d31d3..1d73d44 100644
          settings.activePlaylistId?.let { pid ->
              Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                  ActionButton(if (unguided == null) t("Channels without a guide") else t("Hide the list"), {
-@@ -1100,6 +1122,97 @@ private fun SportsSection() {
+@@ -1100,6 +1127,97 @@ private fun SportsSection() {
      }
  }
  
@@ -1653,7 +2257,27 @@ index 56d31d3..1d73d44 100644
  @Composable
  private fun PlayerSection() {
      val graph = LocalGraph.current
-@@ -1352,7 +1465,7 @@ private fun OtherSection() {
+@@ -1116,6 +1234,8 @@ private fun PlayerSection() {
+             }
+         }
+         Caption(t("A bigger buffer helps if channels often pause to load; a smaller one changes channels faster on a good connection."))
++        ToggleRow(t("Use the VLC player"), settings.useVlc, { update { it.copy(useVlc = !it.useVlc) } }, tag = "setting_vlc")
++        Caption(t("VLC plays the channels instead of the built-in player, as in Televizo. Try it if channels freeze or stutter. Channels with DRM still use the built-in player."))
+         ToggleRow(t("Prefer software video decoder"), settings.preferSoftwareDecoder, { update { it.copy(preferSoftwareDecoder = !it.preferSoftwareDecoder) } }, tag = "setting_software")
+         ToggleRow(t("Prefer software audio decoder"), settings.preferSoftwareAudio, { update { it.copy(preferSoftwareAudio = !it.preferSoftwareAudio) } }, tag = "setting_software_audio")
+         Caption(t("Turn on if a channel plays without sound or the sound stutters."))
+@@ -1288,6 +1408,10 @@ private fun AppearanceSection() {
+             val nav = LocalNavigator.current
+             ActionButton(t("Manage groups"), { nav.push(Screen.ManageGroups(pid)) }, tag = "setting_manage_groups")
+         }
++        Heading(t("Side menu"))
++        ToggleRow(t("Show Sports"), !settings.hideSports, { update { it.copy(hideSports = !it.hideSports) } }, tag = "setting_menu_sports")
++        ToggleRow(t("Show Movies & Series"), !settings.hideLibrary, { update { it.copy(hideLibrary = !it.hideLibrary) } }, tag = "setting_menu_library")
++        ToggleRow(t("Show Recordings"), !settings.hideRecordings, { update { it.copy(hideRecordings = !it.hideRecordings) } }, tag = "setting_menu_recordings")
+         Heading(t("Screens"))
+         ToggleRow(t("TV guide over the full-screen video"), settings.guideOverlay, { update { it.copy(guideOverlay = !it.guideOverlay) } }, tag = "setting_guide_overlay")
+         ToggleRow(t("Channel list with a small video window"), settings.listPreview, { update { it.copy(listPreview = !it.listPreview) } }, tag = "setting_list_preview")
+@@ -1352,7 +1476,7 @@ private fun OtherSection() {
  @Composable
  private fun AboutSection() {
      SectionColumn {
@@ -1662,7 +2286,7 @@ index 56d31d3..1d73d44 100644
          Caption(t("A player for your own IPTV playlists. Tiviate doesn't provide any channels or content."))
          // Who made it.
          Row(
-@@ -1369,6 +1482,21 @@ private fun AboutSection() {
+@@ -1369,6 +1493,21 @@ private fun AboutSection() {
                  Caption(tf("Source code and updates: %s", PROJECT_URL))
              }
          }
@@ -1684,7 +2308,7 @@ index 56d31d3..1d73d44 100644
          if (BuildConfig.SELF_UPDATE) UpdateRows()
          SupportRows()
          Text(t("Licence: GNU GPL v3.0"), style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize))
-@@ -1378,6 +1506,7 @@ private fun AboutSection() {
+@@ -1378,6 +1517,7 @@ private fun AboutSection() {
          ActionButton(t("Send logs"), { scope.launch { if (!app.tiviate.data.Logs.share(context)) logNote = t("No app on this device can receive the log.") } }, tag = "about_send_logs")
          Caption(logNote ?: t("Shares Tiviate's recent log as a text file for a bug report. Links are cut down to their server name and logins are taken out."))
          // Owner (4 Dec 2026): a report straight to the developer, also from a TV with no app to share to (GitHub #31).
@@ -1692,7 +2316,7 @@ index 56d31d3..1d73d44 100644
          if (app.tiviate.data.Reports.available) {
              val graph = LocalGraph.current
              val settings by graph.settings.screenSettings.collectAsStateWithLifecycle(AppSettings())
-@@ -1446,6 +1575,9 @@ const val UPI_URI = "upi://pay?pa=$UPI_ID&pn=Amit%20Kumar&cu=INR"
+@@ -1446,6 +1586,9 @@ const val UPI_URI = "upi://pay?pa=$UPI_ID&pn=Amit%20Kumar&cu=INR"
  const val AUTHOR_NAME = "Amit Kumar"
  const val AUTHOR_GITHUB = "Amitk2108"
  const val PROJECT_URL = "github.com/Amitk2108/tiviate"
@@ -1702,7 +2326,7 @@ index 56d31d3..1d73d44 100644
  
  
  @Composable
-@@ -1496,7 +1628,7 @@ internal fun restoreBackup(graph: app.tiviate.AppGraph, activity: android.app.Ac
+@@ -1496,7 +1639,7 @@ internal fun restoreBackup(graph: app.tiviate.AppGraph, activity: android.app.Ac
  /** A backup's data, settings and channels; then the guides and films in the background. */
  internal suspend fun restoreJson(graph: app.tiviate.AppGraph, json: String) {
      graph.player.stop()
@@ -1711,7 +2335,7 @@ index 56d31d3..1d73d44 100644
      graph.playlists.loadGuidesAndLibraries()
  }
  
-@@ -1577,7 +1709,7 @@ private fun BackupRows() {
+@@ -1577,7 +1720,7 @@ private fun BackupRows() {
      var busy by remember { mutableStateOf(false) }
      var backups by remember { mutableStateOf(emptyList<app.tiviate.data.backup.BackupFile>()) }
      var confirm by remember { mutableStateOf<android.net.Uri?>(null) }
@@ -1720,7 +2344,7 @@ index 56d31d3..1d73d44 100644
      LaunchedEffect(Unit) { backups = app.tiviate.data.backup.BackupFiles.list(context) }
  
      fun restore(uri: android.net.Uri) {
-@@ -1592,6 +1724,15 @@ private fun BackupRows() {
+@@ -1592,6 +1735,15 @@ private fun BackupRows() {
  
      Heading(t("Backup"))
      Caption(t("Backups include your playlist logins — keep the file private."))
@@ -1736,6 +2360,264 @@ index 56d31d3..1d73d44 100644
      Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
          ActionButton(t("Back up now"), {
              if (busy) return@ActionButton
+diff --git a/app/src/main/java/app/tiviate/ui/simple/SimpleTvScreen.kt b/app/src/main/java/app/tiviate/ui/simple/SimpleTvScreen.kt
+new file mode 100644
+index 0000000..b3d8727
+--- /dev/null
++++ b/app/src/main/java/app/tiviate/ui/simple/SimpleTvScreen.kt
+@@ -0,0 +1,252 @@
++package app.tiviate.ui.simple
++
++import android.content.Context
++import android.media.AudioManager
++import android.os.SystemClock
++import android.view.KeyEvent as AndroidKeyEvent
++import androidx.activity.compose.BackHandler
++import androidx.compose.foundation.background
++import androidx.compose.foundation.focusable
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.height
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.layout.width
++import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.LaunchedEffect
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableIntStateOf
++import androidx.compose.runtime.mutableLongStateOf
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.focus.FocusRequester
++import androidx.compose.ui.focus.focusRequester
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.input.key.onKeyEvent
++import androidx.compose.ui.platform.LocalContext
++import androidx.compose.ui.platform.testTag
++import androidx.compose.ui.text.TextStyle
++import androidx.compose.ui.text.font.FontWeight
++import androidx.compose.ui.text.style.TextOverflow
++import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.sp
++import androidx.lifecycle.compose.LifecycleStartEffect
++import androidx.lifecycle.compose.collectAsStateWithLifecycle
++import androidx.lifecycle.viewmodel.compose.viewModel
++import androidx.tv.material3.Text
++import app.tiviate.data.AppSettings
++import app.tiviate.data.Category
++import app.tiviate.data.DisplayMode
++import app.tiviate.data.NowNext
++import app.tiviate.ui.LocalGraph
++import app.tiviate.ui.player.PlayerViewModel
++import app.tiviate.ui.player.VideoSlot
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.launch
++import java.text.SimpleDateFormat
++import java.util.Date
++import java.util.Locale
++
++/**
++ * Tiviate Mod: simple mode, for older viewers. Only the TV picture, and only a few buttons do anything:
++ * Up/Down (and CH+/CH-) change the channel, Left/Right change the volume, OK shows what is on, the number keys pick
++ * a channel. No menus, guide or settings. Back five times in a row leaves simple mode (for whoever set it up).
++ * Favourites, when there are any, are the channels it goes through; else every channel.
++ */
++@Composable
++fun SimpleTvScreen() {
++    val graph = LocalGraph.current
++    val context = LocalContext.current
++    val vm: PlayerViewModel = viewModel(factory = PlayerViewModel.factory(graph))
++    val scope = androidx.compose.runtime.rememberCoroutineScope()
++    val playback by graph.player.engine.state.collectAsStateWithLifecycle()
++    val current by vm.current.collectAsStateWithLifecycle()
++    val pending by vm.pending.collectAsStateWithLifecycle()
++    val category by vm.category.collectAsStateWithLifecycle()
++    val favorites by vm.favoriteKeys.collectAsStateWithLifecycle()
++    val numberText by vm.numberText.collectAsStateWithLifecycle()
++    val settings by graph.settings.settings.collectAsStateWithLifecycle(AppSettings())
++    val audio = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
++
++    LifecycleStartEffect(Unit) {
++        vm.ensurePlaying()
++        onStopOrDispose { }
++    }
++    // Only favourites when there are some; else every channel.
++    LaunchedEffect(category, favorites.isEmpty()) {
++        val want = if (favorites.isNotEmpty()) Category.Favorites else Category.All
++        if (category != want) vm.selectCategory(want, save = false)
++    }
++
++    // What shows: the channel banner (after a change or OK), the volume, the hint for leaving simple mode.
++    var infoUntil by remember { mutableLongStateOf(0L) }
++    var volumeUntil by remember { mutableLongStateOf(0L) }
++    var volume by remember { mutableIntStateOf(0) }
++    var hint by remember { mutableStateOf<String?>(null) }
++    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
++    LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(500) } }
++    fun showInfo() { infoUntil = System.currentTimeMillis() + 6_000 }
++
++    // A new channel: show its name.
++    LaunchedEffect(current?.stableKey, pending?.stableKey) { if (current != null || pending != null) showInfo() }
++
++    val shown = pending ?: current
++    var nowNext by remember { mutableStateOf<NowNext?>(null) }
++    LaunchedEffect(shown?.epgRef, now / 60_000) {
++        val ref = shown?.epgRef
++        nowNext = if (ref == null) null else runCatching { graph.channels.nowNext(listOf(ref))[ref] }.getOrNull()
++    }
++
++    fun changeVolume(up: Boolean) {
++        audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, if (up) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
++        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
++        volume = audio.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / max
++        // Boxes whose volume is the TV's own (HDMI): the TV shows its volume itself.
++        if (!audio.isVolumeFixed) volumeUntil = System.currentTimeMillis() + 2_500
++    }
++
++    // Back five times in a row: simple mode off. Fewer: nothing happens (just the channel's name).
++    val backs = remember { ArrayList<Long>() }
++    BackHandler(enabled = true) {
++        val t = SystemClock.uptimeMillis()
++        backs.removeAll { t - it > 4_000 }
++        backs += t
++        when {
++            backs.size >= 5 -> {
++                backs.clear()
++                hint = null
++                scope.launch { graph.settings.update { it.copy(simpleMode = false) } }
++            }
++            backs.size >= 3 -> {
++                hint = "Press Back ${5 - backs.size} more time${if (5 - backs.size == 1) "" else "s"} to leave simple mode"
++                scope.launch { delay(4_000); hint = null }
++            }
++            else -> showInfo()
++        }
++    }
++
++    val focus = remember { FocusRequester() }
++    LaunchedEffect(Unit) {
++        for (i in 0 until 10) { if (runCatching { focus.requestFocus() }.isSuccess) break; delay(16) }
++    }
++    Box(
++        Modifier
++            .fillMaxSize()
++            .testTag("simple_screen")
++            .focusRequester(focus)
++            .focusable()
++            .onKeyEvent { e ->
++                val native = e.nativeKeyEvent
++                if (native.action != AndroidKeyEvent.ACTION_DOWN) return@onKeyEvent false
++                val key = native.keyCode
++                when (key) {
++                    AndroidKeyEvent.KEYCODE_DPAD_UP, AndroidKeyEvent.KEYCODE_CHANNEL_UP, AndroidKeyEvent.KEYCODE_PAGE_UP -> {
++                        if (native.repeatCount % 4 == 0) vm.zap(forward = !settings.invertChannelKeys); true
++                    }
++                    AndroidKeyEvent.KEYCODE_DPAD_DOWN, AndroidKeyEvent.KEYCODE_CHANNEL_DOWN, AndroidKeyEvent.KEYCODE_PAGE_DOWN -> {
++                        if (native.repeatCount % 4 == 0) vm.zap(forward = settings.invertChannelKeys); true
++                    }
++                    AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> { changeVolume(up = true); true }
++                    AndroidKeyEvent.KEYCODE_DPAD_LEFT -> { changeVolume(up = false); true }
++                    AndroidKeyEvent.KEYCODE_DPAD_CENTER, AndroidKeyEvent.KEYCODE_ENTER, AndroidKeyEvent.KEYCODE_NUMPAD_ENTER,
++                    AndroidKeyEvent.KEYCODE_INFO, AndroidKeyEvent.KEYCODE_MENU, AndroidKeyEvent.KEYCODE_GUIDE -> {
++                        // A channel that stopped: OK tries it again.
++                        if (playback.issue != null) graph.player.retry()
++                        showInfo(); true
++                    }
++                    in AndroidKeyEvent.KEYCODE_0..AndroidKeyEvent.KEYCODE_9 -> { vm.digit(key - AndroidKeyEvent.KEYCODE_0); true }
++                    // Play/pause would leave a frozen picture an older viewer may not understand: ignored.
++                    AndroidKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, AndroidKeyEvent.KEYCODE_MEDIA_PAUSE, AndroidKeyEvent.KEYCODE_MEDIA_PLAY,
++                    AndroidKeyEvent.KEYCODE_MEDIA_STOP -> true
++                    else -> false
++                }
++            },
++    ) {
++        VideoSlot(DisplayMode.FIT, 100, Modifier.fillMaxSize())
++
++        // Loading or not working: said in big plain words.
++        val message = when {
++            playback.issue != null -> "This channel isn't working right now.\nPress OK to try again, or Up or Down for another channel."
++            playback.isBuffering || (shown != null && !playback.isPlaying && playback.channelKey == null) -> "Loading…"
++            shown == null -> "Loading…"
++            else -> null
++        }
++        message?.let {
++            Box(Modifier.align(Alignment.Center).background(Color(0xCC000000), RoundedCornerShape(24.dp)).padding(horizontal = 48.dp, vertical = 28.dp)) {
++                Text(it, style = TextStyle(color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.SemiBold, lineHeight = 52.sp))
++            }
++        }
++
++        // The channel typed with the number keys.
++        if (numberText.isNotEmpty()) {
++            Box(Modifier.align(Alignment.TopEnd).padding(40.dp).background(Color(0xCC000000), RoundedCornerShape(20.dp)).padding(horizontal = 36.dp, vertical = 16.dp)) {
++                Text(numberText, style = TextStyle(color = Color.White, fontSize = 72.sp, fontWeight = FontWeight.Bold))
++            }
++        }
++
++        // Volume, big.
++        if (now < volumeUntil) {
++            Column(
++                Modifier.align(Alignment.CenterEnd).padding(48.dp).background(Color(0xCC000000), RoundedCornerShape(24.dp)).padding(28.dp),
++                horizontalAlignment = Alignment.CenterHorizontally,
++            ) {
++                Text("Volume", style = TextStyle(color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.SemiBold))
++                Box(Modifier.padding(top = 16.dp).width(60.dp).height(260.dp).background(Color(0x55FFFFFF), RoundedCornerShape(12.dp))) {
++                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height((260 * volume / 100).dp).background(Color(0xFF4FC3F7), RoundedCornerShape(12.dp)))
++                }
++                Text("$volume%", modifier = Modifier.padding(top = 12.dp), style = TextStyle(color = Color.White, fontSize = 36.sp, fontWeight = FontWeight.Bold))
++            }
++        }
++
++        // The channel banner: number, name, what's on, the time. Large and high-contrast.
++        if (shown != null && now < infoUntil) {
++            val clock = remember(now / 1000) { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(now)) }
++            Column(
++                Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(40.dp)
++                    .background(Color(0xE6000000), RoundedCornerShape(28.dp)).padding(horizontal = 40.dp, vertical = 28.dp),
++                verticalArrangement = Arrangement.spacedBy(8.dp),
++            ) {
++                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(28.dp)) {
++                    Text("${shown.number}", style = TextStyle(color = Color(0xFF4FC3F7), fontSize = 64.sp, fontWeight = FontWeight.Bold))
++                    Text(
++                        shown.name, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
++                        style = TextStyle(color = Color.White, fontSize = 56.sp, fontWeight = FontWeight.Bold),
++                    )
++                    Text(clock, style = TextStyle(color = Color.White, fontSize = 44.sp, fontWeight = FontWeight.SemiBold))
++                }
++                nowNext?.now?.let { p ->
++                    val until = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(p.stopMs))
++                    Text(
++                        "Now: ${p.title}  (until $until)", maxLines = 1, overflow = TextOverflow.Ellipsis,
++                        style = TextStyle(color = Color.White, fontSize = 36.sp),
++                    )
++                }
++                nowNext?.next?.let { p ->
++                    val at = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(p.startMs))
++                    Text(
++                        "Next: ${p.title}  at $at", maxLines = 1, overflow = TextOverflow.Ellipsis,
++                        style = TextStyle(color = Color(0xFFB0BEC5), fontSize = 30.sp),
++                    )
++                }
++                Text(
++                    "▲ ▼ change channel     ◀ ▶ volume", modifier = Modifier.padding(top = 6.dp),
++                    style = TextStyle(color = Color(0xFFB0BEC5), fontSize = 26.sp),
++                )
++            }
++        }
++
++        hint?.let {
++            Box(Modifier.align(Alignment.TopCenter).padding(40.dp).background(Color(0xE6000000), RoundedCornerShape(20.dp)).padding(horizontal = 32.dp, vertical = 18.dp)) {
++                Text(it, style = TextStyle(color = Color.White, fontSize = 30.sp))
++            }
++        }
++    }
++}
 diff --git a/app/src/main/java/app/tiviate/ui/welcome/AddPlaylistScreen.kt b/app/src/main/java/app/tiviate/ui/welcome/AddPlaylistScreen.kt
 index 9012a21..fbd06ad 100644
 --- a/app/src/main/java/app/tiviate/ui/welcome/AddPlaylistScreen.kt
