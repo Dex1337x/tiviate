@@ -93,21 +93,47 @@ index 0000000..c083521
 +<resources>
 +    <string name="app_name">Tiviate Mod</string>
 +</resources>
+diff --git a/app/src/main/java/app/tiviate/AppGraph.kt b/app/src/main/java/app/tiviate/AppGraph.kt
+index e4d9ce7..5fc0c06 100644
+--- a/app/src/main/java/app/tiviate/AppGraph.kt
++++ b/app/src/main/java/app/tiviate/AppGraph.kt
+@@ -22,7 +22,7 @@ import okhttp3.OkHttpClient
+ 
+ /** Hand-wired app-wide dependencies. Created once by [TiviateApp]; everything is lazy so startup stays cheap. */
+ class AppGraph(context: Context) {
+-    private val appContext = context.applicationContext
++    val appContext: Context = context.applicationContext
+ 
+     val db: TiviateDatabase by lazy { TiviateDatabase.create(appContext) }
+     val http: OkHttpClient by lazy { HttpClients.create() }
 diff --git a/app/src/main/java/app/tiviate/data/PhoneLink.kt b/app/src/main/java/app/tiviate/data/PhoneLink.kt
-index 6d92725..797ad76 100644
+index 6d92725..3424d3d 100644
 --- a/app/src/main/java/app/tiviate/data/PhoneLink.kt
 +++ b/app/src/main/java/app/tiviate/data/PhoneLink.kt
-@@ -144,6 +144,9 @@ class PhoneLink(
+@@ -139,11 +139,22 @@ class PhoneLink(
+                   <label><input type="radio" name="type" value="xtream" checked><span>${h(t("Xtream Codes"))}</span></label>
+                   <label><input type="radio" name="type" value="m3u"><span>${h(t("M3U link"))}</span></label>
+                   <label><input type="radio" name="type" value="file"><span>${h(t("M3U file"))}</span></label>
++                  <label><input type="radio" name="type" value="backup"><span>${h(t("Restore a backup"))}</span></label>
+                 </div>
+                 <div id="xtream">${field(t("Server"), "server", "url", "http://provider.example:8080")}${field(t("Username"), "username")}${field(t("Password"), "password", "password")}</div>
                  <div id="m3u" class="hide">${field(t("Playlist address"), "url", "url", "http://…/playlist.m3u")}</div>
                  <div id="file" class="hide"><label for="m3ufile">${h(t("M3U file"))}</label><input id="m3ufile" type="file" accept=".m3u,.m3u8,.txt"></div>
++                <div id="backup" class="hide"><p>${h(t("Copy another TV's whole setup here: playlists, guides, favourites, settings and the VPN. Make the backup on the other TV (Settings → Playlists → Organise from your phone → Download backup)."))}</p>
++                  <label for="backupfile">${h(t("Backup file"))}</label><input id="backupfile" type="file" accept=".json,application/json"></div>
++                <div id="extras">
                  ${field(t("Name (optional)"), "name")}
 +                ${field(t("TV guide link (optional)"), "epg", "url", "https://…/epg.xml.gz")}
 +                <label class="check"><input type="checkbox" name="guideFirst" value="1" checked><span>${h(t("Put this guide first (above the provider's guide)"))}</span></label>
 +                <label class="check"><input type="checkbox" name="guideLogos" value="1" checked><span>${h(t("Prefer the guide's channel logos"))}</span></label>
++                <h2 style="font-size:18px;margin:26px 0 0">VPN (PIA, optional)</h2>
++                ${field("PIA username", "piaUser", "text", "p1234567")}${field("PIA password", "piaPass", "password")}
++                <label class="check"><input type="checkbox" name="piaAuto" value="1" checked><span>Connect the VPN automatically when Tiviate Mod starts</span></label>
++                </div>
              """
              Form.KEYS -> field("TMDB", "tmdb") + field("OMDb", "omdb") + field("OpenSubtitles", "opensubtitles")
              Form.ORGANISE -> ""
-@@ -161,6 +164,7 @@ input:focus{outline:2px solid #3fd0e0;border-color:transparent}#code{font-size:2
+@@ -161,6 +172,7 @@ input:focus{outline:2px solid #3fd0e0;border-color:transparent}#code{font-size:2
  .tabs input{position:absolute;opacity:0;width:1px}.tabs label:has(input:checked){border-color:#3fd0e0;color:#3fd0e0}
  button{margin-top:24px;width:100%;padding:15px;border:0;border-radius:12px;background:#3fd0e0;color:#08131f;font-size:17px;font-weight:600}
  #status{margin-top:16px;min-height:24px;line-height:1.5}.hide{display:none}
@@ -115,7 +141,29 @@ index 6d92725..797ad76 100644
  </style></head><body><main><h1>Tiviate</h1><p>${h(intro)}</p>
  <form id="f">${field(t("Code shown on the TV"), "code", "text")}$fields
  <button type="submit">${h(t("Send to the TV"))}</button><div id="status" role="status"></div></form></main>
-@@ -205,13 +209,26 @@ input{box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid #2a
+@@ -169,7 +181,8 @@ const $ = id => document.getElementById(id);
+ const q = new URLSearchParams(location.search); if (q.get('code')) $('code').value = q.get('code');
+ $('code').setAttribute('inputmode', 'numeric'); $('code').setAttribute('maxlength', '4');
+ document.querySelectorAll('input[name=type]').forEach(r => r.addEventListener('change', () => {
+-  for (const id of ['xtream', 'm3u', 'file']) $(id).classList.toggle('hide', id !== r.value);
++  for (const id of ['xtream', 'm3u', 'file', 'backup']) $(id).classList.toggle('hide', id !== r.value);
++  $('extras').classList.toggle('hide', r.value === 'backup');
+ }));
+ $('f').addEventListener('submit', async e => {
+   e.preventDefault();
+@@ -180,6 +193,11 @@ $('f').addEventListener('submit', async e => {
+     if (!file) { status.textContent = ${js(t("Choose an M3U file first."))}; return; }
+     data.set('m3u', await file.text()); data.set('filename', file.name);
+   }
++  if (data.get('type') === 'backup') {
++    const file = $('backupfile').files[0];
++    if (!file) { status.textContent = ${js(t("Choose the backup file first."))}; return; }
++    data.set('backup', await file.text());
++  }
+   status.textContent = ${js(t("Sending…"))};
+   try {
+     const r = await fetch('/send', { method: 'POST', body: data });
+@@ -205,13 +223,26 @@ input{box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid #2a
  button{padding:9px 12px;border:1px solid #2a3a52;border-radius:9px;background:#121c2e;color:#e8eef7;font-size:14px}
  button.main{background:#3fd0e0;color:#08131f;border:0;font-weight:600;padding:12px 18px}
  .row{display:flex;align-items:center;gap:6px;padding:10px 0;border-bottom:1px solid #1c2940;flex-wrap:wrap}.row .name{flex:1;min-width:140px}
@@ -145,7 +193,7 @@ index 6d92725..797ad76 100644
  <h2>${h(t("Backup"))}</h2><p>${h(t("Copy this TV's setup to another TV: download the backup here, then restore it there."))}</p>
  <button id="backup">${h(t("Download backup"))}</button> <label><button id="restorePick">${h(t("Restore a backup"))}</button><input id="restoreFile" type="file" accept=".json,application/json" class="hide"></label></div>
  </main><script>
-@@ -252,9 +269,77 @@ async function showChannels(group, box) {
+@@ -252,9 +283,77 @@ async function showChannels(group, box) {
      box.append(row);
    }
  }
@@ -224,7 +272,7 @@ index 6d92725..797ad76 100644
  }
  $('open').onclick = () => { code = $('code').value.trim(); open(); };
  $('backup').onclick = async () => {
-@@ -265,8 +350,18 @@ $('addGuide').onclick = async () => {
+@@ -265,8 +364,18 @@ $('addGuide').onclick = async () => {
    const url = $('guide').value.trim(); if (!url) return;
    const r = await api('addGuide', { url });
    say(r.ok ? ${js(t("Guide link added. It loads with the next guide update."))} : ${js(t("Only web links (http or https) can be added."))});
@@ -425,6 +473,117 @@ index 6f050a6..aadcdb7 100644
      suspend fun deleteEpgSource(id: Long) {
          db.withTransaction {
              db.epg().deleteProgrammes(id)
+diff --git a/app/src/main/java/app/tiviate/data/Reports.kt b/app/src/main/java/app/tiviate/data/Reports.kt
+index 5a84476..d64598f 100644
+--- a/app/src/main/java/app/tiviate/data/Reports.kt
++++ b/app/src/main/java/app/tiviate/data/Reports.kt
+@@ -24,7 +24,8 @@ object Reports {
+     /** The relay in use (tests point it at their own server). */
+     @Volatile var relay: String = RELAY
+ 
+-    val available: Boolean get() = relay.isNotEmpty()
++    // Tiviate Mod: a modified build (app id ending in .mod) never reports to the original developer.
++    val available: Boolean get() = relay.isNotEmpty() && !app.tiviate.BuildConfig.APPLICATION_ID.endsWith(".mod")
+ 
+     /** Sends a [kind] ("report" or "crash") report with the viewer's [note]; the report's number, or an [IOException]. */
+     suspend fun send(context: Context, http: OkHttpClient, kind: String, note: String): Int {
+diff --git a/app/src/main/java/app/tiviate/data/backup/Backup.kt b/app/src/main/java/app/tiviate/data/backup/Backup.kt
+index cf10a4f..a4c3b9e 100644
+--- a/app/src/main/java/app/tiviate/data/backup/Backup.kt
++++ b/app/src/main/java/app/tiviate/data/backup/Backup.kt
+@@ -15,7 +15,11 @@ import org.json.JSONObject
+  * sources and all settings. Channels and programmes themselves are not saved — they are loaded again
+  * from the provider when the backup is restored.
+  */
+-class Backup(private val db: TiviateDatabase, private val settings: SettingsStore, private val appVersion: String) {
++class Backup(
++    private val db: TiviateDatabase, private val settings: SettingsStore, private val appVersion: String,
++    /** Tiviate Mod: for the mod's own part of the backup (PIA, decoder fixes); none = left out. */
++    private val context: android.content.Context? = null,
++) {
+ 
+     /** Tables copied row by row. */
+     private val tables = listOf("playlist", "favorite", "history", "group_pref", "custom_group", "custom_group_member", "profile", "kids_group")
+@@ -35,6 +39,9 @@ class Backup(private val db: TiviateDatabase, private val settings: SettingsStor
+         // The playlists' own guide sources are recreated (with new ids) when they reload; hand-assigned guide
+         // channels point at them by id, so keep which old id belonged to which playlist.
+         out.put("autoSources", rows(sql.query("SELECT id, playlistId FROM epg_source WHERE origin = 'AUTO' AND playlistId IS NOT NULL")))
++        // Tiviate Mod: the playlists' own guides' on/off and place in the list, and the mod's own settings.
++        out.put("autoGuides", rows(sql.query("SELECT playlistId, name, enabled, priority FROM epg_source WHERE origin = 'AUTO' AND playlistId IS NOT NULL")))
++        context?.let { out.put("mod", ModBackup.export(it)) }
+         out.put(
+             "channels",
+             rows(
+@@ -73,6 +80,22 @@ class Backup(private val db: TiviateDatabase, private val settings: SettingsStor
+             }
+         }
+         settings.importRaw(decodeSettings(root.optJSONObject("settings") ?: JSONObject()))
++        // Tiviate Mod: the playlists' own guides come back with their on/off and order (the guide sync fills in
++        // their address), then the mod's own settings.
++        root.optJSONArray("autoGuides")?.let { guides ->
++            for (i in 0 until guides.length()) {
++                val g = guides.getJSONObject(i)
++                runCatching {
++                    db.epg().insertSource(
++                        app.tiviate.data.db.EpgSourceEntity(
++                            url = "", name = g.optString("name", "Playlist guide"), origin = app.tiviate.data.db.EpgOrigin.AUTO,
++                            playlistId = g.getLong("playlistId"), enabled = g.optInt("enabled", 1) != 0, priority = g.optInt("priority", 0),
++                        ),
++                    )
++                }
++            }
++        }
++        context?.let { ModBackup.import(it, root.optJSONObject("mod")) }
+ 
+         val playlistIds = (0 until (t.optJSONArray("playlist")?.length() ?: 0)).map { t.getJSONArray("playlist").getJSONObject(it).getLong("id") }
+         for (id in playlistIds) runCatching { reloadPlaylist(id) }
+diff --git a/app/src/main/java/app/tiviate/data/backup/ModBackup.kt b/app/src/main/java/app/tiviate/data/backup/ModBackup.kt
+new file mode 100644
+index 0000000..859c971
+--- /dev/null
++++ b/app/src/main/java/app/tiviate/data/backup/ModBackup.kt
+@@ -0,0 +1,41 @@
++package app.tiviate.data.backup
++
++import android.content.Context
++import app.tiviate.player.ModPlayback
++import app.tiviate.vpn.PiaVpn
++import org.json.JSONObject
++
++/**
++ * Tiviate Mod: what the mod keeps outside the app's settings store, in the backup's "mod" part: the PIA login,
++ * server and auto-connect, and the hardware-decoder fixes. Restoring it on another box sets that box up the same.
++ * (The backup is a private file: like the playlist logins in it, the PIA password is in plain text.)
++ */
++object ModBackup {
++    fun export(context: Context): JSONObject {
++        val vpn = PiaVpn.prefs(context)
++        return JSONObject()
++            .put("vpn", JSONObject().put("user", vpn.user).put("pass", vpn.pass).put("region", vpn.region).put("auto", vpn.autoConnect))
++            .put(
++                "playback",
++                JSONObject().put("syncDecoder", ModPlayback.syncDecoder(context)).put("keyframeStart", ModPlayback.keyframeStart(context))
++                    .put("keepSurfaceSize", ModPlayback.keepSurfaceSize(context)),
++            )
++    }
++
++    fun import(context: Context, mod: JSONObject?) {
++        mod ?: return
++        mod.optJSONObject("vpn")?.let { v ->
++            val p = PiaVpn.prefs(context)
++            p.user = v.optString("user")
++            p.pass = v.optString("pass")
++            p.region = v.optString("region", PiaVpn.AUTO).ifBlank { PiaVpn.AUTO }
++            p.autoConnect = v.optBoolean("auto")
++            p.forgetToken()
++        }
++        mod.optJSONObject("playback")?.let { b ->
++            ModPlayback.setSyncDecoder(context, b.optBoolean("syncDecoder", false))
++            ModPlayback.setKeyframeStart(context, b.optBoolean("keyframeStart", true))
++            ModPlayback.setKeepSurfaceSize(context, b.optBoolean("keepSurfaceSize", true))
++        }
++    }
++}
 diff --git a/app/src/main/java/app/tiviate/data/db/Daos.kt b/app/src/main/java/app/tiviate/data/db/Daos.kt
 index aabbf28..fe706c4 100644
 --- a/app/src/main/java/app/tiviate/data/db/Daos.kt
@@ -652,7 +811,7 @@ index 42e3f2c..2d36b76 100644
                  if (frame.width() != videoWidth || frame.height() != videoHeight) holder.setFixedSize(videoWidth, videoHeight)
              }
 diff --git a/app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt b/app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt
-index 56d31d3..f1de2a8 100644
+index 56d31d3..dae78eb 100644
 --- a/app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt
 +++ b/app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt
 @@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.MoreHoriz
@@ -679,6 +838,15 @@ index 56d31d3..f1de2a8 100644
                  Section.REMOTE -> RemoteSection()
                  Section.RECORDING -> RecordingSection()
                  Section.PARENTAL -> ParentalSection()
+@@ -801,7 +804,7 @@ private fun PlaylistsSection() {
+                 val organiser = remember(active) {
+                     app.tiviate.data.PhoneOrganiser(
+                         graph.channels, active,
+-                        backup = { app.tiviate.data.backup.Backup(graph.db, graph.settings, BuildConfig.VERSION_NAME).toJson() },
++                        backup = { app.tiviate.data.backup.Backup(graph.db, graph.settings, BuildConfig.VERSION_NAME, graph.appContext).toJson() },
+                         restore = { json ->
+                             require(org.json.JSONObject(json).optString("app") == "Tiviate") { "Not a Tiviate backup" }
+                             graph.appScope.launch {
 @@ -810,6 +813,14 @@ private fun PlaylistsSection() {
                              }
                          },
@@ -856,11 +1024,105 @@ index 56d31d3..f1de2a8 100644
          val label = settings.bufferPreset.label
          FocusSurface(onClick = { update { it.copy(bufferPreset = nextPreset(it.bufferPreset)) } }, modifier = Modifier.fillMaxWidth().testTag("setting_buffer")) {
              Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+@@ -1352,7 +1476,7 @@ private fun OtherSection() {
+ @Composable
+ private fun AboutSection() {
+     SectionColumn {
+-        Heading("Tiviate ${BuildConfig.VERSION_NAME}")
++        Heading((if (IS_MOD) "Tiviate Mod " else "Tiviate ") + BuildConfig.VERSION_NAME)
+         Caption(t("A player for your own IPTV playlists. Tiviate doesn't provide any channels or content."))
+         // Who made it.
+         Row(
+@@ -1369,6 +1493,21 @@ private fun AboutSection() {
+                 Caption(tf("Source code and updates: %s", PROJECT_URL))
+             }
+         }
++        // Tiviate Mod: who modded it (the original author's card above stays, as the GPL asks).
++        if (IS_MOD) Row(
++            Modifier.fillMaxWidth().background(Tokens.Surface, Tokens.Shape).padding(18.dp),
++            verticalAlignment = Alignment.CenterVertically,
++            horizontalArrangement = Arrangement.spacedBy(16.dp),
++        ) {
++            Box(Modifier.size(56.dp).background(Tokens.BrandGradient, CircleShape), contentAlignment = Alignment.Center) {
++                Text("D", style = TextStyle(color = Tokens.Text, fontSize = Tokens.HeadingSize, fontWeight = FontWeight.Bold))
++            }
++            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
++                Text("Modded by $MOD_AUTHOR", style = TextStyle(color = Tokens.Text, fontSize = Tokens.HeadingSize, fontWeight = FontWeight.SemiBold))
++                Text("github.com/$MOD_AUTHOR", style = TextStyle(color = Tokens.Cyan, fontSize = Tokens.BodySize, fontWeight = FontWeight.Medium))
++                Caption("Tiviate Mod: PIA VPN, guide on/off and ordering, phone control panel, Chromecast playback fixes. Updates: github.com/${BuildConfig.UPDATE_REPO}")
++            }
++        }
+         if (BuildConfig.SELF_UPDATE) UpdateRows()
+         SupportRows()
+         Text(t("Licence: GNU GPL v3.0"), style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize))
+@@ -1378,7 +1517,8 @@ private fun AboutSection() {
+         ActionButton(t("Send logs"), { scope.launch { if (!app.tiviate.data.Logs.share(context)) logNote = t("No app on this device can receive the log.") } }, tag = "about_send_logs")
+         Caption(logNote ?: t("Shares Tiviate's recent log as a text file for a bug report. Links are cut down to their server name and logins are taken out."))
+         // Owner (4 Dec 2026): a report straight to the developer, also from a TV with no app to share to (GitHub #31).
+-        if (app.tiviate.data.Reports.available) {
++        // Tiviate Mod: no reports to the original developer from a modified build.
++        if (app.tiviate.data.Reports.available && !IS_MOD) {
+             val graph = LocalGraph.current
+             val settings by graph.settings.screenSettings.collectAsStateWithLifecycle(AppSettings())
+             var reporting by remember { mutableStateOf(false) }
+@@ -1446,6 +1586,9 @@ const val UPI_URI = "upi://pay?pa=$UPI_ID&pn=Amit%20Kumar&cu=INR"
+ const val AUTHOR_NAME = "Amit Kumar"
+ const val AUTHOR_GITHUB = "Amitk2108"
+ const val PROJECT_URL = "github.com/Amitk2108/tiviate"
++/** Tiviate Mod: the modified build (app id ending in .mod) and who modded it. */
++val IS_MOD: Boolean get() = BuildConfig.APPLICATION_ID.endsWith(".mod")
++const val MOD_AUTHOR = "Dex1337x"
+ 
+ 
+ @Composable
+@@ -1496,7 +1639,7 @@ internal fun restoreBackup(graph: app.tiviate.AppGraph, activity: android.app.Ac
+ /** A backup's data, settings and channels; then the guides and films in the background. */
+ internal suspend fun restoreJson(graph: app.tiviate.AppGraph, json: String) {
+     graph.player.stop()
+-    app.tiviate.data.backup.Backup(graph.db, graph.settings, BuildConfig.VERSION_NAME).restore(json) { id -> graph.playlists.syncChannels(id) }
++    app.tiviate.data.backup.Backup(graph.db, graph.settings, BuildConfig.VERSION_NAME, graph.appContext).restore(json) { id -> graph.playlists.syncChannels(id) }
+     graph.playlists.loadGuidesAndLibraries()
+ }
+ 
+@@ -1577,7 +1720,7 @@ private fun BackupRows() {
+     var busy by remember { mutableStateOf(false) }
+     var backups by remember { mutableStateOf(emptyList<app.tiviate.data.backup.BackupFile>()) }
+     var confirm by remember { mutableStateOf<android.net.Uri?>(null) }
+-    val backup = remember { app.tiviate.data.backup.Backup(graph.db, graph.settings, BuildConfig.VERSION_NAME) }
++    val backup = remember { app.tiviate.data.backup.Backup(graph.db, graph.settings, BuildConfig.VERSION_NAME, graph.appContext) }
+     LaunchedEffect(Unit) { backups = app.tiviate.data.backup.BackupFiles.list(context) }
+ 
+     fun restore(uri: android.net.Uri) {
 diff --git a/app/src/main/java/app/tiviate/ui/welcome/AddPlaylistScreen.kt b/app/src/main/java/app/tiviate/ui/welcome/AddPlaylistScreen.kt
-index 9012a21..1898dfa 100644
+index 9012a21..fbd06ad 100644
 --- a/app/src/main/java/app/tiviate/ui/welcome/AddPlaylistScreen.kt
 +++ b/app/src/main/java/app/tiviate/ui/welcome/AddPlaylistScreen.kt
-@@ -150,6 +150,13 @@ fun AddPlaylistScreen(type: PlaylistType, editId: Long? = null) {
+@@ -128,6 +128,24 @@ fun AddPlaylistScreen(type: PlaylistType, editId: Long? = null) {
+     // Sent from the phone ("Easier with your phone"): added at once and loaded, like Add playlist here.
+     suspend fun fromPhone(f: Map<String, String>) {
+         val repo = graph.playlists
++        // Tiviate Mod: a whole backup from the phone sets this box up like the other one (then the app restarts).
++        if (f["type"] == "backup") {
++            val json = f["backup"].orEmpty()
++            val ok = runCatching {
++                require(org.json.JSONObject(json).optString("app") == "Tiviate") { "Not a Tiviate backup" }
++                app.tiviate.ui.settings.restoreJson(graph, json)
++            }.isSuccess
++            if (!ok) { error = t("That file isn't a Tiviate backup."); return }
++            (context as? android.app.Activity)?.recreate()
++            return
++        }
++        // Tiviate Mod: PIA login sent with the playlist (it connects once the VPN is allowed on the TV).
++        f["piaUser"]?.trim()?.takeIf { it.isNotEmpty() }?.let { u ->
++            val p = app.tiviate.vpn.PiaVpn.prefs(context)
++            p.user = u
++            f["piaPass"]?.takeIf { it.isNotEmpty() }?.let { p.pass = it; p.forgetToken() }
++            p.autoConnect = f["piaAuto"] == "1"
++        }
+         val given = f["name"].orEmpty().trim()
+         val id = when (f["type"]) {
+             "xtream" -> {
+@@ -150,6 +168,13 @@ fun AddPlaylistScreen(type: PlaylistType, editId: Long? = null) {
              }
              else -> return
          }
