@@ -116,6 +116,28 @@ index 0000000..c083521
 +<resources>
 +    <string name="app_name">Tiviate Mod</string>
 +</resources>
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index 1b86ce7..ed6d174 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -81,7 +81,7 @@
+         <activity-alias
+             android:name=".MainActivity"
+             android:banner="@drawable/banner"
+-            android:enabled="true"
++            android:enabled="false"
+             android:exported="true"
+             android:icon="@mipmap/ic_launcher"
+             android:label="@string/app_name"
+@@ -179,7 +179,7 @@
+         <activity-alias
+             android:name=".icon.Dark"
+             android:banner="@drawable/banner_dark"
+-            android:enabled="false"
++            android:enabled="true"
+             android:exported="true"
+             android:icon="@mipmap/ic_launcher_dark"
+             android:label="@string/app_name"
 diff --git a/app/src/main/java/app/tiviate/AppGraph.kt b/app/src/main/java/app/tiviate/AppGraph.kt
 index e4d9ce7..5fc0c06 100644
 --- a/app/src/main/java/app/tiviate/AppGraph.kt
@@ -129,8 +151,60 @@ index e4d9ce7..5fc0c06 100644
  
      val db: TiviateDatabase by lazy { TiviateDatabase.create(appContext) }
      val http: OkHttpClient by lazy { HttpClients.create() }
+diff --git a/app/src/main/java/app/tiviate/AppIcons.kt b/app/src/main/java/app/tiviate/AppIcons.kt
+index 8705e91..328de10 100644
+--- a/app/src/main/java/app/tiviate/AppIcons.kt
++++ b/app/src/main/java/app/tiviate/AppIcons.kt
+@@ -26,6 +26,9 @@ object AppIcons {
+         Choice("dark", "app.tiviate.icon.Dark", "Dark", R.drawable.icon_preview_dark),
+     )
+ 
++    /** Tiviate Mod: the icon a fresh install shows (the one enabled in the manifest). */
++    val default: Choice get() = all.first { it.key == "dark" }
++
+     private fun prefs(context: Context) = context.getSharedPreferences("app_icon", Context.MODE_PRIVATE)
+     private fun component(context: Context, c: Choice) = ComponentName(context.packageName, c.alias)
+ 
+@@ -35,10 +38,10 @@ object AppIcons {
+         return all.firstOrNull { c ->
+             when (pm.getComponentEnabledSetting(component(context, c))) {
+                 PackageManager.COMPONENT_ENABLED_STATE_ENABLED -> true
+-                PackageManager.COMPONENT_ENABLED_STATE_DEFAULT -> c == all.first() // as the manifest says
++                PackageManager.COMPONENT_ENABLED_STATE_DEFAULT -> c == default // as the manifest says
+                 else -> false
+             }
+-        } ?: all.first()
++        } ?: default
+     }
+ 
+     /** The icon picked but not shown yet (it changes when Tiviate leaves the screen), or null. */
+diff --git a/app/src/main/java/app/tiviate/data/ChannelQuery.kt b/app/src/main/java/app/tiviate/data/ChannelQuery.kt
+index 1278202..e903db3 100644
+--- a/app/src/main/java/app/tiviate/data/ChannelQuery.kt
++++ b/app/src/main/java/app/tiviate/data/ChannelQuery.kt
+@@ -76,5 +76,20 @@ object ChannelQuery {
+         ChannelSort.NEWEST -> "c.addedAt DESC, c.sortIndex"
+         ChannelSort.MOST_WATCHED -> "COALESCE(h.totalWatchSec, 0) DESC, c.sortIndex"
+         ChannelSort.MANUAL -> "COALESCE(c.customSort, c.sortIndex), c.sortIndex"
++        ChannelSort.COUNTRY -> "$COUNTRY_KEY, c.groupName COLLATE NOCASE, c.sortIndex"
+     }
++
++    /**
++     * Tiviate Mod: a channel's country for sorting: the two-letter prefix of its name ("UK: BBC One", "|IE| RTE One",
++     * "[PL] TVP 1", "AU - Seven") or else of its group ("UK | Sport"), or else the group's whole name. Channels without
++     * any of these sort after the countries.
++     */
++    private fun prefix(col: String) = "CASE " +
++        "WHEN $col GLOB '[A-Za-z][A-Za-z][:|]*' OR $col GLOB '[A-Za-z][A-Za-z] [:|-]*' THEN upper(substr($col, 1, 2)) " +
++        "WHEN $col GLOB '[|[(][A-Za-z][A-Za-z][]|)]*' THEN upper(substr($col, 2, 2)) " +
++        "ELSE NULL END"
++
++    private val COUNTRY_KEY =
++        "COALESCE(${prefix("c.name")}, ${prefix("c.groupName")}, '~' || upper(COALESCE(c.groupName, '')))"
++
+ }
 diff --git a/app/src/main/java/app/tiviate/data/PhoneLink.kt b/app/src/main/java/app/tiviate/data/PhoneLink.kt
-index 6d92725..ee466de 100644
+index 6d92725..48df40f 100644
 --- a/app/src/main/java/app/tiviate/data/PhoneLink.kt
 +++ b/app/src/main/java/app/tiviate/data/PhoneLink.kt
 @@ -28,7 +28,8 @@ class PhoneLink(
@@ -286,7 +360,7 @@ index 6d92725..ee466de 100644
  <h2>${h(t("Backup"))}</h2><p>${h(t("Copy this TV's setup to another TV: download the backup here, then restore it there."))}</p>
  <button id="backup">${h(t("Download backup"))}</button> <label><button id="restorePick">${h(t("Restore a backup"))}</button><input id="restoreFile" type="file" accept=".json,application/json" class="hide"></label></div>
  </main><script>
-@@ -252,9 +324,82 @@ async function showChannels(group, box) {
+@@ -252,9 +324,92 @@ async function showChannels(group, box) {
      box.append(row);
    }
  }
@@ -320,7 +394,17 @@ index 6d92725..ee466de 100644
 +      prefs.append(row);
 +    };
 +    toggle('simpleMode', ${js(t("Simple mode (fullscreen TV only, for older viewers)"))});
-+    toggle('useVlc', ${js(t("Use the VLC player"))});
++    const choose = (key, label, options) => {
++      const row = document.createElement('div'); row.className = 'row';
++      const name = document.createElement('span'); name.className = 'name'; name.textContent = label;
++      const sel = document.createElement('select');
++      (options || []).forEach(p => { const o = document.createElement('option'); o.value = p.name; o.textContent = p.label; o.selected = p.name === String(s.settings[key]); sel.append(o); });
++      sel.onchange = async () => { await api('setting', { name: key, value: sel.value }); panel(); };
++      row.append(name, sel); prefs.append(row);
++    };
++    choose('simpleSize', ${js(t("Simple mode size"))}, s.simpleSizes);
++    choose('simpleBannerSec', ${js(t("Simple mode banner time"))}, s.bannerSeconds);
++    choose('player', ${js(t("Player"))}, s.players);
 +    toggle('hideSports', ${js(t("Hide Sports in the side menu"))});
 +    toggle('hideLibrary', ${js(t("Hide Movies & Series in the side menu"))});
 +    toggle('hideRecordings', ${js(t("Hide Recordings in the side menu"))});
@@ -370,7 +454,7 @@ index 6d92725..ee466de 100644
  }
  $('open').onclick = () => { code = $('code').value.trim(); open(); };
  $('backup').onclick = async () => {
-@@ -265,8 +410,18 @@ $('addGuide').onclick = async () => {
+@@ -265,8 +420,18 @@ $('addGuide').onclick = async () => {
    const url = $('guide').value.trim(); if (!url) return;
    const r = await api('addGuide', { url });
    say(r.ok ? ${js(t("Guide link added. It loads with the next guide update."))} : ${js(t("Only web links (http or https) can be added."))});
@@ -391,7 +475,7 @@ index 6d92725..ee466de 100644
  $('restoreFile').onchange = async e => {
    const file = e.target.files[0]; if (!file) return;
 diff --git a/app/src/main/java/app/tiviate/data/PhoneOrganiser.kt b/app/src/main/java/app/tiviate/data/PhoneOrganiser.kt
-index 5a691a1..d40a463 100644
+index 5a691a1..e8ea86e 100644
 --- a/app/src/main/java/app/tiviate/data/PhoneOrganiser.kt
 +++ b/app/src/main/java/app/tiviate/data/PhoneOrganiser.kt
 @@ -1,5 +1,7 @@
@@ -417,7 +501,7 @@ index 5a691a1..d40a463 100644
  ) {
      suspend fun answer(f: Map<String, String>): String = when (f["action"]) {
          "groups" -> JSONObject().put("groups", JSONArray().apply {
-@@ -53,9 +63,95 @@ class PhoneOrganiser(
+@@ -53,9 +63,101 @@ class PhoneOrganiser(
          "backup" -> backup()
          "restore" -> done { restore(need(f, "json")) }
          "addGuide" -> need(f, "url").trim().let { url -> if (url.startsWith("http://") || url.startsWith("https://")) done { addGuide(url) } else ERROR }
@@ -442,8 +526,10 @@ index 5a691a1..d40a463 100644
 +                    "guideLogosFirst" -> s.copy(guideLogosFirst = on)
 +                    "tunneling" -> s.copy(tunneling = on)
 +                    "matchRefreshRate" -> s.copy(matchRefreshRate = on)
-+                    "useVlc" -> s.copy(useVlc = on)
++                    "player" -> s.copy(player = app.tiviate.data.PlayerChoice.entries.firstOrNull { it.name == f["value"] } ?: s.player)
 +                    "simpleMode" -> s.copy(simpleMode = on)
++                    "simpleSize" -> s.copy(simpleSize = app.tiviate.data.SimpleSize.entries.firstOrNull { it.name == f["value"] } ?: s.simpleSize)
++                    "simpleBannerSec" -> s.copy(simpleBannerSec = f["value"]?.toIntOrNull()?.coerceIn(1, 60) ?: s.simpleBannerSec)
 +                    "hideSports" -> s.copy(hideSports = on)
 +                    "hideLibrary" -> s.copy(hideLibrary = on)
 +                    "hideRecordings" -> s.copy(hideRecordings = on)
@@ -501,9 +587,13 @@ index 5a691a1..d40a463 100644
 +            }
 +        }
 +        settings?.settings?.first()?.let { s ->
++            out.put("simpleSizes", org.json.JSONArray().apply { app.tiviate.data.SimpleSize.entries.forEach { put(JSONObject().put("name", it.name).put("label", it.label)) } })
++            out.put("bannerSeconds", org.json.JSONArray().apply { app.tiviate.data.SIMPLE_BANNER_SECONDS.forEach { put(JSONObject().put("name", it.toString()).put("label", "$it s")) } })
++            out.put("players", org.json.JSONArray().apply { app.tiviate.data.PlayerChoice.entries.forEach { put(JSONObject().put("name", it.name).put("label", it.label)) } })
 +            out.put("settings", JSONObject().put("guideLogosFirst", s.guideLogosFirst).put("tunneling", s.tunneling)
 +                .put("matchRefreshRate", s.matchRefreshRate).put("buffer", s.bufferPreset.name)
-+                .put("useVlc", s.useVlc).put("simpleMode", s.simpleMode)
++                .put("player", s.player.name).put("simpleMode", s.simpleMode)
++                .put("simpleSize", s.simpleSize.name).put("simpleBannerSec", s.simpleBannerSec)
 +                .put("hideSports", s.hideSports).put("hideLibrary", s.hideLibrary).put("hideRecordings", s.hideRecordings))
 +            out.put("buffers", JSONArray().apply { BufferPreset.entries.forEach { b -> put(JSONObject().put("name", b.name).put("label", b.label)) } })
 +        }
@@ -641,17 +731,44 @@ index 5a84476..7dfcb2c 100644
          http: OkHttpClient, relay: String, kind: String, note: String, log: String, version: String, android: String, device: String,
      ): Int = withContext(Dispatchers.IO) {
 diff --git a/app/src/main/java/app/tiviate/data/Settings.kt b/app/src/main/java/app/tiviate/data/Settings.kt
-index 9d14c7a..140763f 100644
+index 9d14c7a..9dd6416 100644
 --- a/app/src/main/java/app/tiviate/data/Settings.kt
 +++ b/app/src/main/java/app/tiviate/data/Settings.kt
-@@ -118,6 +118,14 @@ data class AppSettings(
+@@ -46,6 +46,23 @@ enum class BufferPreset(override val english: String, val minMs: Int, val maxMs:
+ /** Order of channels inside a group. */
+ enum class ChannelSort(override val english: String) : Labelled {
+     PLAYLIST("Playlist order"), NAME("Name"), NUMBER("Number"), NEWEST("Newest first"), MOST_WATCHED("Most watched"), MANUAL("My order"),
++    /** Tiviate Mod: by country (from a "UK:" / "|IE|" / "PL -" style prefix of the name or group), then the playlist's order. */
++    COUNTRY("Country"),
++}
++
++/** Tiviate Mod: simple mode's size (1 = the first, very big, version). */
++enum class SimpleSize(override val english: String, val scale: Float) : Labelled {
++    SMALL("Small", 0.5f), MEDIUM("Medium", 0.65f), LARGE("Large", 0.8f), XLARGE("Extra large", 1f),
++}
++
++/** Tiviate Mod: the choices for simple mode's banner time (seconds). */
++val SIMPLE_BANNER_SECONDS = listOf(2, 3, 4, 5, 6, 8, 10, 15)
++
++/** Tiviate Mod: the players to choose from (Settings → Playback → Player). */
++enum class PlayerChoice(override val english: String) : Labelled {
++    VLC("VLC"),
++    LITE("Tiviate Lite"),
++    MEDIA3("Built-in (Media3)"),
+ }
+ 
+ /** What a playlist opens on when you switch to it. */
+@@ -118,6 +135,17 @@ data class AppSettings(
      val activePlaylistId: Long? = null,
      val bufferPreset: BufferPreset = BufferPreset.MEDIUM,
      val preferSoftwareDecoder: Boolean = false,
-+    /** Tiviate Mod: VLC plays instead of the Media3 player. */
-+    val useVlc: Boolean = false,
++    /** Tiviate Mod: which player plays the channels (VLC unless chosen otherwise). */
++    val player: PlayerChoice = PlayerChoice.VLC,
 +    /** Tiviate Mod: simple mode: fullscreen TV only, Up/Down change channel, Left/Right change the volume. */
 +    val simpleMode: Boolean = false,
++    /** Tiviate Mod: how big simple mode's writing is, and how long its channel banner stays after a change (s). */
++    val simpleSize: SimpleSize = SimpleSize.MEDIUM,
++    val simpleBannerSec: Int = 4,
 +    /** Tiviate Mod: side menu entries the viewer doesn't use. */
 +    val hideSports: Boolean = false,
 +    val hideLibrary: Boolean = false,
@@ -659,36 +776,60 @@ index 9d14c7a..140763f 100644
      val tunneling: Boolean = false,
      /** Always play the best quality the TV supports; off = automatic (adapts to the connection). */
      val highestQuality: Boolean = true,
-@@ -406,6 +414,11 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
+@@ -281,7 +309,7 @@ data class AppSettings(
+     /** udpxy-style proxy for udp:// and rtp:// channels ("192.168.1.1:4022"); null = play them directly. */
+     val udpProxy: String? = null,
+     /** Dolby / DTS go to the TV or receiver as they are when it can take them; off = Tiviate decodes them. */
+-    val audioPassthrough: Boolean = true,
++    val audioPassthrough: Boolean = false,
+     /** Channel logos: the guide's icon before the playlist's logo. */
+     val guideLogosFirst: Boolean = false,
+     /** "Logos folder": a picked folder (document tree link) whose pictures replace channel logos. */
+@@ -406,6 +434,13 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
              p.setOrRemove(ACTIVE_PLAYLIST, next.activePlaylistId)
              p[BUFFER] = next.bufferPreset.name
              p[SOFTWARE_DECODER] = next.preferSoftwareDecoder
-+            p[MOD_VLC] = next.useVlc
++            p[MOD_PLAYER] = next.player.name
 +            p[MOD_SIMPLE] = next.simpleMode
++            p[MOD_SIMPLE_SIZE] = next.simpleSize.name
++            p[MOD_SIMPLE_BANNER] = next.simpleBannerSec
 +            p[MOD_HIDE_SPORTS] = next.hideSports
 +            p[MOD_HIDE_LIBRARY] = next.hideLibrary
 +            p[MOD_HIDE_RECORDINGS] = next.hideRecordings
              p[TUNNELING] = next.tunneling
              p[HIGHEST_QUALITY] = next.highestQuality
              p[MATCH_REFRESH] = next.matchRefreshRate
-@@ -551,6 +564,11 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
+@@ -551,6 +586,13 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
          activePlaylistId = p[ACTIVE_PLAYLIST],
          bufferPreset = BufferPreset.fromStored(p[BUFFER]),
          preferSoftwareDecoder = p[SOFTWARE_DECODER] ?: false,
-+        useVlc = p[MOD_VLC] ?: false,
++        player = enumOr(p[MOD_PLAYER], PlayerChoice.VLC),
 +        simpleMode = p[MOD_SIMPLE] ?: false,
++        simpleSize = enumOr(p[MOD_SIMPLE_SIZE], SimpleSize.MEDIUM),
++        simpleBannerSec = p[MOD_SIMPLE_BANNER] ?: 4,
 +        hideSports = p[MOD_HIDE_SPORTS] ?: false,
 +        hideLibrary = p[MOD_HIDE_LIBRARY] ?: false,
 +        hideRecordings = p[MOD_HIDE_RECORDINGS] ?: false,
          tunneling = p[TUNNELING] ?: false,
          highestQuality = p[HIGHEST_QUALITY] ?: true,
          matchRefreshRate = p[MATCH_REFRESH] ?: false,
-@@ -707,6 +725,11 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
+@@ -652,7 +694,7 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
+         unlockMinutes = p[UNLOCK_MINUTES] ?: 0,
+         pinLockout = p[PIN_LOCKOUT] ?: true,
+         udpProxy = p[UDP_PROXY],
+-        audioPassthrough = p[AUDIO_PASSTHROUGH] ?: true,
++        audioPassthrough = p[AUDIO_PASSTHROUGH] ?: false,
+         guideLogosFirst = p[GUIDE_LOGOS_FIRST] ?: false,
+         logoFolder = p[LOGO_FOLDER],
+         programmeHistory = p[PROGRAMME_HISTORY]?.split('')?.filter { it.isNotBlank() }.orEmpty(),
+@@ -707,6 +749,13 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
          private val ACTIVE_PLAYLIST = longPreferencesKey("active_playlist")
          private val BUFFER = stringPreferencesKey("buffer_preset")
          private val SOFTWARE_DECODER = booleanPreferencesKey("prefer_software_decoder")
-+        private val MOD_VLC = booleanPreferencesKey("mod_use_vlc")
++        private val MOD_PLAYER = stringPreferencesKey("mod_player")
 +        private val MOD_SIMPLE = booleanPreferencesKey("mod_simple_mode")
++        private val MOD_SIMPLE_SIZE = stringPreferencesKey("mod_simple_size")
++        private val MOD_SIMPLE_BANNER = intPreferencesKey("mod_simple_banner_sec")
 +        private val MOD_HIDE_SPORTS = booleanPreferencesKey("mod_hide_sports")
 +        private val MOD_HIDE_LIBRARY = booleanPreferencesKey("mod_hide_library")
 +        private val MOD_HIDE_RECORDINGS = booleanPreferencesKey("mod_hide_recordings")
@@ -820,7 +961,7 @@ index d89546d..da928f6 100644
      /** True when [remote] is a plain release (x.y.z) newer than [current]. Pre-releases are never offered. */
      fun isNewer(remote: String, current: String): Boolean {
 diff --git a/app/src/main/java/app/tiviate/player/Media3Engine.kt b/app/src/main/java/app/tiviate/player/Media3Engine.kt
-index 86fb574..9b2209e 100644
+index 86fb574..655a2f8 100644
 --- a/app/src/main/java/app/tiviate/player/Media3Engine.kt
 +++ b/app/src/main/java/app/tiviate/player/Media3Engine.kt
 @@ -28,7 +28,6 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -831,7 +972,7 @@ index 86fb574..9b2209e 100644
  import app.tiviate.data.AppSettings
  import java.util.Locale
  import kotlinx.coroutines.flow.MutableStateFlow
-@@ -95,6 +94,22 @@ class Media3Engine(
+@@ -95,6 +94,31 @@ class Media3Engine(
      private var unbufferable: String? = null
      private val bufferScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
  
@@ -844,7 +985,16 @@ index 86fb574..9b2209e 100644
 +    private val softwareLinks = HashSet<String>()
 +    /** Tiviate Mod: VLC plays instead of Media3 (Settings → Playback → "Use the VLC player"). */
 +    private var vlc: VlcPlayback? = null
-+    private var vlcNow = false
++    /** Tiviate Mod: which player holds the stream and the surface now. */
++    private enum class Out { MEDIA3, VLC, LITE }
++    private var out = Out.MEDIA3
++    private val vlcNow: Boolean get() = out == Out.VLC
++    private val liteNow: Boolean get() = out == Out.LITE
++    /** Tiviate Lite, Tiviate's own live-TV player, and the links it couldn't play (another player takes those). */
++    private var lite: app.tiviate.player.lite.LitePlayer? = null
++    private val liteUnsupported = HashSet<String>()
++    private var liteRendered = -1L
++    private var liteStillSince = 0L
 +    /** VLC couldn't start on this device (its native code is missing): Media3 plays. */
 +    private var vlcBroken = false
 +    private var freezes = 0
@@ -854,7 +1004,7 @@ index 86fb574..9b2209e 100644
      /** Reddit (Mi Box S): MPEG-TS streams don't state their frame rate, so "Match refresh rate" measures it. */
      private val frameRateMeter = FrameRateMeter()
  
-@@ -148,7 +163,9 @@ class Media3Engine(
+@@ -148,7 +172,9 @@ class Media3Engine(
      var startCount: Int = 0
          private set
      private var pausedAtMs: Long? = null
@@ -865,7 +1015,7 @@ index 86fb574..9b2209e 100644
  
      private val retryRunnable = Runnable { startCurrent(keepPlace = true) }
      private val reconnector: Reconnector = Reconnector(
-@@ -163,6 +180,7 @@ class Media3Engine(
+@@ -163,6 +189,7 @@ class Media3Engine(
      internal fun gaveUp(issue: PlaybackIssue, detail: String?) {
          handingOver = true // set before stop(): its idle event must not hide the spinner
          player.stop() // a stalled stream still holds the account's connection
@@ -873,13 +1023,18 @@ index 86fb574..9b2209e 100644
          when {
              onGiveUp?.invoke(issue, detail) != true -> showIssue(issue, detail)
              handingOver -> _state.update { it.copy(isBuffering = true, retrying = 0, notice = null) } // not answered at once: still looking
-@@ -180,8 +198,12 @@ class Media3Engine(
+@@ -180,8 +207,17 @@ class Media3Engine(
      private val tick = object : Runnable {
          override fun run() {
              val p = player
 -            if (request != null && pausedAtMs == null) {
 +            val v = vlc
-+            if (request != null && pausedAtMs == null && vlcNow && v != null) {
++            val l = lite
++            if (request != null && pausedAtMs == null && liteNow && l != null) {
++                val now = SystemClock.elapsedRealtime()
++                reconnector.onSample(now, l.isPlaying, _state.value.isBuffering, l.positionMs())
++                checkLite(l, now)
++            } else if (request != null && pausedAtMs == null && vlcNow && v != null) {
 +                reconnector.onSample(SystemClock.elapsedRealtime(), v.isPlaying, _state.value.isBuffering, v.positionMs)
 +            } else if (request != null && pausedAtMs == null) {
                  reconnector.onSample(SystemClock.elapsedRealtime(), p.isPlaying, p.playbackState == Player.STATE_BUFFERING, p.currentPosition)
@@ -887,16 +1042,16 @@ index 86fb574..9b2209e 100644
              }
              main.postDelayed(this, 1_000)
          }
-@@ -203,7 +225,7 @@ class Media3Engine(
+@@ -203,7 +239,7 @@ class Media3Engine(
                  request?.let {
                      if (!it.played) {
                          app.tiviate.data.EventLog.note("Player", "Playing ${app.tiviate.data.Logs.archiveForm(it.url)}")
 -                        val film = player.isCurrentMediaItemSeekable && !player.isCurrentMediaItemLive && player.duration != C.TIME_UNSET
-+                        val film = if (vlcNow) vlc?.isFilm == true else player.isCurrentMediaItemSeekable && !player.isCurrentMediaItemLive && player.duration != C.TIME_UNSET
++                        val film = if (liteNow) false else if (vlcNow) vlc?.isFilm == true else player.isCurrentMediaItemSeekable && !player.isCurrentMediaItemLive && player.duration != C.TIME_UNSET
                          request = it.copy(played = true, film = film)
                      }
                  }
-@@ -237,9 +259,113 @@ class Media3Engine(
+@@ -237,9 +273,215 @@ class Media3Engine(
      }
  
      // Declared after the listener/runnables above: Kotlin initialises properties in order.
@@ -934,30 +1089,132 @@ index 86fb574..9b2209e 100644
 +        }
 +    }
 +
-+    /** Tiviate Mod: VLC when chosen in Settings, except for DRM channels (only Media3 plays those). */
-+    private fun wantsVlc(): Boolean = settings.useVlc && !vlcBroken && request?.drm == null
++    /** Tiviate Mod: what Tiviate Lite says, fed into the same handling as the other players' events. */
++    private val liteEvents = object : app.tiviate.player.lite.LitePlayer.Events {
++        override fun onPlaying() {
++            _state.update { it.copy(isBuffering = false) }
++            listener.onIsPlayingChanged(true)
++        }
++        override fun onBuffering(buffering: Boolean) {
++            _state.update { it.copy(isBuffering = buffering || handingOver) }
++        }
++        override fun onEnded() {
++            listener.onIsPlayingChanged(false)
++            listener.onPlaybackStateChanged(Player.STATE_ENDED)
++        }
++        override fun onError(message: String, unsupported: Boolean) {
++            val r = request ?: return
++            if (unsupported) {
++                // Not for Tiviate Lite (sound it has no decoder for, encrypted HLS…): VLC (or Media3) plays it.
++                app.tiviate.data.EventLog.note("Player", "Tiviate Lite can't play ${app.tiviate.data.Logs.archiveForm(r.url)} ($message): another player takes it")
++                liteUnsupported += r.url
++                startCurrent(keepPlace = true)
++                return
++            }
++            app.tiviate.data.EventLog.note("Player", "Tiviate Lite: ${app.tiviate.data.Logs.archiveForm(r.url)}: $message, played=${r.played}")
++            val status = Regex("HTTP (\\d{3})").find(message)?.groupValues?.get(1)?.toIntOrNull()
++            val issue = if (status != null) PlaybackIssue.classify(status, PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS) else PlaybackIssue.NO_CONNECTION
++            reconnector.onIssue(issue, status?.let { "HTTP $it" } ?: message)
++        }
++        override fun onVideoSize(width: Int, height: Int, pixelRatio: Float) {
++            _state.update { it.copy(videoWidth = Math.round(width * pixelRatio), videoHeight = height) }
++        }
++        override fun onFrameRate(fps: Float) {
++            _state.update { it.copy(frameRate = fps) }
++        }
++        override fun onTracks() = Unit
++    }
 +
-+    /** Hands the picture between Media3 and VLC: one of them at a time holds the stream and the surface. */
-+    private fun switchVlc(on: Boolean) {
-+        if (on) {
-+            val v = vlc ?: runCatching { VlcPlayback(context, vlcEvents) }
-+                .onFailure {
-+                    vlcBroken = true
-+                    app.tiviate.data.EventLog.note("Player", "VLC isn't available on this device: ${it.message}")
-+                    _state.update { s -> s.copy(notice = "VLC isn't available on this device: playing with the built-in player") }
-+                }
-+                .getOrNull() ?: return
-+            vlc = v
-+            player.stop()
-+            player.clearMediaItems()
-+            boundView?.player = null
-+            boundView?.let { v.attach(it.surface) }
-+            vlcNow = true
-+        } else {
-+            vlc?.stop()
-+            vlc?.detach()
-+            vlcNow = false
-+            boundView?.player = player
++    /** Tiviate Mod: a picture that stopped for 5 s while Tiviate Lite plays: that channel goes to another player. */
++    private fun checkLite(l: app.tiviate.player.lite.LitePlayer, now: Long) {
++        val r = request ?: return
++        val st = l.stats()
++        if (!l.isPlaying || st.videoCodec == null || _state.value.isBuffering) { liteStillSince = now; liteRendered = st.rendered; return }
++        if (st.rendered != liteRendered) { liteRendered = st.rendered; liteStillSince = now; return }
++        if (now - liteStillSince < 5_000) return
++        app.tiviate.data.EventLog.note("Player", "Tiviate Lite: picture stopped on ${app.tiviate.data.Logs.archiveForm(r.url)} (${st.videoDecoder}): another player takes it")
++        liteUnsupported += r.url
++        liteStillSince = now
++        startCurrent(keepPlace = true)
++    }
++
++    /** Tiviate Mod: live channels over HTTP (TS or HLS) only: films, archives and Rewind live TV need seeking. */
++    private fun liteEligible(r: Request): Boolean {
++        if (archiveSpan != null || r.channelKey.startsWith("vod:") || r.startAtMs > 0 || r.alternatives.isNotEmpty() || settings.liveRewind) return false
++        val url = UdpProxy.rewrite(r.url, settings.udpProxy)
++        if (!url.startsWith("http://") && !url.startsWith("https://")) return false
++        val name = url.substringBefore('?').substringAfterLast('/').lowercase(Locale.ROOT)
++        val ext = if ('.' in name) name.substringAfterLast('.') else ""
++        return ext.isEmpty() || ext in setOf("ts", "m3u8", "m3u", "mpegts")
++    }
++
++    /** Tiviate Mod: the player for the current link: the one chosen in Settings, when it can play it. */
++    private fun wantedOut(): Out {
++        val r = request
++        if (r?.drm != null) return Out.MEDIA3 // only Media3 plays DRM
++        return when (settings.player) {
++            app.tiviate.data.PlayerChoice.MEDIA3 -> Out.MEDIA3
++            app.tiviate.data.PlayerChoice.VLC -> if (vlcBroken) Out.MEDIA3 else Out.VLC
++            app.tiviate.data.PlayerChoice.LITE -> when {
++                r != null && liteEligible(r) && r.url !in liteUnsupported -> Out.LITE
++                !vlcBroken -> Out.VLC
++                else -> Out.MEDIA3
++            }
++        }
++    }
++
++    /** Hands the stream and the picture from one player to another: one at a time holds them. */
++    private fun switchTo(target: Out) {
++        if (target == out) return
++        when (out) {
++            Out.MEDIA3 -> { player.stop(); player.clearMediaItems(); boundView?.player = null }
++            Out.VLC -> { vlc?.stop(); vlc?.detach() }
++            Out.LITE -> { lite?.stop(); lite?.setSurfaceHolder(null) }
++        }
++        out = Out.MEDIA3
++        when (target) {
++            Out.MEDIA3 -> boundView?.player = player
++            Out.VLC -> {
++                val v = vlc ?: runCatching { VlcPlayback(context, vlcEvents) }
++                    .onFailure {
++                        vlcBroken = true
++                        app.tiviate.data.EventLog.note("Player", "VLC isn't available on this device: ${it.message}")
++                        _state.update { s -> s.copy(notice = "VLC isn't available on this device: playing with the built-in player") }
++                    }
++                    .getOrNull()
++                if (v == null) { boundView?.player = player; return }
++                vlc = v
++                boundView?.let { v.attach(it.surface) }
++                out = Out.VLC
++            }
++            Out.LITE -> {
++                val l = lite ?: app.tiviate.player.lite.LitePlayer(liteEvents).also { lite = it }
++                l.setAudioOffsetUs(audioOffsetUs)
++                boundView?.let { l.setSurfaceHolder(it.surface.holder) }
++                liteRendered = -1
++                out = Out.LITE
++            }
++        }
++    }
++
++    /** Tiviate Mod: Tiviate Lite opens links with the channel's user agent and referrer, on the app's client. */
++    private val liteHttp by lazy { http.newBuilder().readTimeout(15, java.util.concurrent.TimeUnit.SECONDS).build() }
++
++    private fun liteOpener(r: Request) = app.tiviate.player.lite.LiveSource.Opener { u ->
++        val req = okhttp3.Request.Builder().url(u).header("User-Agent", r.userAgent)
++            .apply { r.headers.forEach { (k, v) -> header(k, v) } }
++            .build()
++        val call = liteHttp.newCall(req)
++        val resp = call.execute()
++        if (!resp.isSuccessful) {
++            val code = resp.code
++            resp.close()
++            throw java.io.IOException("HTTP $code")
++        }
++        object : app.tiviate.player.lite.LiveSource.Connection {
++            override fun stream(): java.io.InputStream = resp.body.byteStream()
++            override fun finalUrl(): String = resp.request.url.toString()
++            override fun close() { call.cancel(); resp.close() }
 +        }
 +    }
 +
@@ -966,9 +1223,9 @@ index 86fb574..9b2209e 100644
 +
 +    /** Tiviate Mod: rebuilds the player when this channel needs the other decoder. */
 +    private fun ensureDecoder(url: String?) {
-+        val useVlc = wantsVlc()
-+        if (useVlc != vlcNow) switchVlc(useVlc)
-+        if (vlcNow) return
++        val target = wantedOut()
++        if (target != out) switchTo(target)
++        if (out != Out.MEDIA3) return
 +        val software = wantsSoftware(url)
 +        if (software == softwareNow) return
 +        player.removeListener(listener)
@@ -1011,7 +1268,7 @@ index 86fb574..9b2209e 100644
      init {
          applyPreferences(settings)
          main.post(tick)
-@@ -261,7 +387,9 @@ class Media3Engine(
+@@ -261,7 +503,9 @@ class Media3Engine(
              .build()
      }
  
@@ -1022,7 +1279,7 @@ index 86fb574..9b2209e 100644
          val renderers = object : DefaultRenderersFactory(context) {
              // Audio sync: the picture follows the audio clock, so shifting the reported clock shifts sound against picture.
              override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink? {
-@@ -286,12 +414,15 @@ class Media3Engine(
+@@ -286,12 +530,15 @@ class Media3Engine(
              .setEnableDecoderFallback(true)
              // FFmpeg audio only when the device has no decoder for the track (AC3/DTS on many TV chips).
              .setExtensionRendererMode(if (s.preferSoftwareAudio) DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER else DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
@@ -1040,7 +1297,7 @@ index 86fb574..9b2209e 100644
              .build()
          val trackSelector = DefaultTrackSelector(context).apply {
              setParameters(buildUponParameters().setTunnelingEnabled(s.tunneling && !s.videoTextureView)) // tunnelling needs a SurfaceView
-@@ -306,7 +437,9 @@ class Media3Engine(
+@@ -306,7 +553,9 @@ class Media3Engine(
              .setWakeMode(C.WAKE_MODE_NETWORK)
              .build()
              .apply {
@@ -1051,7 +1308,7 @@ index 86fb574..9b2209e 100644
                  // shortcut: tunnelled playback reports no frames here, so a TS stream's rate stays unknown with tunnelling on.
                  setVideoFrameMetadataListener { presentationTimeUs, _, format, _ ->
                      if (format.frameRate <= 0) frameRateMeter.onFrame(presentationTimeUs)?.let { fps ->
-@@ -319,13 +452,75 @@ class Media3Engine(
+@@ -319,18 +568,94 @@ class Media3Engine(
      }
  
      /** Rebuilds the player when buffer/decoder/tunneling settings change, resuming the current channel. */
@@ -1068,6 +1325,19 @@ index 86fb574..9b2209e 100644
 +        // over live (MediaCodec.setOutputSurface) while the sound goes on. Media3's own workaround for such devices,
 +        // used here for every decoder, releases the decoder and starts it again on the new surface instead.
 +        val renderers = object : DefaultRenderersFactory(context) {
++            // Tiviate Mod: "Audio passthrough" off (the default now): Dolby and DTS are decoded here, not sent to the TV as
++            // they are. On TV boxes a passthrough output can report its position wrongly, and the picture, which follows
++            // the sound's clock, then stops while the sound goes on. Phones never pass through, which is why they played.
++            override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink? {
++                if (s.audioPassthrough) return super.buildAudioSink(context, enableFloatOutput, enableAudioOutputPlaybackParams)
++                @Suppress("DEPRECATION")
++                return androidx.media3.exoplayer.audio.DefaultAudioSink.Builder()
++                    .setAudioCapabilities(androidx.media3.exoplayer.audio.AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES)
++                    .setEnableFloatOutput(enableFloatOutput)
++                    .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
++                    .build()
++            }
++
 +            override fun buildVideoRenderers(
 +                context: Context, extensionRendererMode: Int, mediaCodecSelector: MediaCodecSelector, enableDecoderFallback: Boolean,
 +                eventHandler: Handler, eventListener: androidx.media3.exoplayer.video.VideoRendererEventListener, allowedVideoJoiningTimeMs: Long,
@@ -1124,11 +1394,17 @@ index 86fb574..9b2209e 100644
              newSettings.tunneling != settings.tunneling ||
 -            newSettings.videoTextureView != settings.videoTextureView
 +            newSettings.videoTextureView != settings.videoTextureView ||
-+            newSettings.useVlc != settings.useVlc
++            newSettings.player != settings.player
          val prefsChanged = newSettings.preferredAudioLanguage != settings.preferredAudioLanguage ||
              newSettings.subtitlesForAll != settings.subtitlesForAll ||
              newSettings.preferredTextLanguage != settings.preferredTextLanguage ||
-@@ -338,10 +533,10 @@ class Media3Engine(
+             newSettings.highestQuality != settings.highestQuality
+         audioOffsetUs = newSettings.audioOffsetMs * 1_000L
++        lite?.setAudioOffsetUs(audioOffsetUs)
+         settings = newSettings
+         if (!needsRebuild) {
+             if (prefsChanged) applyPreferences(newSettings)
+@@ -338,10 +663,10 @@ class Media3Engine(
          }
          player.removeListener(listener)
          player.release()
@@ -1137,12 +1413,12 @@ index 86fb574..9b2209e 100644
          applyPreferences(newSettings)
 -        boundView?.player = player
 -        if (request != null) startCurrent(keepPlace = true)
-+        if (!vlcNow) boundView?.player = player
-+        if (request != null) startCurrent(keepPlace = true) else if (vlcNow && !wantsVlc()) switchVlc(false)
++        if (out == Out.MEDIA3) boundView?.player = player
++        if (request != null) startCurrent(keepPlace = true) else if (out != wantedOut()) switchTo(wantedOut())
      }
  
      override fun play(
-@@ -360,6 +555,8 @@ class Media3Engine(
+@@ -360,6 +685,8 @@ class Media3Engine(
          surroundChecked = false
          subtitlesChecked = false
          frameRateMeter.reset()
@@ -1151,7 +1427,7 @@ index 86fb574..9b2209e 100644
          if (player.playbackParameters.speed != 1f) player.setPlaybackSpeed(1f) // a film's speed never carries over
          _state.value = PlaybackState(channelKey = channelKey, isBuffering = true)
          startCurrent()
-@@ -370,6 +567,7 @@ class Media3Engine(
+@@ -370,6 +697,7 @@ class Media3Engine(
  
      private fun startCurrent(keepPlace: Boolean = false) {
          val r = request ?: return
@@ -1159,10 +1435,16 @@ index 86fb574..9b2209e 100644
          handingOver = false
          // A film reconnecting mid-way carries on where it was (at its end it starts again, as before).
          val place = if (keepPlace && isFilm() && player.playbackState != Player.STATE_ENDED) player.currentPosition
-@@ -395,6 +593,13 @@ class Media3Engine(
+@@ -395,6 +723,19 @@ class Media3Engine(
          }
          // Rewind live TV: an ordinary live link plays from the buffer once it has a few seconds (else as usual).
          val local = if (bufferable(r)) bufferedLocal?.takeIf { bufferedLink == r.url && liveBuffer?.alive == true } ?: run { startBuffer(r); return } else null
++        // Tiviate Mod: Tiviate Lite plays live links itself.
++        lite?.takeIf { liteNow }?.let { l ->
++            l.play(UdpProxy.rewrite(r.url, settings.udpProxy), liteOpener(r), settings.preferredAudioLanguage)
++            if (pausedAtMs != null) l.pause()
++            return
++        }
 +        // Tiviate Mod: VLC plays the link itself (with the same user agent and referrer).
 +        vlc?.takeIf { vlcNow }?.let { v ->
 +            val proxied = UdpProxy.rewrite(r.url, settings.udpProxy)
@@ -1173,7 +1455,7 @@ index 86fb574..9b2209e 100644
          val item = MediaItem.Builder()
              .setUri(local ?: r.url)
              .setMimeType(if (local != null) androidx.media3.common.MimeTypes.APPLICATION_M3U8 else r.forcedMime ?: r.manifestMime ?: StreamType.mimeFromUrl(r.url))
-@@ -411,7 +616,8 @@ class Media3Engine(
+@@ -411,7 +752,8 @@ class Media3Engine(
                  }
              }
              .build()
@@ -1183,12 +1465,12 @@ index 86fb574..9b2209e 100644
          r.drm?.let { spec -> val manager = DrmSupport.sessionManager(spec, network); factory.setDrmSessionManagerProvider { manager } }
          val source = factory.createMediaSource(item)
          if (place != null) player.setMediaSource(source, place) else player.setMediaSource(source, /* resetPosition = */ true)
-@@ -482,17 +688,17 @@ class Media3Engine(
+@@ -482,17 +824,17 @@ class Media3Engine(
          if (request == null) return
          val paused = pausedAtMs
          if (paused == null) {
 -            player.pause()
-+            if (vlcNow) vlc?.pause() else player.pause()
++            when (out) { Out.VLC -> vlc?.pause(); Out.LITE -> lite?.pause(); Out.MEDIA3 -> player.pause() }
              pausedAtMs = SystemClock.elapsedRealtime()
              _state.update { it.copy(isPaused = true) }
          } else {
@@ -1196,18 +1478,19 @@ index 86fb574..9b2209e 100644
              _state.update { it.copy(isPaused = false) }
              when {
 -                isFilm() -> player.play() // a paused film carries on from the same place
-+                isFilm() -> if (vlcNow) vlc?.resume() else player.play() // a paused film carries on from the same place
++                isFilm() -> if (vlcNow) vlc?.resume() else player.play() // a paused film carries on from the same place (never Lite)
                  // Long pauses on live streams: rejoin the live edge with a fresh connection.
                  SystemClock.elapsedRealtime() - paused > LIVE_REJOIN_MS -> startCurrent()
 -                else -> player.play()
-+                else -> if (vlcNow) vlc?.resume() else player.play()
++                else -> when (out) { Out.VLC -> vlc?.resume(); Out.LITE -> lite?.resume(); Out.MEDIA3 -> player.play() }
              }
          }
      }
-@@ -532,6 +738,14 @@ class Media3Engine(
+@@ -532,6 +874,15 @@ class Media3Engine(
      @Volatile var archiveSpan: Pair<Long, Long>? = null
  
      override fun seekInfo(): SeekInfo? {
++        if (liteNow) return null // live only
 +        vlc?.takeIf { vlcNow }?.let { v ->
 +            archiveSpan?.let { span ->
 +                val total = (span.second - span.first).coerceAtLeast(1L)
@@ -1219,80 +1502,113 @@ index 86fb574..9b2209e 100644
          val p = player
          // An archive knows its own span before the player has parsed anything: the bar is there from the
          // first moment of the stretch, so it does not blink away between one stretch and the next.
-@@ -551,6 +765,7 @@ class Media3Engine(
+@@ -551,6 +902,8 @@ class Media3Engine(
  
      override fun seekTo(positionMs: Long) {
          val info = seekInfo() ?: return
++        if (liteNow) return
 +        if (vlcNow) { vlc?.seekTo(positionMs.coerceIn(0, info.durationMs)); return }
          val target = positionMs.coerceIn(0, info.durationMs)
          if (archiveSpan != null) app.tiviate.data.EventLog.note("Player", "Archive seek ${info.positionMs / 1000}s → ${target / 1000}s of ${info.durationMs / 1000}s")
          // Forward into the live end of a rewind window: back to the live edge (going back always goes back, even in a short window).
-@@ -561,9 +776,9 @@ class Media3Engine(
+@@ -561,9 +914,9 @@ class Media3Engine(
          seekInfo()?.let { seekTo(it.positionMs + deltaMs) }
      }
  
 -    override fun setSpeed(speed: Float) = player.setPlaybackSpeed(speed)
-+    override fun setSpeed(speed: Float) { if (vlcNow) vlc?.rate = speed else player.setPlaybackSpeed(speed) }
++    override fun setSpeed(speed: Float) { if (liteNow) return; if (vlcNow) vlc?.rate = speed else player.setPlaybackSpeed(speed) }
  
 -    override val speed: Float get() = player.playbackParameters.speed
-+    override val speed: Float get() = if (vlcNow) vlc?.rate ?: 1f else player.playbackParameters.speed
++    override val speed: Float get() = if (liteNow) 1f else if (vlcNow) vlc?.rate ?: 1f else player.playbackParameters.speed
  
      override fun stop() {
          // Callers may arrive from a background coroutine (e.g. after a playlist sync): the player only runs on its own thread.
-@@ -574,6 +789,7 @@ class Media3Engine(
+@@ -574,6 +927,8 @@ class Media3Engine(
          handingOver = false
          player.stop()
          player.clearMediaItems()
 +        vlc?.stop()
++        lite?.stop()
          _state.value = PlaybackState()
          liveBuffer?.clear()
          bufferedLink = null
-@@ -584,13 +800,17 @@ class Media3Engine(
+@@ -584,13 +939,32 @@ class Media3Engine(
          liveBuffer?.clear()
          player.removeListener(listener)
          player.release()
 +        vlc?.release()
 +        vlc = null
-+        vlcNow = false
++        lite?.release()
++        lite = null
++        out = Out.MEDIA3
      }
  
 -    override fun audioTracks(): List<TrackOption> = options(C.TRACK_TYPE_AUDIO)
 -    override fun textTracks(): List<TrackOption> = options(C.TRACK_TYPE_TEXT)
 -    override fun videoTracks(): List<TrackOption> = options(C.TRACK_TYPE_VIDEO)
-+    override fun audioTracks(): List<TrackOption> = if (vlcNow) vlc?.audioTracks().orEmpty() else options(C.TRACK_TYPE_AUDIO)
-+    override fun textTracks(): List<TrackOption> = if (vlcNow) vlc?.textTracks().orEmpty() else options(C.TRACK_TYPE_TEXT)
-+    override fun videoTracks(): List<TrackOption> = if (vlcNow) vlc?.videoTracks().orEmpty() else options(C.TRACK_TYPE_VIDEO)
++    override fun audioTracks(): List<TrackOption> = when (out) {
++        Out.LITE -> lite?.audioOptions().orEmpty().map { TrackOption(0, it.pid, it.label, it.selected) }
++        Out.VLC -> vlc?.audioTracks().orEmpty()
++        Out.MEDIA3 -> options(C.TRACK_TYPE_AUDIO)
++    }
++    override fun textTracks(): List<TrackOption> = when (out) {
++        Out.LITE -> emptyList()
++        Out.VLC -> vlc?.textTracks().orEmpty()
++        Out.MEDIA3 -> options(C.TRACK_TYPE_TEXT)
++    }
++    override fun videoTracks(): List<TrackOption> = when (out) {
++        Out.LITE -> emptyList()
++        Out.VLC -> vlc?.videoTracks().orEmpty()
++        Out.MEDIA3 -> options(C.TRACK_TYPE_VIDEO)
++    }
  
      override fun selectVideo(option: TrackOption?) {
++        if (liteNow) return
 +        if (vlcNow) { vlc?.selectVideo(option?.trackIndex); return }
          val builder = player.trackSelectionParameters.buildUpon()
          if (option == null) {
              builder.clearOverridesOfType(C.TRACK_TYPE_VIDEO)
-@@ -605,6 +825,7 @@ class Media3Engine(
+@@ -605,6 +979,21 @@ class Media3Engine(
      fun isAutoQuality(): Boolean = player.trackSelectionParameters.overrides.values.none { it.type == C.TRACK_TYPE_VIDEO }
  
      override fun stats(): PlaybackStats {
++        lite?.takeIf { liteNow }?.let { l ->
++            val st = l.stats()
++            return PlaybackStats(
++                videoCodec = st.videoCodec?.uppercase(Locale.ROOT),
++                width = st.width,
++                height = st.height,
++                frameRate = st.fps.takeIf { it > 0 },
++                audioCodec = st.audioCodec?.uppercase(Locale.ROOT),
++                audioChannels = st.channels,
++                sampleRate = st.sampleRate,
++                bufferedMs = st.bufferedMs,
++                droppedFrames = st.dropped.toInt(),
++            )
++        }
 +        vlc?.takeIf { vlcNow }?.let { return it.stats() }
          val v = player.videoFormat
          val a = player.audioFormat
          return PlaybackStats(
-@@ -626,6 +847,7 @@ class Media3Engine(
+@@ -626,6 +1015,8 @@ class Media3Engine(
          (f.codecs?.substringBefore('.')?.takeIf { it.isNotBlank() } ?: f.sampleMimeType?.substringAfter('/') ?: "?").uppercase(Locale.ROOT)
  
      override fun selectAudio(option: TrackOption) {
++        if (liteNow) { lite?.selectAudio(option.trackIndex); return }
 +        if (vlcNow) { vlc?.selectAudio(option.trackIndex); return }
          val group = player.currentTracks.groups.getOrNull(option.groupIndex) ?: return
          player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
              .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
-@@ -634,6 +856,7 @@ class Media3Engine(
+@@ -634,6 +1025,8 @@ class Media3Engine(
      }
  
      override fun selectText(option: TrackOption?) {
++        if (liteNow) return
 +        if (vlcNow) { vlc?.selectText(option?.trackIndex); return }
          val builder = player.trackSelectionParameters.buildUpon()
          if (option == null) {
              builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-@@ -645,9 +868,9 @@ class Media3Engine(
+@@ -645,9 +1038,13 @@ class Media3Engine(
          player.trackSelectionParameters = builder.build()
      }
  
@@ -1300,11 +1616,15 @@ index 86fb574..9b2209e 100644
 +    override fun bindView(view: VideoLayerView) {
          boundView = view
 -        view.player = player
-+        if (vlcNow) vlc?.attach(view.surface) else view.player = player
++        when (out) {
++            Out.VLC -> vlc?.attach(view.surface)
++            Out.LITE -> lite?.setSurfaceHolder(view.surface.holder)
++            Out.MEDIA3 -> view.player = player
++        }
      }
  
      private fun options(type: Int): List<TrackOption> {
-@@ -700,6 +923,18 @@ class Media3Engine(
+@@ -700,6 +1097,18 @@ class Media3Engine(
              .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS)
              .setConstantBitrateSeekingEnabled(true)
  
@@ -1323,7 +1643,7 @@ index 86fb574..9b2209e 100644
          private val SOFTWARE_FIRST = MediaCodecSelector { mimeType, secure, tunneling ->
              MediaCodecUtil.getDecoderInfos(mimeType, secure, tunneling).sortedBy { it.hardwareAccelerated }
          }
-@@ -739,3 +974,30 @@ internal fun autoSubtitles(audioLanguage: String?, enabled: Boolean, forAll: Boo
+@@ -739,3 +1148,30 @@ internal fun autoSubtitles(audioLanguage: String?, enabled: Boolean, forAll: Boo
  /** Which subtitle track: English first, then one without a language; none otherwise. */
  internal fun pickSubtitle(languages: List<String?>): Int? =
      languages.indexOfFirst(::isEnglish).takeIf { it >= 0 } ?: languages.indexOfFirst { it == null || it == "und" }.takeIf { it >= 0 }
@@ -1686,6 +2006,2539 @@ index 0000000..50eb77a
 +            videoBitrate = video?.bitrate?.takeIf { it > 0 },
 +        )
 +    }
++}
+diff --git a/app/src/main/java/app/tiviate/player/lite/AudioFramer.java b/app/src/main/java/app/tiviate/player/lite/AudioFramer.java
+new file mode 100644
+index 0000000..79a667e
+--- /dev/null
++++ b/app/src/main/java/app/tiviate/player/lite/AudioFramer.java
+@@ -0,0 +1,248 @@
++package app.tiviate.player.lite;
++
++import java.util.ArrayDeque;
++
++/**
++ * Cuts an audio stream (as it comes out of the PES packets) into single frames, one per decoder input buffer, each
++ * with its own time. A frame may start in one PES packet and end in the next; frames after the first in a packet
++ * get times counted on from the packet's.
++ */
++final class AudioFramer {
++    static final int AAC = 1;
++    static final int AC3 = 2;
++    static final int EAC3 = 3;
++    static final int MPEG = 4;
++
++    interface Sink {
++        void onFrame(byte[] data, int offset, int length, long timeUs, AudioFormatInfo format);
++    }
++
++    /** What a frame header says. */
++    static final class AudioFormatInfo {
++        final int sampleRate;
++        final int channels;
++        final int samplesPerFrame;
++        /** MPEG audio layer (1, 2, 3); 0 for others. */
++        final int layer;
++        /** AAC: the AudioSpecificConfig for the decoder's csd-0. */
++        final byte[] aacConfig;
++
++        AudioFormatInfo(int sampleRate, int channels, int samplesPerFrame, int layer, byte[] aacConfig) {
++            this.sampleRate = sampleRate;
++            this.channels = channels;
++            this.samplesPerFrame = samplesPerFrame;
++            this.layer = layer;
++            this.aacConfig = aacConfig;
++        }
++
++        boolean sameAs(AudioFormatInfo o) {
++            return o != null && o.sampleRate == sampleRate && o.channels == channels && o.layer == layer &&
++                java.util.Arrays.equals(o.aacConfig, aacConfig);
++        }
++    }
++
++    private final int codec;
++    private final Sink sink;
++    private byte[] buf = new byte[16 * 1024];
++    private int len;
++    /** Where in [buf] a PES packet's data began, and its time. */
++    private final ArrayDeque<long[]> marks = new ArrayDeque<>();
++    private long nextTimeUs = Long.MIN_VALUE;
++    /** Bytes dropped from the front of [buf] so far (marks are in these absolute positions). */
++    private long consumed;
++    private boolean synced;
++
++    AudioFramer(int codec, Sink sink) {
++        this.codec = codec;
++        this.sink = sink;
++    }
++
++    void reset() {
++        len = 0;
++        marks.clear();
++        nextTimeUs = Long.MIN_VALUE;
++        consumed = 0;
++        synced = false;
++    }
++
++    /** One PES packet's payload; [timeUs] is its time, or Long.MIN_VALUE when it has none. */
++    void feed(byte[] data, int offset, int length, long timeUs) {
++        if (timeUs != Long.MIN_VALUE) marks.addLast(new long[] {consumed + len, timeUs});
++        if (len + length > buf.length) {
++            byte[] bigger = new byte[Math.max(buf.length * 2, len + length)];
++            System.arraycopy(buf, 0, bigger, 0, len);
++            buf = bigger;
++        }
++        System.arraycopy(data, offset, buf, len, length);
++        len += length;
++        drain();
++    }
++
++    private void drain() {
++        int p = 0;
++        while (len - p >= 8) {
++            int[] header = header(buf, p, len);
++            if (header == null) { synced = false; p++; continue; } // not a frame start: look further (lost sync)
++            int frameLen = header[0];
++            if (len - p < frameLen) break; // the rest comes with the next packet
++            // After losing sync, a frame counts only when the next one starts right after it (no false starts in noise).
++            if (!synced) {
++                if (len - p < frameLen + 8) break;
++                if (header(buf, p + frameLen, len) == null) { p++; continue; }
++                synced = true;
++            }
++            AudioFormatInfo info = info(buf, p);
++            if (info == null) { p++; continue; }
++            // The time of the packet this frame starts in, when the frame is the packet's first; else counted on.
++            long abs = consumed + p;
++            Long markTime = null;
++            while (!marks.isEmpty() && marks.peekFirst()[0] <= abs) markTime = marks.pollFirst()[1];
++            long time = markTime != null ? markTime : nextTimeUs;
++            if (time != Long.MIN_VALUE) {
++                int hdr = codec == AAC ? header[1] : 0; // AAC goes to the decoder without its ADTS header
++                sink.onFrame(buf, p + hdr, frameLen - hdr, time, info);
++                nextTimeUs = time + info.samplesPerFrame * 1_000_000L / info.sampleRate;
++            }
++            p += frameLen;
++        }
++        if (p > 0) {
++            System.arraycopy(buf, p, buf, 0, len - p);
++            len -= p;
++            consumed += p;
++        }
++    }
++
++    /** {frame length, header length} when a valid frame header of this codec starts at [p]; else null. */
++    private int[] header(byte[] b, int p, int end) {
++        switch (codec) {
++            case AAC: {
++                if ((b[p] & 0xFF) != 0xFF || (b[p + 1] & 0xF6) != 0xF0) return null; // sync, layer 0
++                int frameLen = ((b[p + 3] & 0x03) << 11) | ((b[p + 4] & 0xFF) << 3) | ((b[p + 5] & 0xE0) >> 5);
++                int hdr = (b[p + 1] & 0x01) == 1 ? 7 : 9;
++                int sfi = (b[p + 2] >> 2) & 0x0F;
++                if (frameLen <= hdr || sfi > 12) return null;
++                return new int[] {frameLen, hdr};
++            }
++            case AC3:
++            case EAC3: {
++                if ((b[p] & 0xFF) != 0x0B || (b[p + 1] & 0xFF) != 0x77) return null;
++                int size = ac3FrameSize(b, p);
++                return size > 0 ? new int[] {size, 0} : null;
++            }
++            case MPEG: {
++                int size = mpegFrameSize(b, p);
++                return size > 0 ? new int[] {size, 0} : null;
++            }
++            default:
++                return null;
++        }
++    }
++
++    private static final int[] AAC_RATES = {96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350};
++
++    private AudioFormatInfo info(byte[] b, int p) {
++        switch (codec) {
++            case AAC: {
++                int profile = (b[p + 2] >> 6) & 0x03;
++                int sfi = (b[p + 2] >> 2) & 0x0F;
++                int ch = ((b[p + 2] & 0x01) << 2) | ((b[p + 3] >> 6) & 0x03);
++                int blocks = (b[p + 6] & 0x03) + 1;
++                int aot = profile + 1;
++                byte[] asc = {(byte) ((aot << 3) | (sfi >> 1)), (byte) (((sfi & 1) << 7) | (ch << 3))};
++                return new AudioFormatInfo(AAC_RATES[sfi], ch == 7 ? 8 : Math.max(ch, 1), 1024 * blocks, 0, asc);
++            }
++            case AC3:
++            case EAC3: {
++                int bsid = (b[p + 5] & 0xFF) >> 3;
++                if (bsid > 10) { // E-AC-3
++                    int fscod = (b[p + 4] & 0xFF) >> 6;
++                    int rate, blocks;
++                    if (fscod == 3) {
++                        int fscod2 = (b[p + 4] >> 4) & 0x03;
++                        rate = fscod2 == 0 ? 24000 : fscod2 == 1 ? 22050 : 16000;
++                        blocks = 6;
++                    } else {
++                        rate = fscod == 0 ? 48000 : fscod == 1 ? 44100 : 32000;
++                        int code = (b[p + 4] >> 4) & 0x03;
++                        blocks = code == 0 ? 1 : code == 1 ? 2 : code == 2 ? 3 : 6;
++                    }
++                    int acmod = (b[p + 4] >> 1) & 0x07;
++                    int lfe = b[p + 4] & 0x01;
++                    return new AudioFormatInfo(rate, ACMOD_CHANNELS[acmod] + lfe, 256 * blocks, 0, null);
++                }
++                int fscod = (b[p + 4] & 0xFF) >> 6;
++                int rate = fscod == 0 ? 48000 : fscod == 1 ? 44100 : 32000;
++                BitReader r = new BitReader(b, p + 6, 2);
++                int acmod = r.bits(3);
++                if ((acmod & 1) != 0 && acmod != 1) r.skip(2); // centre mix level
++                if ((acmod & 4) != 0) r.skip(2); // surround mix level
++                if (acmod == 2) r.skip(2); // Dolby Surround mode
++                int lfe = r.bits(1);
++                return new AudioFormatInfo(rate, ACMOD_CHANNELS[acmod] + lfe, 1536, 0, null);
++            }
++            case MPEG: {
++                int version = (b[p + 1] >> 3) & 0x03;
++                int layerBits = (b[p + 1] >> 1) & 0x03;
++                int layer = 4 - layerBits;
++                int sri = (b[p + 2] >> 2) & 0x03;
++                int rate = MPEG_RATES[sri] / (version == 3 ? 1 : version == 2 ? 2 : 4);
++                int mode = (b[p + 3] >> 6) & 0x03;
++                int samples = layer == 1 ? 384 : (layer == 3 && version != 3) ? 576 : 1152;
++                return new AudioFormatInfo(rate, mode == 3 ? 1 : 2, samples, layer, null);
++            }
++            default:
++                return null;
++        }
++    }
++
++    private static final int[] ACMOD_CHANNELS = {2, 1, 2, 3, 3, 4, 4, 5};
++    private static final int[] AC3_BITRATES = {32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384, 448, 512, 576, 640};
++
++    /** Bytes in the AC-3 / E-AC-3 frame starting at [p] (its 0B 77 sync word), or 0. */
++    static int ac3FrameSize(byte[] b, int p) {
++        int bsid = (b[p + 5] & 0xFF) >> 3;
++        if (bsid > 10 && bsid <= 16) {
++            int words = (((b[p + 2] & 0x07) << 8) | (b[p + 3] & 0xFF)) + 1;
++            return words * 2;
++        }
++        if (bsid > 10) return 0;
++        int fscod = (b[p + 4] & 0xFF) >> 6;
++        int code = b[p + 4] & 0x3F;
++        if (fscod == 3 || code >= 38) return 0;
++        int kbps = AC3_BITRATES[code / 2];
++        switch (fscod) {
++            case 0: return kbps * 2 * 2;
++            case 1: return (kbps * 1000 * 1536 / 44100 / 16 + (code & 1)) * 2;
++            default: return kbps * 3 * 2;
++        }
++    }
++
++    private static final int[] MPEG_RATES = {44100, 48000, 32000};
++    private static final int[][] MPEG1_KBPS = {
++        {0, 32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448}, // layer I
++        {0, 32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384},    // layer II
++        {0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320},     // layer III
++    };
++    private static final int[][] MPEG2_KBPS = {
++        {0, 32, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 224, 256},    // layer I
++        {0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160},         // layers II and III
++        {0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160},
++    };
++
++    /** Bytes in the MPEG audio frame starting at [p], or 0 when no valid header starts there. */
++    static int mpegFrameSize(byte[] b, int p) {
++        if ((b[p] & 0xFF) != 0xFF || (b[p + 1] & 0xE0) != 0xE0) return 0;
++        int version = (b[p + 1] >> 3) & 0x03;
++        int layerBits = (b[p + 1] >> 1) & 0x03;
++        int bri = (b[p + 2] >> 4) & 0x0F;
++        int sri = (b[p + 2] >> 2) & 0x03;
++        if (version == 1 || layerBits == 0 || bri == 0 || bri == 15 || sri == 3) return 0;
++        int layer = 4 - layerBits;
++        int kbps = (version == 3 ? MPEG1_KBPS : MPEG2_KBPS)[layer - 1][bri];
++        int rate = MPEG_RATES[sri] / (version == 3 ? 1 : version == 2 ? 2 : 4);
++        int pad = (b[p + 2] >> 1) & 0x01;
++        if (layer == 1) return (12 * kbps * 1000 / rate + pad) * 4;
++        if (layer == 3 && version != 3) return 72 * kbps * 1000 / rate + pad;
++        return 144 * kbps * 1000 / rate + pad;
++    }
++}
+diff --git a/app/src/main/java/app/tiviate/player/lite/AvClock.java b/app/src/main/java/app/tiviate/player/lite/AvClock.java
+new file mode 100644
+index 0000000..6695a6b
+--- /dev/null
++++ b/app/src/main/java/app/tiviate/player/lite/AvClock.java
+@@ -0,0 +1,113 @@
++package app.tiviate.player.lite;
++
++/**
++ * The playback clock: which stream time is on screen now. It runs on the system's monotonic clock (so pictures are
++ * released evenly spaced, never in jerks), and is steered gently towards where the sound really is, from the audio
++ * output's own timestamps. A jump of more than [HARD_US] snaps it there; smaller drifts are taken out by running at
++ * most [MAX_RATE_CHANGE] faster or slower, which nobody can see or hear. When the sound's position stops moving
++ * while it should (a broken audio timestamp on some TV boxes), the clock keeps running on its own: the picture
++ * never freezes because of the sound.
++ */
++final class AvClock {
++    static final long HARD_US = 150_000;
++    static final double MAX_RATE_CHANGE = 0.005;
++    /** While settling (the first 2 s), any error over this snaps the clock to the sound. */
++    static final long SETTLE_US = 15_000;
++
++    private boolean started;
++    private boolean paused;
++    private long baseUs;
++    private long baseNs;
++    private double rate = 1.0;
++    private long pausedAtNs;
++    /** When the clock (re)started: for its first 2 s it follows the sound tightly, then gently. */
++    private long startedAtNs;
++    /** The last audio report, to notice a stuck audio position. */
++    private long lastAudioUs = Long.MIN_VALUE;
++    private long lastAudioNs;
++    private long audioStuckSinceNs = -1;
++    int resyncs;
++    boolean audioIgnored;
++
++    synchronized boolean started() { return started; }
++
++    synchronized void start(long mediaUs, long nowNs) {
++        started = true;
++        paused = false;
++        baseUs = mediaUs;
++        baseNs = nowNs;
++        rate = 1.0;
++        startedAtNs = nowNs;
++    }
++
++    synchronized void reset() {
++        started = false;
++        paused = false;
++        rate = 1.0;
++        lastAudioUs = Long.MIN_VALUE;
++        audioStuckSinceNs = -1;
++        audioIgnored = false;
++    }
++
++    /** The stream time at [nowNs] (System.nanoTime()); Long.MIN_VALUE before the start. */
++    synchronized long mediaUs(long nowNs) {
++        if (!started) return Long.MIN_VALUE;
++        long at = paused ? pausedAtNs : nowNs;
++        return baseUs + (long) ((at - baseNs) / 1000.0 * rate);
++    }
++
++    /** When (System.nanoTime()) the stream time [mediaUs] is due. */
++    synchronized long nanoFor(long mediaUs) {
++        return baseNs + (long) ((mediaUs - baseUs) * 1000.0 / rate);
++    }
++
++    synchronized boolean paused() { return paused; }
++
++    synchronized void pause(long nowNs) {
++        if (!started || paused) return;
++        paused = true;
++        pausedAtNs = nowNs;
++    }
++
++    synchronized void resume(long nowNs) {
++        if (!started || !paused) return;
++        baseNs += nowNs - pausedAtNs;
++        paused = false;
++        lastAudioUs = Long.MIN_VALUE;
++        audioStuckSinceNs = -1;
++    }
++
++    /** The sound at [mediaUs] is (was) heard at [atNs]. */
++    synchronized void audio(long mediaUs, long atNs) {
++        if (!started) { start(mediaUs, atNs); return; }
++        if (paused) return;
++        // A position that stays put while time goes on: the timestamp is broken, not the sound.
++        if (lastAudioUs != Long.MIN_VALUE && atNs - lastAudioNs > 100_000_000L && mediaUs - lastAudioUs < (atNs - lastAudioNs) / 4000) {
++            if (audioStuckSinceNs < 0) audioStuckSinceNs = lastAudioNs;
++            if (atNs - audioStuckSinceNs > 400_000_000L) audioIgnored = true;
++            lastAudioUs = mediaUs;
++            lastAudioNs = atNs;
++            return;
++        }
++        if (audioStuckSinceNs >= 0) { audioStuckSinceNs = -1; audioIgnored = false; }
++        lastAudioUs = mediaUs;
++        lastAudioNs = atNs;
++        long clockUs = mediaUs(atNs);
++        long err = mediaUs - clockUs; // + = the sound is ahead of the clock
++        boolean settling = atNs - startedAtNs < 2_000_000_000L;
++        if (Math.abs(err) > (settling ? SETTLE_US : HARD_US)) {
++            if (!settling) resyncs++;
++            long keep = startedAtNs;
++            start(mediaUs, atNs);
++            if (settling) startedAtNs = keep;
++            return;
++        }
++        // Re-anchor at this instant (no jump), then run a touch faster or slower to take the drift out over ~2 s.
++        baseUs = clockUs;
++        baseNs = atNs;
++        double change = Math.max(-MAX_RATE_CHANGE, Math.min(MAX_RATE_CHANGE, err / 2_000_000.0));
++        rate = 1.0 + change;
++    }
++
++    synchronized double rate() { return rate; }
++}
+diff --git a/app/src/main/java/app/tiviate/player/lite/BitReader.java b/app/src/main/java/app/tiviate/player/lite/BitReader.java
+new file mode 100644
+index 0000000..732f964
+--- /dev/null
++++ b/app/src/main/java/app/tiviate/player/lite/BitReader.java
+@@ -0,0 +1,44 @@
++package app.tiviate.player.lite;
++
++/** Reads bits (and Exp-Golomb codes) from a NAL unit whose emulation-prevention bytes were already removed. */
++final class BitReader {
++    private final byte[] data;
++    private final int endBit;
++    private int bit;
++
++    BitReader(byte[] data, int offset, int length) {
++        this.data = data;
++        this.bit = offset * 8;
++        this.endBit = (offset + length) * 8;
++    }
++
++    int bits(int n) {
++        int v = 0;
++        for (int i = 0; i < n; i++) {
++            if (bit >= endBit) throw new IllegalStateException("end of data");
++            v = (v << 1) | ((data[bit >> 3] >> (7 - (bit & 7))) & 1);
++            bit++;
++        }
++        return v;
++    }
++
++    boolean flag() { return bits(1) == 1; }
++
++    void skip(int n) {
++        bit += n;
++        if (bit > endBit) throw new IllegalStateException("end of data");
++    }
++
++    int ue() {
++        int zeros = 0;
++        while (bits(1) == 0) {
++            if (++zeros > 31) throw new IllegalStateException("bad exp-golomb");
++        }
++        return zeros == 0 ? 0 : ((1 << zeros) - 1) + bits(zeros);
++    }
++
++    int se() {
++        int k = ue();
++        return (k & 1) == 1 ? (k + 1) / 2 : -(k / 2);
++    }
++}
+diff --git a/app/src/main/java/app/tiviate/player/lite/Hls.java b/app/src/main/java/app/tiviate/player/lite/Hls.java
+new file mode 100644
+index 0000000..e87cc50
+--- /dev/null
++++ b/app/src/main/java/app/tiviate/player/lite/Hls.java
+@@ -0,0 +1,118 @@
++package app.tiviate.player.lite;
++
++import java.net.URI;
++import java.util.ArrayList;
++import java.util.List;
++
++/** Just enough HLS for live TV: pick the best variant, list the media segments (MPEG-TS, not encrypted). */
++final class Hls {
++    private Hls() {}
++
++    static final class Segment {
++        final String uri;
++        final long sequence;
++        final long durationMs;
++
++        Segment(String uri, long sequence, long durationMs) {
++            this.uri = uri;
++            this.sequence = sequence;
++            this.durationMs = durationMs;
++        }
++    }
++
++    static final class Media {
++        long targetDurationMs = 6_000;
++        boolean ended;
++        /** Encrypted or fMP4 segments: not for this player. */
++        boolean unsupported;
++        String unsupportedWhy;
++        final List<Segment> segments = new ArrayList<>();
++    }
++
++    static boolean isPlaylist(byte[] head, int len) {
++        String s = new String(head, 0, Math.min(len, 64), java.nio.charset.StandardCharsets.ISO_8859_1);
++        return s.startsWith("#EXTM3U") || s.startsWith("﻿#EXTM3U") || s.startsWith("ï»¿#EXTM3U");
++    }
++
++    static boolean isMaster(String text) { return text.contains("#EXT-X-STREAM-INF"); }
++
++    /** The variant with the highest bandwidth (the TV's own connection decides the rest). */
++    static String bestVariant(String text, String base) {
++        String best = null;
++        long bestBw = -1;
++        long bw = -1;
++        boolean nextIsUri = false;
++        for (String raw : text.split("\\r?\\n")) {
++            String line = raw.trim();
++            if (line.startsWith("#EXT-X-STREAM-INF")) {
++                bw = attrLong(line, "BANDWIDTH");
++                nextIsUri = true;
++            } else if (nextIsUri && !line.isEmpty() && !line.startsWith("#")) {
++                if (bw > bestBw || best == null) { best = resolve(base, line); bestBw = bw; }
++                nextIsUri = false;
++            }
++        }
++        return best;
++    }
++
++    static Media media(String text, String base) {
++        Media m = new Media();
++        long seq = 0;
++        long duration = 0;
++        for (String raw : text.split("\\r?\\n")) {
++            String line = raw.trim();
++            if (line.isEmpty()) continue;
++            if (line.startsWith("#EXT-X-TARGETDURATION:")) {
++                m.targetDurationMs = (long) (parseDouble(line.substring(22), 6) * 1000);
++            } else if (line.startsWith("#EXT-X-MEDIA-SEQUENCE:")) {
++                seq = (long) parseDouble(line.substring(22), 0);
++            } else if (line.startsWith("#EXTINF:")) {
++                String v = line.substring(8);
++                int comma = v.indexOf(',');
++                duration = (long) (parseDouble(comma >= 0 ? v.substring(0, comma) : v, 0) * 1000);
++            } else if (line.startsWith("#EXT-X-ENDLIST")) {
++                m.ended = true;
++            } else if (line.startsWith("#EXT-X-KEY")) {
++                if (!line.contains("METHOD=NONE")) { m.unsupported = true; m.unsupportedWhy = "encrypted HLS"; }
++            } else if (line.startsWith("#EXT-X-MAP")) {
++                m.unsupported = true;
++                m.unsupportedWhy = "fMP4 HLS";
++            } else if (!line.startsWith("#")) {
++                String uri = resolve(base, line);
++                String path = uri.toLowerCase(java.util.Locale.ROOT);
++                int q = path.indexOf('?');
++                if (q >= 0) path = path.substring(0, q);
++                if (path.endsWith(".mp4") || path.endsWith(".m4s") || path.endsWith(".aac") || path.endsWith(".fmp4")) {
++                    m.unsupported = true;
++                    m.unsupportedWhy = "non-TS segments";
++                }
++                m.segments.add(new Segment(uri, seq++, duration));
++                duration = 0;
++            }
++        }
++        return m;
++    }
++
++    static String resolve(String base, String ref) {
++        try {
++            return URI.create(base).resolve(ref.replace(" ", "%20")).toString();
++        } catch (RuntimeException e) {
++            if (ref.contains("://")) return ref;
++            int slash = base.lastIndexOf('/');
++            return slash >= 0 ? base.substring(0, slash + 1) + ref : ref;
++        }
++    }
++
++    private static long attrLong(String line, String name) {
++        int i = line.indexOf(name + "=");
++        if (i < 0) return -1;
++        int s = i + name.length() + 1;
++        int e = s;
++        while (e < line.length() && Character.isDigit(line.charAt(e))) e++;
++        try { return Long.parseLong(line.substring(s, e)); } catch (RuntimeException ex) { return -1; }
++    }
++
++    private static double parseDouble(String s, double fallback) {
++        try { return Double.parseDouble(s.trim()); } catch (RuntimeException e) { return fallback; }
++    }
++}
+diff --git a/app/src/main/java/app/tiviate/player/lite/LitePlayer.java b/app/src/main/java/app/tiviate/player/lite/LitePlayer.java
+new file mode 100644
+index 0000000..d906e5d
+--- /dev/null
++++ b/app/src/main/java/app/tiviate/player/lite/LitePlayer.java
+@@ -0,0 +1,995 @@
++package app.tiviate.player.lite;
++
++import android.media.AudioAttributes;
++import android.media.AudioFormat;
++import android.media.AudioTimestamp;
++import android.media.AudioTrack;
++import android.media.MediaCodec;
++import android.media.MediaCodecInfo;
++import android.media.MediaCodecList;
++import android.media.MediaFormat;
++import android.os.Build;
++import android.os.Handler;
++import android.os.HandlerThread;
++import android.os.Looper;
++import android.util.Log;
++import android.view.Choreographer;
++import android.view.Surface;
++import android.view.SurfaceHolder;
++
++import java.io.IOException;
++import java.nio.ByteBuffer;
++import java.util.ArrayList;
++import java.util.Collections;
++import java.util.List;
++
++/**
++ * Tiviate Lite: a small player made for one thing, live TV over MPEG-TS (plain or HLS), straight onto the box's
++ * hardware decoders. Three threads: the reader (network and demuxer), the picture (MediaCodec onto the surface) and
++ * the sound (MediaCodec into an AudioTrack). One clock ([AvClock]) runs on the system clock, steered by the sound's
++ * real output position; pictures are handed to the display with their exact due time, lined up on the screen's
++ * refresh, so motion is even. The decoder's surface is never switched while it plays (a new surface gets a new
++ * decoder), and a broken audio timestamp can't stop the picture.
++ *
++ * Anything it can't play (no decoder for the sound, encrypted HLS, a film) is reported as unsupported, and the app
++ * plays that channel with another player.
++ */
++public final class LitePlayer {
++    private static final String TAG = "TiviateLite";
++
++    public interface Events {
++        void onPlaying();
++        void onBuffering(boolean buffering);
++        void onEnded();
++        /** [unsupported]: this player can't play the link; another player should. */
++        void onError(String message, boolean unsupported);
++        void onVideoSize(int width, int height, float pixelRatio);
++        void onFrameRate(float fps);
++        void onTracks();
++    }
++
++    /** For the Stats overlay. */
++    public static final class Stats {
++        public String videoCodec, audioCodec, videoDecoder, audioDecoder, source;
++        public int width, height, channels, sampleRate;
++        public float fps;
++        public long rendered, dropped, bufferedMs, resyncs;
++    }
++
++    /** An audio stream to choose from. */
++    public static final class AudioOption {
++        public final int pid;
++        public final String label;
++        public final boolean selected;
++
++        AudioOption(int pid, String label, boolean selected) {
++            this.pid = pid;
++            this.label = label;
++            this.selected = selected;
++        }
++    }
++
++    private final Handler main;
++    private final Events events;
++    private SurfaceHolder holder;
++    private volatile Surface surface;
++    private Session session;
++    private volatile long audioOffsetUs;
++    private final Vsync vsync = new Vsync();
++
++    public LitePlayer(Events events) {
++        this.events = events;
++        this.main = new Handler(Looper.getMainLooper());
++    }
++
++    // ---------------------------------------------------------------- surface
++
++    private final SurfaceHolder.Callback surfaceCallback = new SurfaceHolder.Callback() {
++        @Override public void surfaceCreated(SurfaceHolder h) { surface = h.getSurface(); }
++        @Override public void surfaceChanged(SurfaceHolder h, int format, int width, int height) { surface = h.getSurface(); }
++        @Override public void surfaceDestroyed(SurfaceHolder h) {
++            surface = null;
++            Session s = session;
++            if (s != null) s.waitForVideoRelease(); // the decoder must let go before the surface goes
++        }
++    };
++
++    /** The video layer's surface (null to let go of it). */
++    public void setSurfaceHolder(SurfaceHolder h) {
++        if (holder == h) return;
++        if (holder != null) holder.removeCallback(surfaceCallback);
++        holder = h;
++        surface = null;
++        Session s = session;
++        if (s != null) s.waitForVideoRelease();
++        if (h != null) {
++            h.addCallback(surfaceCallback);
++            Surface sf = h.getSurface();
++            if (sf != null && sf.isValid()) surface = sf;
++        }
++    }
++
++    /** Sound against picture (+ = sound later), as the app's audio delay setting. */
++    public void setAudioOffsetUs(long us) { audioOffsetUs = us; }
++
++    // ---------------------------------------------------------------- control
++
++    /** Plays [url]; [preferredLanguage] picks the sound (ISO 639, may be null). */
++    public void play(String url, LiveSource.Opener opener, String preferredLanguage) {
++        Session previous = session;
++        if (previous != null) previous.stop();
++        vsync.start();
++        session = new Session(url, opener, preferredLanguage, previous);
++        session.begin();
++    }
++
++    public void stop() {
++        Session s = session;
++        session = null;
++        if (s != null) s.stop();
++        vsync.stop();
++    }
++
++    public void release() {
++        stop();
++        setSurfaceHolder(null);
++        vsync.quit();
++    }
++
++    public void pause() { Session s = session; if (s != null) s.setPaused(true); }
++
++    public void resume() { Session s = session; if (s != null) s.setPaused(false); }
++
++    public boolean isPlaying() { Session s = session; return s != null && s.playing && !s.paused; }
++
++    /** Stream time on screen, ms from the start of this channel. */
++    public long positionMs() {
++        Session s = session;
++        if (s == null || s.firstUs == Long.MIN_VALUE) return 0;
++        long now = s.clock.mediaUs(System.nanoTime());
++        return now == Long.MIN_VALUE ? 0 : Math.max(0, (now - s.firstUs) / 1000);
++    }
++
++    public Stats stats() { Session s = session; return s != null ? s.stats() : new Stats(); }
++
++    public List<AudioOption> audioOptions() {
++        Session s = session;
++        if (s == null) return Collections.emptyList();
++        List<AudioOption> out = new ArrayList<>();
++        for (TsDemuxer.Track t : s.tracksSeen) {
++            if (t.kind != TsDemuxer.KIND_AUDIO) continue;
++            String label = (t.language != null && !t.language.isEmpty() ? t.language : "Track " + (out.size() + 1)) + " · " + t.codec.toUpperCase(java.util.Locale.ROOT);
++            out.add(new AudioOption(t.pid, label, t.pid == s.audioPid));
++        }
++        return out;
++    }
++
++    public void selectAudio(int pid) { Session s = session; if (s != null) s.requestedAudioPid = pid; }
++
++    private void post(Runnable r) { main.post(r); }
++
++    // ---------------------------------------------------------------- decoders
++
++    static String videoMime(String codec) {
++        switch (codec) {
++            case "avc": return "video/avc";
++            case "hevc": return "video/hevc";
++            case "mpeg2": return "video/mpeg2";
++            default: return null;
++        }
++    }
++
++    static String audioMime(String codec, int layer) {
++        switch (codec) {
++            case "aac": return "audio/mp4a-latm";
++            case "ac3": return "audio/ac3";
++            case "eac3": return "audio/eac3";
++            case "mp1": case "mp2": case "mp3":
++                return layer == 3 ? "audio/mpeg" : layer == 1 ? "audio/mpeg-L1" : "audio/mpeg-L2";
++            default: return null;
++        }
++    }
++
++    /** Decoders for [mime], hardware ones first. */
++    static List<String> decoders(String mime) {
++        List<String> hw = new ArrayList<>();
++        List<String> sw = new ArrayList<>();
++        try {
++            for (MediaCodecInfo info : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
++                if (info.isEncoder()) continue;
++                boolean match = false;
++                for (String t : info.getSupportedTypes()) if (t.equalsIgnoreCase(mime)) { match = true; break; }
++                if (!match) continue;
++                String name = info.getName();
++                if (name.endsWith(".secure")) continue;
++                boolean software = Build.VERSION.SDK_INT >= 29 ? info.isSoftwareOnly()
++                    : name.startsWith("OMX.google.") || name.startsWith("c2.android.") || name.startsWith("OMX.ffmpeg.");
++                (software ? sw : hw).add(name);
++            }
++        } catch (RuntimeException e) {
++            Log.w(TAG, "codec list", e);
++        }
++        hw.addAll(sw);
++        return hw;
++    }
++
++    // ---------------------------------------------------------------- vsync
++
++    /** The display's refresh, so a picture's release time can sit just before the refresh that shows it. */
++    static final class Vsync implements Choreographer.FrameCallback {
++        private HandlerThread thread;
++        private Handler handler;
++        private volatile boolean running;
++        volatile long lastNs;
++        volatile long periodNs;
++
++        synchronized void start() {
++            if (thread == null) {
++                thread = new HandlerThread("TiviateLiteVsync");
++                thread.start();
++                handler = new Handler(thread.getLooper());
++            }
++            if (running) return;
++            running = true;
++            handler.post(() -> Choreographer.getInstance().postFrameCallback(this));
++        }
++
++        synchronized void stop() { running = false; }
++
++        synchronized void quit() {
++            running = false;
++            if (thread != null) thread.quitSafely();
++            thread = null;
++        }
++
++        @Override public void doFrame(long frameTimeNanos) {
++            long last = lastNs;
++            if (last > 0) {
++                long d = frameTimeNanos - last;
++                // A smoothed refresh period (single missed callbacks are ignored).
++                if (d > 4_000_000L && d < 50_000_000L) periodNs = periodNs == 0 ? d : (periodNs * 15 + d) / 16;
++            }
++            lastNs = frameTimeNanos;
++            if (running) Choreographer.getInstance().postFrameCallback(this);
++        }
++
++        /** [desiredNs] moved to 80% of a refresh period before the refresh nearest to it (as Media3 does). */
++        long snap(long desiredNs) {
++            long period = periodNs;
++            long last = lastNs;
++            if (period <= 0 || last <= 0) return desiredNs;
++            long k = Math.round((double) (desiredNs - last) / period);
++            long vsyncAt = last + k * period;
++            return vsyncAt - period * 8 / 10;
++        }
++    }
++
++    // ---------------------------------------------------------------- one channel
++
++    private final class Session {
++        final String url;
++        final LiveSource.Opener opener;
++        final String preferredLanguage;
++        Session previous;
++        final AvClock clock = new AvClock();
++        final SampleQueue videoQueue = new SampleQueue(4_000_000, 24L * 1024 * 1024);
++        final SampleQueue audioQueue = new SampleQueue(4_000_000, 2L * 1024 * 1024);
++        volatile boolean stopping;
++        volatile boolean paused;
++        volatile boolean playing;
++        volatile boolean ended;
++        volatile List<TsDemuxer.Track> tracksSeen = Collections.emptyList();
++        volatile int audioPid = -1;
++        volatile int videoPid = -1;
++        volatile int requestedAudioPid = -1;
++        volatile int audioGeneration;
++        volatile String videoCodec, audioCodec, videoDecoderName, audioDecoderName;
++        volatile int width, height, channels, sampleRate;
++        volatile float fps;
++        volatile long rendered, dropped;
++        /** The first picture's time (video starts the sound) and the first stream time at all. */
++        volatile long videoStartUs = Long.MIN_VALUE;
++        volatile long firstUs = Long.MIN_VALUE;
++        volatile boolean videoReleased = true;
++        final Object videoLock = new Object();
++        LiveSource source;
++        Thread reader, video, audio;
++        boolean errorSent;
++
++        Session(String url, LiveSource.Opener opener, String preferredLanguage, Session previous) {
++            this.url = url;
++            this.opener = opener;
++            this.preferredLanguage = preferredLanguage;
++            this.previous = previous;
++        }
++
++        void begin() {
++            reader = new Thread(this::readLoop, "TiviateLiteReader");
++            reader.start();
++        }
++
++        void stop() {
++            stopping = true;
++            LiveSource s = source;
++            if (s != null) s.close();
++            videoQueue.close();
++            audioQueue.close();
++            if (reader != null) reader.interrupt();
++            if (video != null) video.interrupt();
++            if (audio != null) audio.interrupt();
++        }
++
++        void join(long ms) {
++            long until = System.currentTimeMillis() + ms;
++            for (Thread t : new Thread[] {reader, video, audio}) {
++                if (t == null) continue;
++                long left = until - System.currentTimeMillis();
++                if (left <= 0) break;
++                try { t.join(left); } catch (InterruptedException e) { Thread.currentThread().interrupt(); return; }
++            }
++        }
++
++        void setPaused(boolean on) {
++            paused = on;
++            long now = System.nanoTime();
++            if (on) clock.pause(now); else clock.resume(now);
++        }
++
++        /** Called on the main thread when the surface goes: the picture thread lets go of its decoder first. */
++        void waitForVideoRelease() {
++            synchronized (videoLock) {
++                long until = System.currentTimeMillis() + 700;
++                while (!videoReleased && !stopping) {
++                    long left = until - System.currentTimeMillis();
++                    if (left <= 0) break;
++                    try { videoLock.wait(left); } catch (InterruptedException e) { Thread.currentThread().interrupt(); return; }
++                }
++            }
++        }
++
++        void fail(String message, boolean unsupported, Throwable t) {
++            if (stopping || errorSent) return;
++            errorSent = true;
++            Log.w(TAG, message, t);
++            post(() -> { if (session == this) events.onError(message, unsupported); });
++        }
++
++        Stats stats() {
++            Stats st = new Stats();
++            st.videoCodec = videoCodec;
++            st.audioCodec = audioCodec;
++            st.videoDecoder = videoDecoderName;
++            st.audioDecoder = audioDecoderName;
++            st.width = width;
++            st.height = height;
++            st.fps = fps;
++            st.rendered = rendered;
++            st.dropped = dropped;
++            st.channels = channels;
++            st.sampleRate = sampleRate;
++            st.bufferedMs = Math.max(videoQueue.durationUs(), audioQueue.durationUs()) / 1000;
++            st.resyncs = clock.resyncs;
++            LiveSource s = source;
++            st.source = s != null ? s.kind : null;
++            return st;
++        }
++
++        // ---------------- reader
++
++        void readLoop() {
++            // The last channel's decoders must be gone first: TV boxes have only one or two.
++            if (previous != null) { previous.join(1_500); previous = null; }
++            if (stopping) return;
++            LiveSource src = new LiveSource(url, opener);
++            source = src;
++            final TsDemuxer demuxer = new TsDemuxer(new TsDemuxer.Listener() {
++                @Override public void onTracks(List<TsDemuxer.Track> tracks) { chooseTracks(tracks); }
++                @Override public void onSample(TsDemuxer.Track track, byte[] data, int offset, int length, long timeUs, boolean keyframe) {
++                    queueSample(track, data, offset, length, timeUs, keyframe);
++                }
++            });
++            this.demuxer = demuxer;
++            byte[] buf = new byte[64 * 1024];
++            try {
++                while (!stopping) {
++                    int want = requestedAudioPid;
++                    if (want >= 0 && want != audioPid) {
++                        requestedAudioPid = -1;
++                        switchAudio(want);
++                    }
++                    int n = src.read(buf, 0, buf.length);
++                    if (n < 0) break;
++                    demuxer.feed(buf, 0, n);
++                    if (errorSent) return;
++                }
++                if (!stopping) {
++                    demuxer.flush();
++                    ended = true;
++                    // Let what is queued play out, then tell the app (live: it reconnects).
++                    while (!stopping && (videoQueue.size() > 0 || audioQueue.size() > 0)) Thread.sleep(50);
++                    if (!stopping) post(() -> { if (session == this) events.onEnded(); });
++                }
++            } catch (LiveSource.UnsupportedException e) {
++                fail(e.getMessage(), true, null);
++            } catch (IOException e) {
++                fail("Connection: " + e.getMessage(), false, e);
++            } catch (InterruptedException e) {
++                // stopping
++            } catch (RuntimeException e) {
++                fail("Stream: " + e, false, e);
++            } finally {
++                src.close();
++            }
++        }
++
++        TsDemuxer demuxer;
++
++        void chooseTracks(List<TsDemuxer.Track> tracks) {
++            tracksSeen = tracks;
++            TsDemuxer.Track v = null;
++            List<TsDemuxer.Track> audios = new ArrayList<>();
++            for (TsDemuxer.Track t : tracks) {
++                if (t.kind == TsDemuxer.KIND_VIDEO && v == null) v = t;
++                if (t.kind == TsDemuxer.KIND_AUDIO) audios.add(t);
++            }
++            if (v != null) {
++                String mime = videoMime(v.codec);
++                if (mime == null || decoders(mime).isEmpty()) { fail("No decoder for " + v.codec + " video", true, null); return; }
++            }
++            TsDemuxer.Track a = null;
++            // The preferred language first, then the first one this box can decode.
++            for (int pass = 0; pass < 2 && a == null; pass++) {
++                for (TsDemuxer.Track t : audios) {
++                    if (pass == 0 && (preferredLanguage == null || t.language == null || !t.language.equalsIgnoreCase(preferredLanguage))) continue;
++                    if (audioPlayable(t.codec)) { a = t; break; }
++                }
++            }
++            if (!audios.isEmpty() && a == null) { fail("No decoder for " + audios.get(0).codec + " sound", true, null); return; }
++            if (v == null && a == null) { fail("Nothing to play in this stream", true, null); return; }
++            videoPid = v != null ? v.pid : -1;
++            audioPid = a != null ? a.pid : -1;
++            videoCodec = v != null ? v.codec : null;
++            audioCodec = a != null ? a.codec : null;
++            demuxer.select(videoPid, audioPid);
++            post(() -> { if (session == this) events.onTracks(); });
++            if (v != null && video == null) { video = new Thread(this::videoLoop, "TiviateLiteVideo"); video.setPriority(Thread.MAX_PRIORITY - 1); video.start(); }
++            if (a != null && audio == null) { audio = new Thread(this::audioLoop, "TiviateLiteAudio"); audio.setPriority(Thread.MAX_PRIORITY); audio.start(); }
++        }
++
++        boolean audioPlayable(String codec) {
++            // MPEG audio in TV streams is layer II (MP2), which most boxes have no decoder for: another player then.
++            if (codec.startsWith("mp")) return !decoders("audio/mpeg-L2").isEmpty();
++            String mime = audioMime(codec, 0);
++            return mime != null && !decoders(mime).isEmpty();
++        }
++
++        void switchAudio(int pid) {
++            TsDemuxer.Track t = demuxer.find(pid);
++            if (t == null || t.kind != TsDemuxer.KIND_AUDIO || !audioPlayable(t.codec)) return;
++            audioPid = pid;
++            audioCodec = t.codec;
++            audioGeneration++;
++            audioQueue.clear();
++            demuxer.select(videoPid, pid);
++            if (audio == null) { audio = new Thread(this::audioLoop, "TiviateLiteAudio"); audio.start(); }
++        }
++
++        void queueSample(TsDemuxer.Track track, byte[] data, int offset, int length, long timeUs, boolean keyframe) {
++            if (firstUs == Long.MIN_VALUE) firstUs = timeUs;
++            boolean isVideo = track.kind == TsDemuxer.KIND_VIDEO;
++            SampleQueue q = isVideo ? videoQueue : audioQueue;
++            SampleQueue.Sample s = q.obtain(length);
++            System.arraycopy(data, offset, s.data, 0, length);
++            s.length = length;
++            s.timeUs = timeUs;
++            s.keyframe = keyframe;
++            s.generation = audioGeneration;
++            if (isVideo) {
++                if (keyframe) s.unit = demuxer.lastVideoUnit;
++            } else {
++                s.audio = demuxer.lastAudioFormat;
++            }
++            try {
++                // A stalled decoder must not stall the other stream: after a short wait the sample is dropped.
++                if (!q.offer(s, 300) && isVideo) needVideoKeyframe = true;
++            } catch (InterruptedException e) {
++                Thread.currentThread().interrupt();
++            }
++        }
++
++        volatile boolean needVideoKeyframe;
++
++        // ---------------- picture
++
++        void videoLoop() {
++            try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY); } catch (RuntimeException ignored) { }
++            MediaCodec codec = null;
++            Surface on = null;
++            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
++            int pending = -1;
++            long pendingUs = 0;
++            long lastRenderNs = 0;
++            long lastOutUs = Long.MIN_VALUE;
++            float[] gaps = new float[32];
++            int gapCount = 0;
++            int lateRun = 0;
++            long firstFrameNs = 0;
++            try {
++                while (!stopping) {
++                    Surface now = surface;
++                    // No surface, or a new one: the decoder goes (never moved to another surface while it plays).
++                    if (codec != null && (now == null || now != on || !now.isValid())) {
++                        releaseCodec(codec);
++                        codec = null;
++                        pending = -1;
++                        videoQueue.dropUntilKeyframe();
++                        setVideoReleased(true);
++                    }
++                    if (codec == null) {
++                        if (now == null || !now.isValid()) { videoQueue.dropUntilKeyframe(); Thread.sleep(10); continue; }
++                        SampleQueue.Sample head = videoQueue.peek();
++                        if (head == null) { Thread.sleep(5); continue; }
++                        if (!head.keyframe) { videoQueue.poll(); videoQueue.recycle(head); continue; }
++                        setVideoReleased(false);
++                        codec = openVideo(head, now);
++                        if (codec == null) { setVideoReleased(true); fail("No working decoder for " + videoCodec + " video", true, null); return; }
++                        on = now;
++                        lateRun = 0;
++                    }
++                    if (needVideoKeyframe) {
++                        // Pictures were lost (decoder stalled): start again from the next keyframe.
++                        needVideoKeyframe = false;
++                        videoQueue.dropUntilKeyframe();
++                    }
++
++                    // Feed the decoder.
++                    while (!stopping) {
++                        SampleQueue.Sample s = videoQueue.peek();
++                        if (s == null) break;
++                        int in = codec.dequeueInputBuffer(0);
++                        if (in < 0) break;
++                        videoQueue.poll();
++                        ByteBuffer b = codec.getInputBuffer(in);
++                        if (b == null || b.capacity() < s.length) {
++                            codec.queueInputBuffer(in, 0, 0, s.timeUs, 0);
++                            videoQueue.recycle(s);
++                            needVideoKeyframe = true;
++                            continue;
++                        }
++                        b.clear();
++                        b.put(s.data, 0, s.length);
++                        codec.queueInputBuffer(in, 0, s.length, s.timeUs, s.keyframe ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0);
++                        videoQueue.recycle(s);
++                    }
++
++                    // Take a decoded picture.
++                    if (pending < 0) {
++                        int out = codec.dequeueOutputBuffer(info, 4_000);
++                        if (out == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
++                            videoFormat(codec.getOutputFormat());
++                            continue;
++                        }
++                        if (out < 0) continue;
++                        if ((info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) { codec.releaseOutputBuffer(out, false); continue; }
++                        pending = out;
++                        pendingUs = info.presentationTimeUs;
++                        if (lastOutUs != Long.MIN_VALUE) {
++                            long gap = pendingUs - lastOutUs;
++                            if (gap > 5_000 && gap < 200_000) {
++                                gaps[gapCount++ % gaps.length] = gap;
++                                if (gapCount == 16 || gapCount % 64 == 0) reportFrameRate(gaps, Math.min(gapCount, gaps.length));
++                            }
++                        }
++                        lastOutUs = pendingUs;
++                    }
++
++                    // Show it when it's due.
++                    long nowNs = System.nanoTime();
++                    if (!clock.started()) {
++                        if (videoStartUs == Long.MIN_VALUE) {
++                            // The first picture shows at once; the sound starts from it.
++                            videoStartUs = pendingUs;
++                            codec.releaseOutputBuffer(pending, true);
++                            pending = -1;
++                            rendered++;
++                            lastRenderNs = nowNs;
++                            firstFrameNs = nowNs;
++                            firstPicture();
++                            continue;
++                        }
++                        // No sound (or it's late): the picture runs the clock.
++                        if (audio == null || nowNs - firstFrameNs > 1_500_000_000L) clock.start(pendingUs, nowNs);
++                        else { Thread.sleep(2); continue; }
++                    }
++                    if (paused || clock.paused()) { Thread.sleep(5); continue; }
++                    long dueNs = clock.nanoFor(pendingUs) - audioOffsetUs * 1000;
++                    long earlyNs = dueNs - nowNs;
++                    if (earlyNs > 45_000_000L) {
++                        // Early: wait (a little at a time, feeding the decoder meanwhile).
++                        Thread.sleep(Math.min(10, (earlyNs - 40_000_000L) / 1_000_000L + 1));
++                        continue;
++                    }
++                    if (earlyNs < -40_000_000L && nowNs - lastRenderNs < 500_000_000L) {
++                        // Late: dropped (but at least two pictures a second are shown however late).
++                        codec.releaseOutputBuffer(pending, false);
++                        dropped++;
++                        if (++lateRun > 50) {
++                            // Far behind (the decoder can't keep up for a moment): skip ahead to the next keyframe.
++                            lateRun = 0;
++                            codec.flush();
++                            videoQueue.dropUntilKeyframe();
++                            pending = -1;
++                            continue;
++                        }
++                    } else {
++                        codec.releaseOutputBuffer(pending, vsync.snap(Math.max(dueNs, nowNs)));
++                        rendered++;
++                        lateRun = 0;
++                        lastRenderNs = nowNs;
++                    }
++                    pending = -1;
++                }
++            } catch (InterruptedException e) {
++                // stopping
++            } catch (RuntimeException e) {
++                fail("Video decoder: " + e, false, e);
++            } finally {
++                if (codec != null) releaseCodec(codec);
++                setVideoReleased(true);
++            }
++        }
++
++        void setVideoReleased(boolean released) {
++            synchronized (videoLock) {
++                videoReleased = released;
++                videoLock.notifyAll();
++            }
++        }
++
++        MediaCodec openVideo(SampleQueue.Sample key, Surface target) {
++            String mime = videoMime(videoCodec);
++            Nal.Unit u = key.unit;
++            int w = 1920, h = 1080;
++            VideoInfo vi = null;
++            if (u != null && "avc".equals(videoCodec) && u.sps != null) vi = Nal.avcSps(u.sps);
++            if (u != null && u.mpeg2Info != null) vi = u.mpeg2Info;
++            if (vi != null && vi.width > 0 && vi.height > 0) { w = vi.width; h = vi.height; }
++            MediaFormat f = MediaFormat.createVideoFormat(mime, w, h);
++            int maxW = Math.max(w, 1920), maxH = Math.max(h, 1080);
++            f.setInteger(MediaFormat.KEY_MAX_WIDTH, maxW);
++            f.setInteger(MediaFormat.KEY_MAX_HEIGHT, maxH);
++            f.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, Math.max(2 * 1024 * 1024, maxW * maxH));
++            f.setInteger(MediaFormat.KEY_PRIORITY, 0); // real time
++            if (u != null) {
++                if ("avc".equals(videoCodec) && u.sps != null && u.pps != null) {
++                    f.setByteBuffer("csd-0", ByteBuffer.wrap(u.sps));
++                    f.setByteBuffer("csd-1", ByteBuffer.wrap(u.pps));
++                } else if ("hevc".equals(videoCodec) && u.vps != null && u.sps != null && u.pps != null) {
++                    byte[] all = new byte[u.vps.length + u.sps.length + u.pps.length];
++                    System.arraycopy(u.vps, 0, all, 0, u.vps.length);
++                    System.arraycopy(u.sps, 0, all, u.vps.length, u.sps.length);
++                    System.arraycopy(u.pps, 0, all, u.vps.length + u.sps.length, u.pps.length);
++                    f.setByteBuffer("csd-0", ByteBuffer.wrap(all));
++                }
++            }
++            final VideoInfo shown = vi;
++            if (shown != null) post(() -> { if (session == this) events.onVideoSize(shown.width, shown.height, shown.pixelRatio); });
++            width = w;
++            height = h;
++            pixelRatio = vi != null ? vi.pixelRatio : 1f;
++            for (String name : decoders(mime)) {
++                MediaCodec c = null;
++                try {
++                    c = MediaCodec.createByCodecName(name);
++                    c.configure(f, target, null, 0);
++                    c.start();
++                    videoDecoderName = name;
++                    Log.i(TAG, "video " + mime + " " + w + "x" + h + " on " + name);
++                    return c;
++                } catch (IOException | RuntimeException e) {
++                    Log.w(TAG, "video decoder " + name + " failed", e);
++                    if (c != null) try { c.release(); } catch (RuntimeException ignored) { }
++                }
++            }
++            return null;
++        }
++
++        volatile float pixelRatio = 1f;
++
++        void videoFormat(MediaFormat f) {
++            int w = f.containsKey(MediaFormat.KEY_WIDTH) ? f.getInteger(MediaFormat.KEY_WIDTH) : width;
++            int h = f.containsKey(MediaFormat.KEY_HEIGHT) ? f.getInteger(MediaFormat.KEY_HEIGHT) : height;
++            if (f.containsKey("crop-right") && f.containsKey("crop-left")) w = f.getInteger("crop-right") - f.getInteger("crop-left") + 1;
++            if (f.containsKey("crop-bottom") && f.containsKey("crop-top")) h = f.getInteger("crop-bottom") - f.getInteger("crop-top") + 1;
++            if (w <= 0 || h <= 0) return;
++            width = w;
++            height = h;
++            final int fw = w, fh = h;
++            final float par = pixelRatio;
++            post(() -> { if (session == this) events.onVideoSize(fw, fh, par); });
++        }
++
++        void reportFrameRate(float[] gaps, int n) {
++            float[] g = java.util.Arrays.copyOf(gaps, n);
++            java.util.Arrays.sort(g);
++            float median = g[n / 2];
++            if (median <= 0) return;
++            float rate = Math.round(1_000_000f / median * 100f) / 100f;
++            if (Math.abs(rate - fps) < 0.05f) return;
++            fps = rate;
++            post(() -> { if (session == this) events.onFrameRate(rate); });
++        }
++
++        void firstPicture() {
++            playing = true;
++            post(() -> { if (session == this) { events.onBuffering(false); events.onPlaying(); } });
++        }
++
++        void releaseCodec(MediaCodec c) {
++            try { c.stop(); } catch (RuntimeException ignored) { }
++            try { c.release(); } catch (RuntimeException ignored) { }
++        }
++
++        // ---------------- sound
++
++        void audioLoop() {
++            try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO); } catch (RuntimeException ignored) { }
++            MediaCodec codec = null;
++            AudioTrack track = null;
++            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
++            int generation = -1;
++            AudioFramer.AudioFormatInfo format = null;
++            String mime = null;
++            // Output position → stream time: frames written at each point the times restarted.
++            long anchorFrames = 0, anchorUs = Long.MIN_VALUE, framesWritten = 0, expectedUs = Long.MIN_VALUE;
++            int outRate = 48000, outChannels = 2;
++            boolean trackPlaying = false;
++            long lastClockNs = 0;
++            long starvedSinceNs = -1;
++            boolean buffering = false;
++            AudioTimestamp ts = new AudioTimestamp();
++            int pendingOut = -1;
++            ByteBuffer pendingPcm = null;
++            outputStarted = false;
++            try {
++                while (!stopping) {
++                    SampleQueue.Sample s = audioQueue.peek();
++                    // A new audio stream (or format): new decoder and output.
++                    if (s != null && (codec == null || s.generation != generation || (s.audio != null && !s.audio.sameAs(format)))) {
++                        if (codec != null) { releaseCodec(codec); codec = null; }
++                        format = s.audio;
++                        generation = s.generation;
++                        if (format == null) { audioQueue.poll(); audioQueue.recycle(s); continue; }
++                        mime = audioMime(audioCodec, format.layer);
++                        codec = openAudio(mime, format);
++                        if (codec == null) { fail("No working decoder for " + audioCodec + " sound", true, null); return; }
++                        anchorUs = Long.MIN_VALUE;
++                        expectedUs = Long.MIN_VALUE;
++                    }
++                    if (codec == null) { Thread.sleep(5); continue; }
++
++                    // Before the first picture, wait for it (picture and sound start together); sound older than it goes.
++                    if (videoPid >= 0 && videoStartUs == Long.MIN_VALUE && !clock.started()) {
++                        long waited = firstUs == Long.MIN_VALUE ? 0 : (audioQueue.durationUs());
++                        if (waited < 3_000_000L) {
++                            // Keep only the last ~3 s while the video looks for its first keyframe.
++                            Thread.sleep(5);
++                            continue;
++                        }
++                    }
++                    long start = videoStartUs;
++                    if (!trackPlaying && start != Long.MIN_VALUE) {
++                        SampleQueue.Sample head = audioQueue.peek();
++                        while (head != null && head.timeUs + 30_000 < start) { audioQueue.poll(); audioQueue.recycle(head); head = audioQueue.peek(); }
++                    }
++
++                    // Feed.
++                    while (!stopping) {
++                        SampleQueue.Sample in = audioQueue.peek();
++                        if (in == null || in.generation != generation || (in.audio != null && !in.audio.sameAs(format))) break;
++                        int idx = codec.dequeueInputBuffer(0);
++                        if (idx < 0) break;
++                        audioQueue.poll();
++                        ByteBuffer b = codec.getInputBuffer(idx);
++                        if (b == null || b.capacity() < in.length) { codec.queueInputBuffer(idx, 0, 0, in.timeUs, 0); audioQueue.recycle(in); continue; }
++                        b.clear();
++                        b.put(in.data, 0, in.length);
++                        codec.queueInputBuffer(idx, 0, in.length, in.timeUs, 0);
++                        audioQueue.recycle(in);
++                    }
++
++                    // Sound still waiting to go into the output from last time.
++                    if (pendingOut >= 0) {
++                        if (!writePcm(track, pendingPcm)) {
++                            if (!trackPlaying && !paused) startOutput(track, anchorUs);
++                            trackPlaying = trackPlaying || outputStarted;
++                        } else {
++                            codec.releaseOutputBuffer(pendingOut, false);
++                            pendingOut = -1;
++                            pendingPcm = null;
++                        }
++                        trackPlaying = trackPlaying || outputStarted;
++                    }
++
++                    // Take decoded sound.
++                    int out = pendingOut >= 0 ? MediaCodec.INFO_TRY_AGAIN_LATER : codec.dequeueOutputBuffer(info, 5_000);
++                    if (out == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
++                        MediaFormat of = codec.getOutputFormat();
++                        int rate = of.containsKey(MediaFormat.KEY_SAMPLE_RATE) ? of.getInteger(MediaFormat.KEY_SAMPLE_RATE) : format.sampleRate;
++                        int ch = of.containsKey(MediaFormat.KEY_CHANNEL_COUNT) ? of.getInteger(MediaFormat.KEY_CHANNEL_COUNT) : format.channels;
++                        if (track == null || rate != outRate || ch != outChannels) {
++                            if (track != null) { releaseTrack(track); track = null; trackPlaying = false; outputStarted = false; }
++                            outRate = rate;
++                            outChannels = ch;
++                            track = openTrack(rate, ch);
++                            framesWritten = 0;
++                            anchorFrames = 0;
++                            anchorUs = Long.MIN_VALUE;
++                            sampleRate = rate;
++                            channels = ch;
++                        }
++                        continue;
++                    }
++                    if (out >= 0) {
++                        if (track == null) {
++                            outRate = format.sampleRate;
++                            outChannels = format.channels;
++                            track = openTrack(outRate, outChannels);
++                            sampleRate = outRate;
++                            channels = outChannels;
++                        }
++                        ByteBuffer pcm = codec.getOutputBuffer(out);
++                        int size = info.size;
++                        long frameBytes = 2L * outChannels;
++                        if (pcm != null && size > 0) {
++                            long t = info.presentationTimeUs;
++                            // The times restarted (first frame, a gap, a provider jump): a new anchor.
++                            if (anchorUs == Long.MIN_VALUE || Math.abs(t - expectedUs) > 60_000) {
++                                anchorUs = t;
++                                anchorFrames = framesWritten;
++                            }
++                            long frames = size / frameBytes;
++                            framesWritten += frames;
++                            expectedUs = t + frames * 1_000_000L / outRate;
++                            pcm.position(info.offset);
++                            pcm.limit(info.offset + size);
++                            // Never a blocking write: a paused or full output must not hold up stop or pause.
++                            if (writePcm(track, pcm)) {
++                                codec.releaseOutputBuffer(out, false);
++                            } else {
++                                pendingOut = out;
++                                pendingPcm = pcm;
++                                // The output's buffer is full before it started: time to start it.
++                                if (!trackPlaying && !paused) startOutput(track, anchorUs);
++                            }
++                        } else {
++                            codec.releaseOutputBuffer(out, false);
++                        }
++                        if (!trackPlaying && !paused && (framesWritten * 1000L / outRate >= 60 || ended)) startOutput(track, anchorUs);
++                        trackPlaying = trackPlaying || outputStarted;
++                        starvedSinceNs = -1;
++                    } else if (trackPlaying && pendingOut < 0 && audioQueue.size() == 0 && !buffering) {
++                        // Nothing to play: after a moment, pause everything and wait for the network.
++                        long nowNs = System.nanoTime();
++                        if (starvedSinceNs < 0) starvedSinceNs = nowNs;
++                        else if (nowNs - starvedSinceNs > 250_000_000L && !ended) {
++                            buffering = true;
++                            track.pause();
++                            clock.pause(nowNs);
++                            post(() -> { if (session == this) events.onBuffering(true); });
++                        }
++                    }
++                    if (buffering && (audioQueue.durationUs() >= 500_000L || ended || stopping)) {
++                        buffering = false;
++                        starvedSinceNs = -1;
++                        track.play();
++                        clock.resume(System.nanoTime());
++                        post(() -> { if (session == this) events.onBuffering(false); });
++                    }
++                    if (pendingOut >= 0 && out < 0) Thread.sleep(trackPlaying && !paused && !buffering ? 2 : 10);
++
++                    // Pause and resume.
++                    if (track != null && trackPlaying) {
++                        boolean isPlaying = track.getPlayState() == AudioTrack.PLAYSTATE_PLAYING;
++                        if (paused && isPlaying) track.pause();
++                        else if (!paused && !buffering && !isPlaying) track.play();
++                    }
++
++                    // Steer the clock with where the sound really is (about 5 times a second).
++                    long nowNs = System.nanoTime();
++                    boolean due = !clock.started() || nowNs - lastClockNs > 200_000_000L;
++                    if (track != null && trackPlaying && !paused && !buffering && anchorUs != Long.MIN_VALUE && due) {
++                        lastClockNs = nowNs;
++                        if (track.getTimestamp(ts) && ts.framePosition > anchorFrames && ts.nanoTime > outputStartNs) {
++                            long us = anchorUs + (ts.framePosition - anchorFrames) * 1_000_000L / outRate;
++                            clock.audio(us, ts.nanoTime);
++                        } else if (!clock.started() && nowNs - outputStartNs > 500_000_000L) {
++                            // No timestamps from this output: start from the play head, with the buffer as delay.
++                            long head = track.getPlaybackHeadPosition() & 0xFFFFFFFFL;
++                            long us = anchorUs + Math.max(0, head - anchorFrames) * 1_000_000L / outRate;
++                            clock.start(us, nowNs + 50_000_000L);
++                        }
++                    }
++                }
++            } catch (InterruptedException e) {
++                // stopping
++            } catch (RuntimeException e) {
++                fail("Audio decoder: " + e, false, e);
++            } finally {
++                if (codec != null) releaseCodec(codec);
++                if (track != null) releaseTrack(track);
++            }
++        }
++
++        /** The audio output has been started (play()), and the clock with it. */
++        boolean outputStarted;
++
++        void startOutput(AudioTrack track, long anchorUs) {
++            if (track == null || outputStarted || anchorUs == Long.MIN_VALUE) return;
++            track.play();
++            outputStarted = true;
++            outputStartNs = System.nanoTime();
++            // The clock starts from the output's first real timestamp (see the steering below).
++            if (!playing) firstPicture();
++        }
++
++        long outputStartNs;
++
++        /** Writes what fits; true when all of [pcm] went in. */
++        boolean writePcm(AudioTrack track, ByteBuffer pcm) {
++            while (pcm.remaining() > 0) {
++                int w = track.write(pcm, pcm.remaining(), AudioTrack.WRITE_NON_BLOCKING);
++                if (w < 0) throw new IllegalStateException("AudioTrack write " + w);
++                if (w == 0) return false;
++            }
++            return true;
++        }
++
++        MediaCodec openAudio(String mime, AudioFramer.AudioFormatInfo f) {
++            List<String> names = decoders(mime);
++            MediaFormat fmt = MediaFormat.createAudioFormat(mime, f.sampleRate, f.channels);
++            if (f.aacConfig != null) fmt.setByteBuffer("csd-0", ByteBuffer.wrap(f.aacConfig));
++            fmt.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16 * 1024);
++            for (String name : names) {
++                MediaCodec c = null;
++                try {
++                    c = MediaCodec.createByCodecName(name);
++                    c.configure(fmt, null, null, 0);
++                    c.start();
++                    audioDecoderName = name;
++                    Log.i(TAG, "audio " + mime + " " + f.sampleRate + " Hz " + f.channels + " ch on " + name);
++                    return c;
++                } catch (IOException | RuntimeException e) {
++                    Log.w(TAG, "audio decoder " + name + " failed", e);
++                    if (c != null) try { c.release(); } catch (RuntimeException ignored) { }
++                }
++            }
++            return null;
++        }
++
++        AudioTrack openTrack(int rate, int channels) {
++            int mask;
++            switch (channels) {
++                case 1: mask = AudioFormat.CHANNEL_OUT_MONO; break;
++                case 4: mask = AudioFormat.CHANNEL_OUT_QUAD; break;
++                case 6: mask = AudioFormat.CHANNEL_OUT_5POINT1; break;
++                case 8: mask = AudioFormat.CHANNEL_OUT_7POINT1_SURROUND; break;
++                default: mask = AudioFormat.CHANNEL_OUT_STEREO; break;
++            }
++            int min = AudioTrack.getMinBufferSize(rate, mask, AudioFormat.ENCODING_PCM_16BIT);
++            // About 100 ms: enough against hiccups, little enough that the sound follows the picture closely.
++            int size = Math.max(min * 2, rate * channels * 2 / 10);
++            return new AudioTrack.Builder()
++                .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build())
++                .setAudioFormat(new AudioFormat.Builder().setSampleRate(rate).setChannelMask(mask).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
++                .setBufferSizeInBytes(size)
++                .setTransferMode(AudioTrack.MODE_STREAM)
++                .build();
++        }
++
++        void releaseTrack(AudioTrack t) {
++            try { t.pause(); t.flush(); } catch (RuntimeException ignored) { }
++            try { t.release(); } catch (RuntimeException ignored) { }
++        }
++    }
++}
+diff --git a/app/src/main/java/app/tiviate/player/lite/LiveSource.java b/app/src/main/java/app/tiviate/player/lite/LiveSource.java
+new file mode 100644
+index 0000000..0367b7f
+--- /dev/null
++++ b/app/src/main/java/app/tiviate/player/lite/LiveSource.java
+@@ -0,0 +1,196 @@
++package app.tiviate.player.lite;
++
++import java.io.ByteArrayOutputStream;
++import java.io.Closeable;
++import java.io.IOException;
++import java.io.InputStream;
++import java.io.PushbackInputStream;
++
++/**
++ * The channel's bytes as one MPEG-TS stream: a plain TS link is read as it comes; an HLS link (live) has its
++ * segments fetched one after another, the list reloaded as the provider adds to it.
++ */
++public final class LiveSource extends InputStream {
++    /** An open link. */
++    public interface Connection extends Closeable {
++        InputStream stream();
++        /** The address after redirects (HLS lists name their segments relative to it). */
++        String finalUrl();
++    }
++
++    /** Opens links with the channel's user agent and headers (the app's HTTP client). */
++    public interface Opener {
++        Connection open(String url) throws IOException;
++    }
++
++    /** The link plays, but not with this player (encrypted or fMP4 HLS, for instance). */
++    public static final class UnsupportedException extends IOException {
++        public UnsupportedException(String why) { super(why); }
++    }
++
++    private final String url;
++    private final Opener opener;
++    private volatile boolean closed;
++    private Connection connection;
++    private InputStream in;
++    private boolean started;
++    private boolean hls;
++    private String mediaUrl;
++    private long nextSequence = -1;
++    private final java.util.ArrayDeque<Hls.Segment> queue = new java.util.ArrayDeque<>();
++    private long targetMs = 6_000;
++    private boolean ended;
++    /** What kind of link it turned out to be (for the stats and the log). */
++    public volatile String kind = "?";
++
++    public LiveSource(String url, Opener opener) {
++        this.url = url;
++        this.opener = opener;
++    }
++
++    @Override
++    public int read() throws IOException {
++        byte[] one = new byte[1];
++        int n = read(one, 0, 1);
++        return n <= 0 ? -1 : one[0] & 0xFF;
++    }
++
++    @Override
++    public int read(byte[] b, int off, int len) throws IOException {
++        if (closed) return -1;
++        if (!started) start();
++        while (true) {
++            if (closed) return -1;
++            if (in != null) {
++                int n = in.read(b, off, len);
++                if (n > 0) return n;
++                closeConnection();
++                if (!hls) return -1;
++            }
++            if (!nextSegment()) return -1;
++        }
++    }
++
++    private void start() throws IOException {
++        started = true;
++        Connection c = opener.open(url);
++        connection = c;
++        PushbackInputStream peek = new PushbackInputStream(c.stream(), 64);
++        byte[] head = new byte[64];
++        int n = readFully(peek, head, 64);
++        if (n > 0) peek.unread(head, 0, n);
++        if (n > 0 && Hls.isPlaylist(head, n)) {
++            hls = true;
++            kind = "HLS";
++            String text = readText(peek);
++            String base = c.finalUrl() != null ? c.finalUrl() : url;
++            closeConnection();
++            if (Hls.isMaster(text)) {
++                String variant = Hls.bestVariant(text, base);
++                if (variant == null) throw new UnsupportedException("HLS list without variants");
++                mediaUrl = variant;
++                loadMedia();
++            } else {
++                mediaUrl = base;
++                addSegments(Hls.media(text, base), true);
++            }
++        } else {
++            kind = "TS";
++            in = peek;
++        }
++    }
++
++    private void loadMedia() throws IOException {
++        Connection c = opener.open(mediaUrl);
++        try {
++            String text = readText(c.stream());
++            if (c.finalUrl() != null) mediaUrl = c.finalUrl();
++            addSegments(Hls.media(text, mediaUrl), nextSequence < 0);
++        } finally {
++            c.close();
++        }
++    }
++
++    private void addSegments(Hls.Media m, boolean first) throws IOException {
++        if (m.unsupported) throw new UnsupportedException(m.unsupportedWhy);
++        targetMs = Math.max(1_000, m.targetDurationMs);
++        ended = m.ended;
++        java.util.List<Hls.Segment> s = m.segments;
++        if (s.isEmpty()) return;
++        if (first) {
++            // Live: start three segments from the end, as players usually do (VOD lists from the start).
++            int from = m.ended ? 0 : Math.max(0, s.size() - 3);
++            for (int i = from; i < s.size(); i++) queue.add(s.get(i));
++            nextSequence = s.get(s.size() - 1).sequence + 1;
++            return;
++        }
++        for (Hls.Segment seg : s) {
++            if (seg.sequence >= nextSequence) {
++                queue.add(seg);
++                nextSequence = seg.sequence + 1;
++            }
++        }
++        // Fell behind the list (it moved past what we had): carry on from its start.
++        if (queue.isEmpty() && s.get(0).sequence > nextSequence) {
++            for (Hls.Segment seg : s) queue.add(seg);
++            nextSequence = s.get(s.size() - 1).sequence + 1;
++        }
++    }
++
++    private boolean nextSegment() throws IOException {
++        int idle = 0;
++        while (queue.isEmpty()) {
++            if (ended || closed) return false;
++            sleep(Math.max(500, targetMs / 2));
++            loadMedia();
++            if (queue.isEmpty() && ++idle > 20) throw new IOException("HLS list stopped growing");
++        }
++        Hls.Segment seg = queue.poll();
++        connection = opener.open(seg.uri);
++        in = connection.stream();
++        return true;
++    }
++
++    private void sleep(long ms) throws IOException {
++        try {
++            Thread.sleep(ms);
++        } catch (InterruptedException e) {
++            Thread.currentThread().interrupt();
++            throw new java.io.InterruptedIOException();
++        }
++    }
++
++    private static int readFully(InputStream s, byte[] b, int len) throws IOException {
++        int n = 0;
++        while (n < len) {
++            int r = s.read(b, n, len - n);
++            if (r < 0) break;
++            n += r;
++        }
++        return n;
++    }
++
++    private static String readText(InputStream s) throws IOException {
++        ByteArrayOutputStream out = new ByteArrayOutputStream();
++        byte[] buf = new byte[8192];
++        int r;
++        while ((r = s.read(buf)) >= 0) {
++            out.write(buf, 0, r);
++            if (out.size() > 4 * 1024 * 1024) throw new IOException("list too big");
++        }
++        return out.toString("UTF-8");
++    }
++
++    private void closeConnection() {
++        Connection c = connection;
++        connection = null;
++        in = null;
++        if (c != null) try { c.close(); } catch (IOException ignored) { }
++    }
++
++    @Override
++    public void close() {
++        closed = true;
++        closeConnection();
++    }
++}
+diff --git a/app/src/main/java/app/tiviate/player/lite/Nal.java b/app/src/main/java/app/tiviate/player/lite/Nal.java
+new file mode 100644
+index 0000000..0a7e9b9
+--- /dev/null
++++ b/app/src/main/java/app/tiviate/player/lite/Nal.java
+@@ -0,0 +1,216 @@
++package app.tiviate.player.lite;
++
++import java.io.ByteArrayOutputStream;
++
++/**
++ * Looks inside one video access unit (Annex B, as MPEG-TS carries it): is it a picture a decoder can start from,
++ * and which parameter sets (the decoder's set-up data) does it carry.
++ */
++final class Nal {
++    private Nal() {}
++
++    static final int AVC = 1;
++    static final int HEVC = 2;
++    static final int MPEG2 = 3;
++
++    /** The result of [scan]. */
++    static final class Unit {
++        boolean keyframe;
++        /** Parameter sets with their start codes, ready for the decoder's csd buffers (null when absent). */
++        byte[] vps, sps, pps;
++        /** MPEG-2: the sequence header's picture size and shape. */
++        VideoInfo mpeg2Info;
++    }
++
++    /** Index just after the next 00 00 01 at or after [from], or -1. */
++    static int nextStart(byte[] d, int from, int end) {
++        for (int i = from; i + 2 < end; i++) {
++            if (d[i + 2] > 1) { i += 2; continue; } // fast skip: no start code can end here
++            if (d[i] == 0 && d[i + 1] == 0 && d[i + 2] == 1) return i + 3;
++        }
++        return -1;
++    }
++
++    /** Scans one access unit of [codec] ([d] 0..[len]). */
++    static Unit scan(int codec, byte[] d, int len) {
++        Unit u = new Unit();
++        int p = nextStart(d, 0, len);
++        boolean idr = false;
++        boolean iSlice = false;
++        boolean sequenceHeader = false;
++        while (p >= 0 && p < len) {
++            int next = nextStart(d, p, len);
++            // The unit runs to the next start code (minus its zero bytes) or the end.
++            int end = next < 0 ? len : next - 3;
++            while (end > p && d[end - 1] == 0) end--;
++            if (end <= p) { p = next; continue; }
++            switch (codec) {
++                case AVC: {
++                    int type = d[p] & 0x1F;
++                    if (type == 5) idr = true;
++                    else if (type == 7) u.sps = withStartCode(d, p, end);
++                    else if (type == 8) { if (u.pps == null) u.pps = withStartCode(d, p, end); }
++                    else if (type == 1 && !iSlice) iSlice = avcSliceIsIntra(d, p + 1, end);
++                    break;
++                }
++                case HEVC: {
++                    int type = (d[p] >> 1) & 0x3F;
++                    if (type >= 16 && type <= 23) idr = true; // IRAP: IDR, CRA, BLA
++                    else if (type == 32) u.vps = withStartCode(d, p, end);
++                    else if (type == 33) u.sps = withStartCode(d, p, end);
++                    else if (type == 34) { if (u.pps == null) u.pps = withStartCode(d, p, end); }
++                    break;
++                }
++                case MPEG2: {
++                    int code = d[p] & 0xFF;
++                    if (code == 0xB3 && end - p >= 5) {
++                        sequenceHeader = true;
++                        u.mpeg2Info = mpeg2Sequence(d, p + 1);
++                    } else if (code == 0x00 && end - p >= 3) {
++                        int type = ((d[p + 2] & 0xFF) >> 3) & 0x07;
++                        if (type == 1) iSlice = true;
++                    }
++                    break;
++                }
++                default:
++                    break;
++            }
++            p = next;
++        }
++        switch (codec) {
++            case AVC: u.keyframe = idr || (u.sps != null && iSlice); break;
++            case HEVC: u.keyframe = idr; break;
++            case MPEG2: u.keyframe = sequenceHeader && iSlice; break;
++            default: break;
++        }
++        return u;
++    }
++
++    private static byte[] withStartCode(byte[] d, int from, int to) {
++        byte[] out = new byte[to - from + 4];
++        out[3] = 1;
++        System.arraycopy(d, from, out, 4, to - from);
++        return out;
++    }
++
++    /** H.264 slice header: first_mb_in_slice, then slice_type (2 or 7 = I). */
++    private static boolean avcSliceIsIntra(byte[] d, int from, int to) {
++        try {
++            byte[] clean = unescape(d, from, Math.min(to - from, 16));
++            BitReader r = new BitReader(clean, 0, clean.length);
++            r.ue();
++            int type = r.ue();
++            return type % 5 == 2;
++        } catch (RuntimeException e) {
++            return false;
++        }
++    }
++
++    /** Removes the emulation-prevention bytes (00 00 03 → 00 00). */
++    static byte[] unescape(byte[] d, int off, int len) {
++        ByteArrayOutputStream out = new ByteArrayOutputStream(len);
++        int zeros = 0;
++        for (int i = off; i < off + len; i++) {
++            int b = d[i] & 0xFF;
++            if (zeros >= 2 && b == 3) { zeros = 0; continue; }
++            out.write(b);
++            zeros = b == 0 ? zeros + 1 : 0;
++        }
++        return out.toByteArray();
++    }
++
++    private static final int[][] SAR = {
++        {0, 0}, {1, 1}, {12, 11}, {10, 11}, {16, 11}, {40, 33}, {24, 11}, {20, 11}, {32, 11},
++        {80, 33}, {18, 11}, {15, 11}, {64, 33}, {160, 99}, {4, 3}, {3, 2}, {2, 1},
++    };
++
++    /** H.264 SPS (with its start code): the coded picture size after cropping, and the pixel shape. */
++    static VideoInfo avcSps(byte[] sps) {
++        try {
++            byte[] c = unescape(sps, 5, sps.length - 5); // after 00 00 00 01 and the NAL header byte
++            BitReader r = new BitReader(c, 0, c.length);
++            int profile = r.bits(8);
++            r.skip(16); // constraint flags, level
++            r.ue(); // sps id
++            int chroma = 1;
++            boolean separatePlanes = false;
++            if (profile == 100 || profile == 110 || profile == 122 || profile == 244 || profile == 44 || profile == 83 ||
++                profile == 86 || profile == 118 || profile == 128 || profile == 138 || profile == 139 || profile == 134 || profile == 135) {
++                chroma = r.ue();
++                if (chroma == 3) separatePlanes = r.flag();
++                r.ue(); r.ue(); // bit depths
++                r.skip(1);
++                if (r.flag()) { // scaling matrices
++                    int lists = chroma != 3 ? 8 : 12;
++                    for (int i = 0; i < lists; i++) {
++                        if (r.flag()) skipScalingList(r, i < 6 ? 16 : 64);
++                    }
++                }
++            }
++            r.ue(); // log2_max_frame_num
++            int pocType = r.ue();
++            if (pocType == 0) {
++                r.ue();
++            } else if (pocType == 1) {
++                r.skip(1);
++                r.se(); r.se();
++                int n = r.ue();
++                for (int i = 0; i < n; i++) r.se();
++            }
++            r.ue(); // max refs
++            r.skip(1);
++            int wMbs = r.ue() + 1;
++            int hUnits = r.ue() + 1;
++            boolean frameOnly = r.flag();
++            if (!frameOnly) r.skip(1);
++            r.skip(1);
++            int width = wMbs * 16;
++            int height = (2 - (frameOnly ? 1 : 0)) * hUnits * 16;
++            if (r.flag()) { // cropping
++                int l = r.ue(), rt = r.ue(), t = r.ue(), b = r.ue();
++                int chromaType = separatePlanes ? 0 : chroma;
++                int cropX = chromaType == 0 ? 1 : (chromaType == 3 ? 1 : 2);
++                int cropY = (chromaType == 0 ? 1 : (chromaType == 1 ? 2 : 1)) * (frameOnly ? 1 : 2);
++                width -= (l + rt) * cropX;
++                height -= (t + b) * cropY;
++            }
++            float par = 1f;
++            if (r.flag() && r.flag()) { // VUI, aspect ratio info
++                int idc = r.bits(8);
++                if (idc == 255) {
++                    int sw = r.bits(16), sh = r.bits(16);
++                    if (sw > 0 && sh > 0) par = (float) sw / sh;
++                } else if (idc > 0 && idc < SAR.length) {
++                    par = (float) SAR[idc][0] / SAR[idc][1];
++                }
++            }
++            return new VideoInfo(width, height, par);
++        } catch (RuntimeException e) {
++            return null;
++        }
++    }
++
++    private static void skipScalingList(BitReader r, int size) {
++        int last = 8, next = 8;
++        for (int j = 0; j < size; j++) {
++            if (next != 0) next = (last + r.se() + 256) % 256;
++            last = next == 0 ? last : next;
++        }
++    }
++
++    /** MPEG-2 sequence header (just after its start code): size and display shape. */
++    static VideoInfo mpeg2Sequence(byte[] d, int p) {
++        int w = ((d[p] & 0xFF) << 4) | ((d[p + 1] & 0xFF) >> 4);
++        int h = ((d[p + 1] & 0x0F) << 8) | (d[p + 2] & 0xFF);
++        int aspect = (d[p + 3] & 0xFF) >> 4;
++        if (w <= 0 || h <= 0) return null;
++        float dar;
++        switch (aspect) {
++            case 2: dar = 4f / 3f; break;
++            case 3: dar = 16f / 9f; break;
++            case 4: dar = 2.21f; break;
++            default: return new VideoInfo(w, h, 1f);
++        }
++        return new VideoInfo(w, h, dar * h / w);
++    }
++}
+diff --git a/app/src/main/java/app/tiviate/player/lite/SampleQueue.java b/app/src/main/java/app/tiviate/player/lite/SampleQueue.java
+new file mode 100644
+index 0000000..24fc2c8
+--- /dev/null
++++ b/app/src/main/java/app/tiviate/player/lite/SampleQueue.java
+@@ -0,0 +1,106 @@
++package app.tiviate.player.lite;
++
++import java.util.ArrayDeque;
++
++/**
++ * Pictures or audio frames waiting for their decoder. Bounded by time and bytes; the arrays are reused so a long
++ * evening of TV makes almost no garbage.
++ */
++final class SampleQueue {
++    static final class Sample {
++        byte[] data;
++        int length;
++        long timeUs;
++        boolean keyframe;
++        /** Video keyframes: the parameter sets found in it. */
++        Nal.Unit unit;
++        /** Audio: the frame's format. */
++        AudioFramer.AudioFormatInfo audio;
++        /** Audio: which audio stream (changes when the viewer picks another). */
++        int generation;
++    }
++
++    private final ArrayDeque<Sample> queue = new ArrayDeque<>();
++    private final ArrayDeque<Sample> spare = new ArrayDeque<>();
++    private final long maxDurationUs;
++    private final long maxBytes;
++    private long bytes;
++    private boolean closed;
++
++    SampleQueue(long maxDurationUs, long maxBytes) {
++        this.maxDurationUs = maxDurationUs;
++        this.maxBytes = maxBytes;
++    }
++
++    /** A sample to fill (from the spares when there is one big enough). */
++    synchronized Sample obtain(int size) {
++        Sample s = spare.pollFirst();
++        if (s == null) s = new Sample();
++        if (s.data == null || s.data.length < size) s.data = new byte[Math.max(size, 4096) + size / 4];
++        s.length = 0;
++        s.unit = null;
++        s.audio = null;
++        s.keyframe = false;
++        return s;
++    }
++
++    synchronized void recycle(Sample s) {
++        if (s != null && spare.size() < 64) spare.addLast(s);
++    }
++
++    /** Adds [s], waiting up to [waitMs] while the queue is full. False (and [s] recycled) when it stayed full. */
++    synchronized boolean offer(Sample s, long waitMs) throws InterruptedException {
++        long until = System.nanoTime() + waitMs * 1_000_000L;
++        while (!closed && full()) {
++            long left = (until - System.nanoTime()) / 1_000_000L;
++            if (left <= 0) { recycle(s); return false; }
++            wait(left);
++        }
++        if (closed) { recycle(s); return false; }
++        queue.addLast(s);
++        bytes += s.length;
++        notifyAll();
++        return true;
++    }
++
++    private boolean full() {
++        if (queue.isEmpty()) return false;
++        return bytes >= maxBytes || durationUs() >= maxDurationUs;
++    }
++
++    synchronized Sample peek() { return queue.peekFirst(); }
++
++    synchronized Sample poll() {
++        Sample s = queue.pollFirst();
++        if (s != null) { bytes -= s.length; notifyAll(); }
++        return s;
++    }
++
++    /** Waits up to [ms] for a sample. */
++    synchronized Sample pollWait(long ms) throws InterruptedException {
++        if (queue.isEmpty() && !closed) wait(ms);
++        return poll();
++    }
++
++    /** Drops everything before the next keyframe (or everything, when none is queued). */
++    synchronized void dropUntilKeyframe() {
++        while (!queue.isEmpty() && !queue.peekFirst().keyframe) recycle(poll());
++    }
++
++    synchronized void clear() {
++        while (!queue.isEmpty()) recycle(poll());
++    }
++
++    synchronized void close() {
++        closed = true;
++        notifyAll();
++    }
++
++    synchronized int size() { return queue.size(); }
++
++    /** Time from the first to the last sample queued. */
++    synchronized long durationUs() {
++        if (queue.size() < 2) return 0;
++        return Math.max(0, queue.peekLast().timeUs - queue.peekFirst().timeUs);
++    }
++}
+diff --git a/app/src/main/java/app/tiviate/player/lite/TsDemuxer.java b/app/src/main/java/app/tiviate/player/lite/TsDemuxer.java
+new file mode 100644
+index 0000000..89b6602
+--- /dev/null
++++ b/app/src/main/java/app/tiviate/player/lite/TsDemuxer.java
+@@ -0,0 +1,420 @@
++package app.tiviate.player.lite;
++
++import java.util.ArrayList;
++import java.util.Collections;
++import java.util.HashMap;
++import java.util.List;
++import java.util.Map;
++
++/**
++ * MPEG-TS, as IPTV channels send it: finds the programme's video and sound (PAT, PMT), puts their PES packets back
++ * together and hands out whole video pictures and single audio frames with continuous times in microseconds
++ * (the 33-bit clock's wrap and the provider's jumps are smoothed out). Only the chosen video and audio are read.
++ */
++public final class TsDemuxer {
++    public static final int KIND_VIDEO = 1;
++    public static final int KIND_AUDIO = 2;
++    public static final int KIND_OTHER = 3;
++
++    /** One elementary stream of the programme. */
++    public static final class Track {
++        public final int pid;
++        public final int kind;
++        /** avc, hevc, mpeg2, aac, ac3, eac3, mp1, mp2, mp3, latm, dts, or "other". */
++        public final String codec;
++        public final String language;
++
++        Track(int pid, int kind, String codec, String language) {
++            this.pid = pid;
++            this.kind = kind;
++            this.codec = codec;
++            this.language = language;
++        }
++
++        @Override public String toString() { return pid + ":" + codec + (language != null ? "(" + language + ")" : ""); }
++    }
++
++    public interface Listener {
++        /** The programme's streams (again when the provider changes them). */
++        void onTracks(List<Track> tracks);
++        /** A whole video picture (Annex B) or one audio frame. [data] is only valid during the call. */
++        void onSample(Track track, byte[] data, int offset, int length, long timeUs, boolean keyframe);
++    }
++
++    private final Listener listener;
++    private final byte[] carry = new byte[188];
++    private int carryLen;
++    private int pmtPid = -1;
++    private int pmtVersion = -1;
++    private final Map<Integer, Section> sections = new HashMap<>();
++    private List<Track> tracks = Collections.emptyList();
++    private int videoPid = -1;
++    private int audioPid = -1;
++    private Pes video;
++    private Pes audio;
++    private AudioFramer framer;
++    private final Timeline videoTime = new Timeline(3600);
++    private final Timeline audioTime = new Timeline(1920);
++    /** Bytes read, packets that failed sync (for the stats). */
++    public long bytes;
++    public int syncLosses;
++
++    public TsDemuxer(Listener listener) {
++        this.listener = listener;
++    }
++
++    public List<Track> tracks() { return tracks; }
++
++    /** Which streams to read (-1: none). Choosing another audio stream starts it fresh. */
++    public void select(int videoPid, int audioPid) {
++        if (videoPid != this.videoPid) { this.videoPid = videoPid; video = videoPid >= 0 ? new Pes(videoPid) : null; videoTime.reset(); }
++        if (audioPid != this.audioPid) {
++            this.audioPid = audioPid;
++            audio = audioPid >= 0 ? new Pes(audioPid) : null;
++            audioTime.reset();
++            framer = null;
++            Track t = find(audioPid);
++            if (t != null) {
++                int c = "aac".equals(t.codec) ? AudioFramer.AAC : "ac3".equals(t.codec) ? AudioFramer.AC3
++                    : "eac3".equals(t.codec) ? AudioFramer.EAC3 : t.codec.startsWith("mp") ? AudioFramer.MPEG : 0;
++                if (c != 0) {
++                    final Track track = t;
++                    framer = new AudioFramer(c, (d, off, l, time, info) -> {
++                        lastAudioFormat = info;
++                        listener.onSample(track, d, off, l, time, true);
++                    });
++                }
++            }
++        }
++    }
++
++    /** The format of the last audio frame handed out (sample rate, channels, AAC config). */
++    public volatile AudioFramer.AudioFormatInfo lastAudioFormat;
++
++    public Track find(int pid) {
++        for (Track t : tracks) if (t.pid == pid) return t;
++        return null;
++    }
++
++    /** Bytes as they come from the network, in any pieces. */
++    public void feed(byte[] data, int offset, int length) {
++        bytes += length;
++        int p = offset;
++        int end = offset + length;
++        // A packet split over two reads.
++        if (carryLen > 0) {
++            int need = 188 - carryLen;
++            if (end - p < need) {
++                System.arraycopy(data, p, carry, carryLen, end - p);
++                carryLen += end - p;
++                return;
++            }
++            System.arraycopy(data, p, carry, carryLen, need);
++            p += need;
++            carryLen = 0;
++            if ((carry[0] & 0xFF) == 0x47) packet(carry, 0);
++        }
++        while (end - p >= 188) {
++            if ((data[p] & 0xFF) != 0x47 || (end - p >= 376 && (data[p + 188] & 0xFF) != 0x47)) {
++                // Lost sync: find the next place where packets line up again.
++                syncLosses++;
++                p++;
++                while (end - p >= 188 && !((data[p] & 0xFF) == 0x47 && (end - p < 376 || (data[p + 188] & 0xFF) == 0x47))) p++;
++                continue;
++            }
++            packet(data, p);
++            p += 188;
++        }
++        if (end - p > 0) {
++            System.arraycopy(data, p, carry, 0, end - p);
++            carryLen = end - p;
++        }
++    }
++
++    /** The stream ended (or the link is closing): hands out the picture still being collected. */
++    public void flush() {
++        if (video != null) video.finish();
++        emitPendingVideo();
++        if (audio != null) audio.finish();
++    }
++
++    private void packet(byte[] b, int p) {
++        boolean start = (b[p + 1] & 0x40) != 0;
++        int pid = ((b[p + 1] & 0x1F) << 8) | (b[p + 2] & 0xFF);
++        int afc = (b[p + 3] >> 4) & 0x03;
++        if ((afc & 1) == 0) return; // no payload
++        int payload = p + 4;
++        if ((afc & 2) != 0) payload += 1 + (b[p + 4] & 0xFF);
++        int end = p + 188;
++        if (payload >= end) return;
++        if (pid == 0 || pid == pmtPid) {
++            psi(pid, b, payload, end, start);
++        } else if (video != null && pid == videoPid) {
++            video.add(b, payload, end, start);
++        } else if (audio != null && pid == audioPid) {
++            audio.add(b, payload, end, start);
++        }
++    }
++
++    // ---- PAT / PMT ----
++
++    private static final class Section {
++        byte[] data = new byte[1024];
++        int len;
++        int need = -1;
++    }
++
++    private void psi(int pid, byte[] b, int p, int end, boolean start) {
++        Section s = sections.get(pid);
++        if (s == null) { s = new Section(); sections.put(pid, s); }
++        if (start) {
++            int pointer = b[p] & 0xFF;
++            p += 1 + pointer;
++            s.len = 0;
++            s.need = -1;
++            if (p >= end) return;
++        } else if (s.need < 0) {
++            return; // waiting for a section start
++        }
++        int n = end - p;
++        if (s.len + n > s.data.length) s.data = java.util.Arrays.copyOf(s.data, Math.max(s.data.length * 2, s.len + n));
++        System.arraycopy(b, p, s.data, s.len, n);
++        s.len += n;
++        if (s.need < 0 && s.len >= 3) s.need = 3 + (((s.data[1] & 0x0F) << 8) | (s.data[2] & 0xFF));
++        if (s.need > 0 && s.len >= s.need) {
++            if (pid == 0) pat(s.data, s.need); else pmt(s.data, s.need);
++            s.need = -1;
++            s.len = 0;
++        }
++    }
++
++    private void pat(byte[] d, int len) {
++        if ((d[0] & 0xFF) != 0x00) return;
++        for (int i = 8; i + 4 <= len - 4; i += 4) {
++            int program = ((d[i] & 0xFF) << 8) | (d[i + 1] & 0xFF);
++            int pid = ((d[i + 2] & 0x1F) << 8) | (d[i + 3] & 0xFF);
++            if (program != 0) {
++                if (pid != pmtPid) { pmtPid = pid; pmtVersion = -1; }
++                return;
++            }
++        }
++    }
++
++    private void pmt(byte[] d, int len) {
++        if ((d[0] & 0xFF) != 0x02) return;
++        int version = (d[5] >> 1) & 0x1F;
++        if (version == pmtVersion) return;
++        pmtVersion = version;
++        int infoLen = ((d[10] & 0x0F) << 8) | (d[11] & 0xFF);
++        int i = 12 + infoLen;
++        List<Track> out = new ArrayList<>();
++        while (i + 5 <= len - 4) {
++            int type = d[i] & 0xFF;
++            int pid = ((d[i + 1] & 0x1F) << 8) | (d[i + 2] & 0xFF);
++            int esLen = ((d[i + 3] & 0x0F) << 8) | (d[i + 4] & 0xFF);
++            int descStart = i + 5;
++            int descEnd = Math.min(descStart + esLen, len - 4);
++            String language = null;
++            boolean ac3 = false, eac3 = false, dts = false, sub = false;
++            String registration = null;
++            for (int k = descStart; k + 2 <= descEnd; ) {
++                int tag = d[k] & 0xFF;
++                int l = d[k + 1] & 0xFF;
++                if (k + 2 + l > descEnd) break;
++                if (tag == 0x0A && l >= 3) language = new String(d, k + 2, 3, java.nio.charset.StandardCharsets.ISO_8859_1).trim();
++                else if (tag == 0x6A) ac3 = true;
++                else if (tag == 0x7A) eac3 = true;
++                else if (tag == 0x7B) dts = true;
++                else if (tag == 0x56 || tag == 0x59) sub = true;
++                else if (tag == 0x05 && l >= 4) registration = new String(d, k + 2, 4, java.nio.charset.StandardCharsets.ISO_8859_1);
++                k += 2 + l;
++            }
++            String codec;
++            int kind;
++            switch (type) {
++                case 0x01: case 0x02: codec = "mpeg2"; kind = KIND_VIDEO; break;
++                case 0x1B: codec = "avc"; kind = KIND_VIDEO; break;
++                case 0x24: codec = "hevc"; kind = KIND_VIDEO; break;
++                case 0x0F: codec = "aac"; kind = KIND_AUDIO; break;
++                case 0x11: codec = "latm"; kind = KIND_AUDIO; break;
++                case 0x03: case 0x04: codec = "mp2"; kind = KIND_AUDIO; break; // layer told apart by the frames
++                case 0x81: codec = "ac3"; kind = KIND_AUDIO; break;
++                case 0x87: codec = "eac3"; kind = KIND_AUDIO; break;
++                case 0x06:
++                    if (eac3 || "EAC3".equals(registration)) { codec = "eac3"; kind = KIND_AUDIO; }
++                    else if (ac3 || "AC-3".equals(registration)) { codec = "ac3"; kind = KIND_AUDIO; }
++                    else if (dts) { codec = "dts"; kind = KIND_AUDIO; }
++                    else { codec = sub ? "subtitles" : "other"; kind = KIND_OTHER; }
++                    break;
++                default: codec = "other"; kind = KIND_OTHER; break;
++            }
++            if ("HEVC".equals(registration) && kind == KIND_OTHER) { codec = "hevc"; kind = KIND_VIDEO; }
++            out.add(new Track(pid, kind, codec, language));
++            i = descStart + esLen;
++        }
++        tracks = Collections.unmodifiableList(out);
++        listener.onTracks(tracks);
++    }
++
++    // ---- PES ----
++
++    private final class Pes {
++        final int pid;
++        byte[] data = new byte[64 * 1024];
++        int len;
++        int expected; // whole PES length when stated (0 = until the next start)
++        long pts = -1;
++        long dts = -1;
++        boolean collecting;
++
++        Pes(int pid) { this.pid = pid; }
++
++        void add(byte[] b, int p, int end, boolean start) {
++            if (start) {
++                finish();
++                if (end - p < 9 || b[p] != 0 || b[p + 1] != 0 || b[p + 2] != 1) return;
++                int pesLen = ((b[p + 4] & 0xFF) << 8) | (b[p + 5] & 0xFF);
++                int flags = (b[p + 7] & 0xFF) >> 6;
++                int hdrLen = b[p + 8] & 0xFF;
++                pts = (flags & 2) != 0 && end - p >= 14 ? timestamp(b, p + 9) : -1;
++                dts = flags == 3 && end - p >= 19 ? timestamp(b, p + 14) : -1;
++                int dataStart = p + 9 + hdrLen;
++                expected = pesLen == 0 ? 0 : pesLen - 3 - hdrLen;
++                len = 0;
++                collecting = true;
++                if (dataStart < end) append(b, dataStart, end);
++            } else if (collecting) {
++                append(b, p, end);
++            }
++            if (collecting && expected > 0 && len >= expected) finish();
++        }
++
++        private void append(byte[] b, int from, int to) {
++            int n = to - from;
++            if (len + n > data.length) data = java.util.Arrays.copyOf(data, Math.max(data.length * 2, len + n));
++            System.arraycopy(b, from, data, len, n);
++            len += n;
++        }
++
++        void finish() {
++            if (!collecting) return;
++            collecting = false;
++            int n = expected > 0 ? Math.min(len, expected) : len;
++            if (n <= 0) return;
++            if (this == video) videoSample(this, n); else audioSample(this, n);
++        }
++    }
++
++    private static long timestamp(byte[] b, int p) {
++        return (((long) (b[p] & 0x0E)) << 29) | ((b[p + 1] & 0xFF) << 22) | (((b[p + 2] & 0xFE)) << 14) |
++            ((b[p + 3] & 0xFF) << 7) | ((b[p + 4] & 0xFE) >> 1);
++    }
++
++    private int videoCodec() {
++        Track t = find(videoPid);
++        if (t == null) return 0;
++        switch (t.codec) {
++            case "avc": return Nal.AVC;
++            case "hevc": return Nal.HEVC;
++            case "mpeg2": return Nal.MPEG2;
++            default: return 0;
++        }
++    }
++
++    /** A picture's data whose PES had no time of its own: it belongs to the picture before (split pictures). */
++    private byte[] pendingVideo = new byte[0];
++    private int pendingLen;
++    private long pendingTime = Long.MIN_VALUE;
++
++    private void videoSample(Pes pes, int n) {
++        if (pes.pts < 0) {
++            if (pendingTime == Long.MIN_VALUE) return; // nothing to join it to
++            ensurePending(pendingLen + n);
++            System.arraycopy(pes.data, 0, pendingVideo, pendingLen, n);
++            pendingLen += n;
++            return;
++        }
++        emitPendingVideo();
++        // Decode order runs on DTS (B-frames' PTS go back and forth): jumps are judged on it.
++        long dtsRaw = pes.dts >= 0 ? pes.dts : pes.pts;
++        long dtsOut = videoTime.map(dtsRaw);
++        long ptsOut = dtsOut + Timeline.wrapDelta(pes.pts - dtsRaw);
++        ensurePending(n);
++        System.arraycopy(pes.data, 0, pendingVideo, 0, n);
++        pendingLen = n;
++        pendingTime = ptsOut * 100 / 9;
++    }
++
++    private void ensurePending(int size) {
++        if (pendingVideo.length < size) pendingVideo = java.util.Arrays.copyOf(pendingVideo, Math.max(size, pendingVideo.length * 2));
++    }
++
++    private void emitPendingVideo() {
++        if (pendingTime == Long.MIN_VALUE || pendingLen == 0) return;
++        Track t = find(videoPid);
++        int codec = videoCodec();
++        if (t != null && codec != 0) {
++            Nal.Unit u = Nal.scan(codec, pendingVideo, pendingLen);
++            lastVideoUnit = u;
++            listener.onSample(t, pendingVideo, 0, pendingLen, pendingTime, u.keyframe);
++        }
++        pendingLen = 0;
++        pendingTime = Long.MIN_VALUE;
++    }
++
++    /** What the last video picture handed out contained (parameter sets, keyframe), for the player. */
++    public Nal.Unit lastVideoUnit;
++
++    private void audioSample(Pes pes, int n) {
++        if (framer == null) return;
++        long time = pes.pts >= 0 ? audioTime.map(pes.pts) * 100 / 9 : Long.MIN_VALUE;
++        framer.feed(pes.data, 0, n, time);
++    }
++
++    /**
++     * One stream's 90 kHz clock made continuous: the 33-bit wrap (every 26.5 hours) is unwrapped, and a jump of
++     * more than [JUMP] (a provider switching its source) is joined on as if one picture or frame later.
++     */
++    static final class Timeline {
++        static final long WRAP = 1L << 33;
++        static final long JUMP = 3 * 90_000L;
++        private long last = Long.MIN_VALUE;
++        private long lastOut;
++        private long offset;
++        private long step;
++        private final long defaultStep;
++
++        Timeline(long defaultStep) { this.defaultStep = defaultStep; this.step = defaultStep; }
++
++        void reset() { last = Long.MIN_VALUE; offset = 0; step = defaultStep; }
++
++        static long wrapDelta(long d) {
++            d %= WRAP;
++            if (d > WRAP / 2) d -= WRAP;
++            if (d < -WRAP / 2) d += WRAP;
++            return d;
++        }
++
++        long map(long raw) {
++            if (last == Long.MIN_VALUE) {
++                last = raw;
++                lastOut = raw;
++                offset = 0;
++                return raw;
++            }
++            long d = wrapDelta(raw - (last % WRAP));
++            long ext = last + d;
++            long out = ext + offset;
++            long moved = out - lastOut;
++            if (moved > JUMP || moved < -JUMP) {
++                offset += lastOut + step - out;
++                out = lastOut + step;
++            } else if (moved > 0 && moved < 90_000) {
++                step = moved;
++            }
++            last = ext;
++            lastOut = out;
++            return out;
++        }
++    }
++}
+diff --git a/app/src/main/java/app/tiviate/player/lite/VideoInfo.java b/app/src/main/java/app/tiviate/player/lite/VideoInfo.java
+new file mode 100644
+index 0000000..cfe362f
+--- /dev/null
++++ b/app/src/main/java/app/tiviate/player/lite/VideoInfo.java
+@@ -0,0 +1,17 @@
++package app.tiviate.player.lite;
++
++/** What a video stream's own headers say about its picture: size and the shape of its pixels. */
++final class VideoInfo {
++    final int width;
++    final int height;
++    /** Pixel width / height (anamorphic SD 16:9 is about 1.42); 1 for square pixels. */
++    final float pixelRatio;
++
++    VideoInfo(int width, int height, float pixelRatio) {
++        this.width = width;
++        this.height = height;
++        this.pixelRatio = pixelRatio > 0 ? pixelRatio : 1f;
++    }
++
++    @Override public String toString() { return width + "x" + height + " par " + pixelRatio; }
 +}
 diff --git a/app/src/main/java/app/tiviate/ui/AppRoot.kt b/app/src/main/java/app/tiviate/ui/AppRoot.kt
 index 2fae78c..d1b4fe3 100644
@@ -2050,7 +4903,7 @@ index 42e3f2c..656a773 100644
  
  /**
 diff --git a/app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt b/app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt
-index 56d31d3..41caa0a 100644
+index 56d31d3..3b08a4d 100644
 --- a/app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt
 +++ b/app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt
 @@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.MoreHoriz
@@ -2077,7 +4930,7 @@ index 56d31d3..41caa0a 100644
                  Section.REMOTE -> RemoteSection()
                  Section.RECORDING -> RecordingSection()
                  Section.PARENTAL -> ParentalSection()
-@@ -480,6 +483,11 @@ private fun GeneralSection() {
+@@ -480,6 +483,16 @@ private fun GeneralSection() {
      }
      SectionColumn {
          Heading(t("General"))
@@ -2085,11 +4938,16 @@ index 56d31d3..41caa0a 100644
 +        if (LocalFormFactor.current == FormFactor.TV) {
 +            ToggleRow(t("Simple mode"), settings.simpleMode, { update { it.copy(simpleMode = !it.simpleMode) } }, tag = "setting_simple_mode")
 +            Caption(t("Fullscreen TV only, for older viewers: Up and Down change the channel, Left and Right change the volume, OK shows what's on. To leave it, press Back five times in a row."))
++            ValueRow(t("Simple mode size"), settings.simpleSize.label, "setting_simple_size") { update { it.copy(simpleSize = app.tiviate.data.SimpleSize.entries.after(it.simpleSize)) } }
++            ValueRow(t("Simple mode banner"), tf("%d s", settings.simpleBannerSec), "setting_simple_banner") {
++                update { it.copy(simpleBannerSec = app.tiviate.data.SIMPLE_BANNER_SECONDS.after(it.simpleBannerSec)) }
++            }
++            Caption(t("How long the channel's name stays on screen after changing channel or pressing OK. Both can also be changed from the phone, while simple mode is on."))
 +        }
          ValueRow(t("Language"), settings.language?.let { tag -> app.tiviate.ui.I18n.LANGUAGES.firstOrNull { it.first == tag }?.second } ?: t("TV's language"), "setting_language") { pickLanguage = true }
          ToggleRow(t("Open last channel fullscreen on start"), settings.startFullscreen, { update { it.copy(startFullscreen = !it.startFullscreen) } }, tag = "setting_start_fullscreen")
          // Phones upright (GitHub discussion #42): the last channel plays below the list; a TV always resumes it.
-@@ -801,7 +809,7 @@ private fun PlaylistsSection() {
+@@ -801,7 +814,7 @@ private fun PlaylistsSection() {
                  val organiser = remember(active) {
                      app.tiviate.data.PhoneOrganiser(
                          graph.channels, active,
@@ -2098,7 +4956,7 @@ index 56d31d3..41caa0a 100644
                          restore = { json ->
                              require(org.json.JSONObject(json).optString("app") == "Tiviate") { "Not a Tiviate backup" }
                              graph.appScope.launch {
-@@ -810,6 +818,14 @@ private fun PlaylistsSection() {
+@@ -810,6 +823,14 @@ private fun PlaylistsSection() {
                              }
                          },
                          addGuide = { url -> graph.playlists.addEpgSource(url) },
@@ -2113,7 +4971,7 @@ index 56d31d3..41caa0a 100644
                      )
                  }
                  app.tiviate.ui.components.PhonePanel(app.tiviate.data.PhoneLink.Form.ORGANISE, onReceive = {}, Modifier.fillMaxWidth(), onAsk = organiser::answer)
-@@ -955,13 +971,16 @@ private fun GuideSection() {
+@@ -955,13 +976,16 @@ private fun GuideSection() {
          }
          return
      }
@@ -2132,7 +4990,7 @@ index 56d31d3..41caa0a 100644
                  Text(XtreamUrls.redact(s.url), maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize))
                  Caption(s.lastSyncAt?.let { tf("Updated %s", DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it))) } ?: t("Not updated yet"))
                  s.lastError?.let { Text(t(it), style = TextStyle(color = Tokens.Danger, fontSize = Tokens.CaptionSize)) } // known errors are translated
-@@ -979,8 +998,16 @@ private fun GuideSection() {
+@@ -979,8 +1003,16 @@ private fun GuideSection() {
                  }
                  Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                      if (!renaming) ActionButton(t("Rename"), { renaming = true }, tag = "epg_rename_${s.id}")
@@ -2150,7 +5008,7 @@ index 56d31d3..41caa0a 100644
                          ActionButton(t("Move up"), { scope.launch { graph.playlists.moveEpgSource(s.id, up = true) } }, tag = "epg_up_${s.id}")
                          ActionButton(t("Move down"), { scope.launch { graph.playlists.moveEpgSource(s.id, up = false) } }, tag = "epg_down_${s.id}")
                      }
-@@ -997,7 +1024,7 @@ private fun GuideSection() {
+@@ -997,7 +1029,7 @@ private fun GuideSection() {
                  if (!updating) graph.appScope.launch { runCatching { graph.playlists.refreshGuide(pid) } }
              }, primary = true, tag = "epg_refresh")
          }
@@ -2159,7 +5017,7 @@ index 56d31d3..41caa0a 100644
          settings.activePlaylistId?.let { pid ->
              Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                  ActionButton(if (unguided == null) t("Channels without a guide") else t("Hide the list"), {
-@@ -1100,6 +1127,97 @@ private fun SportsSection() {
+@@ -1100,6 +1132,97 @@ private fun SportsSection() {
      }
  }
  
@@ -2257,16 +5115,16 @@ index 56d31d3..41caa0a 100644
  @Composable
  private fun PlayerSection() {
      val graph = LocalGraph.current
-@@ -1116,6 +1234,8 @@ private fun PlayerSection() {
+@@ -1116,6 +1239,8 @@ private fun PlayerSection() {
              }
          }
          Caption(t("A bigger buffer helps if channels often pause to load; a smaller one changes channels faster on a good connection."))
-+        ToggleRow(t("Use the VLC player"), settings.useVlc, { update { it.copy(useVlc = !it.useVlc) } }, tag = "setting_vlc")
-+        Caption(t("VLC plays the channels instead of the built-in player, as in Televizo. Try it if channels freeze or stutter. Channels with DRM still use the built-in player."))
++        ValueRow(t("Player"), settings.player.label, "setting_player") { update { it.copy(player = app.tiviate.data.PlayerChoice.entries.after(it.player)) } }
++        Caption(t("VLC: smooth on most boxes (as in Televizo). Tiviate Lite: Tiviate's own light player for live channels, straight on the box's hardware decoders; anything it can't play goes to VLC. Built-in: the Media3 player. Films and channels with DRM use the built-in player when needed."))
          ToggleRow(t("Prefer software video decoder"), settings.preferSoftwareDecoder, { update { it.copy(preferSoftwareDecoder = !it.preferSoftwareDecoder) } }, tag = "setting_software")
          ToggleRow(t("Prefer software audio decoder"), settings.preferSoftwareAudio, { update { it.copy(preferSoftwareAudio = !it.preferSoftwareAudio) } }, tag = "setting_software_audio")
          Caption(t("Turn on if a channel plays without sound or the sound stutters."))
-@@ -1288,6 +1408,10 @@ private fun AppearanceSection() {
+@@ -1288,6 +1413,10 @@ private fun AppearanceSection() {
              val nav = LocalNavigator.current
              ActionButton(t("Manage groups"), { nav.push(Screen.ManageGroups(pid)) }, tag = "setting_manage_groups")
          }
@@ -2277,7 +5135,7 @@ index 56d31d3..41caa0a 100644
          Heading(t("Screens"))
          ToggleRow(t("TV guide over the full-screen video"), settings.guideOverlay, { update { it.copy(guideOverlay = !it.guideOverlay) } }, tag = "setting_guide_overlay")
          ToggleRow(t("Channel list with a small video window"), settings.listPreview, { update { it.copy(listPreview = !it.listPreview) } }, tag = "setting_list_preview")
-@@ -1352,7 +1476,7 @@ private fun OtherSection() {
+@@ -1352,7 +1481,7 @@ private fun OtherSection() {
  @Composable
  private fun AboutSection() {
      SectionColumn {
@@ -2286,7 +5144,7 @@ index 56d31d3..41caa0a 100644
          Caption(t("A player for your own IPTV playlists. Tiviate doesn't provide any channels or content."))
          // Who made it.
          Row(
-@@ -1369,6 +1493,21 @@ private fun AboutSection() {
+@@ -1369,6 +1498,21 @@ private fun AboutSection() {
                  Caption(tf("Source code and updates: %s", PROJECT_URL))
              }
          }
@@ -2308,7 +5166,7 @@ index 56d31d3..41caa0a 100644
          if (BuildConfig.SELF_UPDATE) UpdateRows()
          SupportRows()
          Text(t("Licence: GNU GPL v3.0"), style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize))
-@@ -1378,6 +1517,7 @@ private fun AboutSection() {
+@@ -1378,6 +1522,7 @@ private fun AboutSection() {
          ActionButton(t("Send logs"), { scope.launch { if (!app.tiviate.data.Logs.share(context)) logNote = t("No app on this device can receive the log.") } }, tag = "about_send_logs")
          Caption(logNote ?: t("Shares Tiviate's recent log as a text file for a bug report. Links are cut down to their server name and logins are taken out."))
          // Owner (4 Dec 2026): a report straight to the developer, also from a TV with no app to share to (GitHub #31).
@@ -2316,7 +5174,7 @@ index 56d31d3..41caa0a 100644
          if (app.tiviate.data.Reports.available) {
              val graph = LocalGraph.current
              val settings by graph.settings.screenSettings.collectAsStateWithLifecycle(AppSettings())
-@@ -1446,6 +1586,9 @@ const val UPI_URI = "upi://pay?pa=$UPI_ID&pn=Amit%20Kumar&cu=INR"
+@@ -1446,6 +1591,9 @@ const val UPI_URI = "upi://pay?pa=$UPI_ID&pn=Amit%20Kumar&cu=INR"
  const val AUTHOR_NAME = "Amit Kumar"
  const val AUTHOR_GITHUB = "Amitk2108"
  const val PROJECT_URL = "github.com/Amitk2108/tiviate"
@@ -2326,7 +5184,7 @@ index 56d31d3..41caa0a 100644
  
  
  @Composable
-@@ -1496,7 +1639,7 @@ internal fun restoreBackup(graph: app.tiviate.AppGraph, activity: android.app.Ac
+@@ -1496,7 +1644,7 @@ internal fun restoreBackup(graph: app.tiviate.AppGraph, activity: android.app.Ac
  /** A backup's data, settings and channels; then the guides and films in the background. */
  internal suspend fun restoreJson(graph: app.tiviate.AppGraph, json: String) {
      graph.player.stop()
@@ -2335,7 +5193,7 @@ index 56d31d3..41caa0a 100644
      graph.playlists.loadGuidesAndLibraries()
  }
  
-@@ -1577,7 +1720,7 @@ private fun BackupRows() {
+@@ -1577,7 +1725,7 @@ private fun BackupRows() {
      var busy by remember { mutableStateOf(false) }
      var backups by remember { mutableStateOf(emptyList<app.tiviate.data.backup.BackupFile>()) }
      var confirm by remember { mutableStateOf<android.net.Uri?>(null) }
@@ -2344,7 +5202,7 @@ index 56d31d3..41caa0a 100644
      LaunchedEffect(Unit) { backups = app.tiviate.data.backup.BackupFiles.list(context) }
  
      fun restore(uri: android.net.Uri) {
-@@ -1592,6 +1735,15 @@ private fun BackupRows() {
+@@ -1592,6 +1740,15 @@ private fun BackupRows() {
  
      Heading(t("Backup"))
      Caption(t("Backups include your playlist logins — keep the file private."))
@@ -2362,10 +5220,10 @@ index 56d31d3..41caa0a 100644
              if (busy) return@ActionButton
 diff --git a/app/src/main/java/app/tiviate/ui/simple/SimpleTvScreen.kt b/app/src/main/java/app/tiviate/ui/simple/SimpleTvScreen.kt
 new file mode 100644
-index 0000000..b3d8727
+index 0000000..aee6b92
 --- /dev/null
 +++ b/app/src/main/java/app/tiviate/ui/simple/SimpleTvScreen.kt
-@@ -0,0 +1,252 @@
+@@ -0,0 +1,256 @@
 +package app.tiviate.ui.simple
 +
 +import android.content.Context
@@ -2443,6 +5301,10 @@ index 0000000..b3d8727
 +    val numberText by vm.numberText.collectAsStateWithLifecycle()
 +    val settings by graph.settings.settings.collectAsStateWithLifecycle(AppSettings())
 +    val audio = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
++    // Everything on screen grows or shrinks with Settings → General → Simple mode size.
++    val k = settings.simpleSize.scale
++    fun sp(v: Int) = (v * k).sp
++    fun dp(v: Int) = (v * k).dp
 +
 +    LifecycleStartEffect(Unit) {
 +        vm.ensurePlaying()
@@ -2461,7 +5323,7 @@ index 0000000..b3d8727
 +    var hint by remember { mutableStateOf<String?>(null) }
 +    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
 +    LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(500) } }
-+    fun showInfo() { infoUntil = System.currentTimeMillis() + 6_000 }
++    fun showInfo() { infoUntil = System.currentTimeMillis() + settings.simpleBannerSec.coerceIn(1, 60) * 1_000L }
 +
 +    // A new channel: show its name.
 +    LaunchedEffect(current?.stableKey, pending?.stableKey) { if (current != null || pending != null) showInfo() }
@@ -2548,29 +5410,29 @@ index 0000000..b3d8727
 +            else -> null
 +        }
 +        message?.let {
-+            Box(Modifier.align(Alignment.Center).background(Color(0xCC000000), RoundedCornerShape(24.dp)).padding(horizontal = 48.dp, vertical = 28.dp)) {
-+                Text(it, style = TextStyle(color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.SemiBold, lineHeight = 52.sp))
++            Box(Modifier.align(Alignment.Center).background(Color(0xCC000000), RoundedCornerShape(dp(24))).padding(horizontal = dp(48), vertical = dp(28))) {
++                Text(it, style = TextStyle(color = Color.White, fontSize = sp(40), fontWeight = FontWeight.SemiBold, lineHeight = sp(52)))
 +            }
 +        }
 +
 +        // The channel typed with the number keys.
 +        if (numberText.isNotEmpty()) {
-+            Box(Modifier.align(Alignment.TopEnd).padding(40.dp).background(Color(0xCC000000), RoundedCornerShape(20.dp)).padding(horizontal = 36.dp, vertical = 16.dp)) {
-+                Text(numberText, style = TextStyle(color = Color.White, fontSize = 72.sp, fontWeight = FontWeight.Bold))
++            Box(Modifier.align(Alignment.TopEnd).padding(dp(40)).background(Color(0xCC000000), RoundedCornerShape(dp(20))).padding(horizontal = dp(36), vertical = dp(16))) {
++                Text(numberText, style = TextStyle(color = Color.White, fontSize = sp(72), fontWeight = FontWeight.Bold))
 +            }
 +        }
 +
 +        // Volume, big.
 +        if (now < volumeUntil) {
 +            Column(
-+                Modifier.align(Alignment.CenterEnd).padding(48.dp).background(Color(0xCC000000), RoundedCornerShape(24.dp)).padding(28.dp),
++                Modifier.align(Alignment.CenterEnd).padding(dp(48)).background(Color(0xCC000000), RoundedCornerShape(dp(24))).padding(dp(28)),
 +                horizontalAlignment = Alignment.CenterHorizontally,
 +            ) {
-+                Text("Volume", style = TextStyle(color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.SemiBold))
-+                Box(Modifier.padding(top = 16.dp).width(60.dp).height(260.dp).background(Color(0x55FFFFFF), RoundedCornerShape(12.dp))) {
-+                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height((260 * volume / 100).dp).background(Color(0xFF4FC3F7), RoundedCornerShape(12.dp)))
++                Text("Volume", style = TextStyle(color = Color.White, fontSize = sp(32), fontWeight = FontWeight.SemiBold))
++                Box(Modifier.padding(top = dp(16)).width(dp(60)).height(dp(260)).background(Color(0x55FFFFFF), RoundedCornerShape(dp(12)))) {
++                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(dp(260 * volume / 100)).background(Color(0xFF4FC3F7), RoundedCornerShape(dp(12))))
 +                }
-+                Text("$volume%", modifier = Modifier.padding(top = 12.dp), style = TextStyle(color = Color.White, fontSize = 36.sp, fontWeight = FontWeight.Bold))
++                Text("$volume%", modifier = Modifier.padding(top = dp(12)), style = TextStyle(color = Color.White, fontSize = sp(36), fontWeight = FontWeight.Bold))
 +            }
 +        }
 +
@@ -2578,42 +5440,42 @@ index 0000000..b3d8727
 +        if (shown != null && now < infoUntil) {
 +            val clock = remember(now / 1000) { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(now)) }
 +            Column(
-+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(40.dp)
-+                    .background(Color(0xE6000000), RoundedCornerShape(28.dp)).padding(horizontal = 40.dp, vertical = 28.dp),
-+                verticalArrangement = Arrangement.spacedBy(8.dp),
++                Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(dp(40))
++                    .background(Color(0xE6000000), RoundedCornerShape(dp(28))).padding(horizontal = dp(40), vertical = dp(28)),
++                verticalArrangement = Arrangement.spacedBy(dp(8)),
 +            ) {
-+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-+                    Text("${shown.number}", style = TextStyle(color = Color(0xFF4FC3F7), fontSize = 64.sp, fontWeight = FontWeight.Bold))
++                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(dp(28))) {
++                    Text("${shown.number}", style = TextStyle(color = Color(0xFF4FC3F7), fontSize = sp(64), fontWeight = FontWeight.Bold))
 +                    Text(
 +                        shown.name, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-+                        style = TextStyle(color = Color.White, fontSize = 56.sp, fontWeight = FontWeight.Bold),
++                        style = TextStyle(color = Color.White, fontSize = sp(56), fontWeight = FontWeight.Bold),
 +                    )
-+                    Text(clock, style = TextStyle(color = Color.White, fontSize = 44.sp, fontWeight = FontWeight.SemiBold))
++                    Text(clock, style = TextStyle(color = Color.White, fontSize = sp(44), fontWeight = FontWeight.SemiBold))
 +                }
 +                nowNext?.now?.let { p ->
 +                    val until = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(p.stopMs))
 +                    Text(
 +                        "Now: ${p.title}  (until $until)", maxLines = 1, overflow = TextOverflow.Ellipsis,
-+                        style = TextStyle(color = Color.White, fontSize = 36.sp),
++                        style = TextStyle(color = Color.White, fontSize = sp(36)),
 +                    )
 +                }
 +                nowNext?.next?.let { p ->
 +                    val at = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(p.startMs))
 +                    Text(
 +                        "Next: ${p.title}  at $at", maxLines = 1, overflow = TextOverflow.Ellipsis,
-+                        style = TextStyle(color = Color(0xFFB0BEC5), fontSize = 30.sp),
++                        style = TextStyle(color = Color(0xFFB0BEC5), fontSize = sp(30)),
 +                    )
 +                }
 +                Text(
-+                    "▲ ▼ change channel     ◀ ▶ volume", modifier = Modifier.padding(top = 6.dp),
-+                    style = TextStyle(color = Color(0xFFB0BEC5), fontSize = 26.sp),
++                    "▲ ▼ change channel     ◀ ▶ volume", modifier = Modifier.padding(top = dp(6)),
++                    style = TextStyle(color = Color(0xFFB0BEC5), fontSize = sp(26)),
 +                )
 +            }
 +        }
 +
 +        hint?.let {
-+            Box(Modifier.align(Alignment.TopCenter).padding(40.dp).background(Color(0xE6000000), RoundedCornerShape(20.dp)).padding(horizontal = 32.dp, vertical = 18.dp)) {
-+                Text(it, style = TextStyle(color = Color.White, fontSize = 30.sp))
++            Box(Modifier.align(Alignment.TopCenter).padding(dp(40)).background(Color(0xE6000000), RoundedCornerShape(dp(20))).padding(horizontal = dp(32), vertical = dp(18))) {
++                Text(it, style = TextStyle(color = Color.White, fontSize = sp(30)))
 +            }
 +        }
 +    }
