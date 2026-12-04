@@ -48,10 +48,12 @@ jobs:
           fi
 
       - name: Build the APK (optimised release build)
+        env:
+          REPORT_TOKEN: ${{ secrets.REPORT_TOKEN }}   # optional: lets the app file bug reports as issues here
         run: |
           chmod +x gradlew
           # a rising version (0.7.7.<run number>) and update checks against this fork
-          ./gradlew --no-daemon :app:assembleRelease -PmodBuild=${{ github.run_number }} -PupdateRepo=${{ github.repository }}
+          ./gradlew --no-daemon :app:assembleRelease -PmodBuild=${{ github.run_number }} -PupdateRepo=${{ github.repository }} -PreportToken="$REPORT_TOKEN"
 
       - name: Upload the APK
         uses: actions/upload-artifact@v5
