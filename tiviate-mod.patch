@@ -322,7 +322,7 @@ index aabbf28..fe706c4 100644
      suspend fun sourcesFor(playlistId: Long): List<EpgSourceEntity>
  
 diff --git a/app/src/main/java/app/tiviate/player/Media3Engine.kt b/app/src/main/java/app/tiviate/player/Media3Engine.kt
-index 86fb574..4a8efc2 100644
+index 86fb574..e84ea29 100644
 --- a/app/src/main/java/app/tiviate/player/Media3Engine.kt
 +++ b/app/src/main/java/app/tiviate/player/Media3Engine.kt
 @@ -289,9 +289,12 @@ class Media3Engine(
@@ -339,7 +339,33 @@ index 86fb574..4a8efc2 100644
              .build()
          val trackSelector = DefaultTrackSelector(context).apply {
              setParameters(buildUponParameters().setTunnelingEnabled(s.tunneling && !s.videoTextureView)) // tunnelling needs a SurfaceView
-@@ -739,3 +742,20 @@ internal fun autoSubtitles(audioLanguage: String?, enabled: Boolean, forAll: Boo
+@@ -411,7 +414,8 @@ class Media3Engine(
+                 }
+             }
+             .build()
+-        val factory = DefaultMediaSourceFactory(dataSource, EXTRACTORS)
++        // Tiviate Mod: hardware decoders start only from real keyframes (see EXTRACTORS_HARDWARE).
++        val factory = DefaultMediaSourceFactory(dataSource, if (settings.preferSoftwareDecoder) EXTRACTORS else EXTRACTORS_HARDWARE)
+         r.drm?.let { spec -> val manager = DrmSupport.sessionManager(spec, network); factory.setDrmSessionManagerProvider { manager } }
+         val source = factory.createMediaSource(item)
+         if (place != null) player.setMediaSource(source, place) else player.setMediaSource(source, /* resetPosition = */ true)
+@@ -700,6 +704,15 @@ class Media3Engine(
+             .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS)
+             .setConstantBitrateSeekingEnabled(true)
+ 
++        /**
++         * Tiviate Mod: without FLAG_ALLOW_NON_IDR_KEYFRAMES. Starting a stream on a picture that isn't a full (IDR)
++         * keyframe is fine for software decoders, but hardware ones (Amlogic: Chromecast with Google TV and many
++         * boxes) can freeze a few seconds in. Playback now starts at the next real keyframe instead.
++         */
++        private val EXTRACTORS_HARDWARE = DefaultExtractorsFactory()
++            .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS)
++            .setConstantBitrateSeekingEnabled(true)
++
+         private val SOFTWARE_FIRST = MediaCodecSelector { mimeType, secure, tunneling ->
+             MediaCodecUtil.getDecoderInfos(mimeType, secure, tunneling).sortedBy { it.hardwareAccelerated }
+         }
+@@ -739,3 +752,20 @@ internal fun autoSubtitles(audioLanguage: String?, enabled: Boolean, forAll: Boo
  /** Which subtitle track: English first, then one without a language; none otherwise. */
  internal fun pickSubtitle(languages: List<String?>): Int? =
      languages.indexOfFirst(::isEnglish).takeIf { it >= 0 } ?: languages.indexOfFirst { it == null || it == "und" }.takeIf { it >= 0 }
