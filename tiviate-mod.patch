@@ -117,10 +117,19 @@ index 0000000..c083521
 +    <string name="app_name">Tiviate Mod</string>
 +</resources>
 diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
-index 1b86ce7..ed6d174 100644
+index 1b86ce7..ee9ef88 100644
 --- a/app/src/main/AndroidManifest.xml
 +++ b/app/src/main/AndroidManifest.xml
-@@ -81,7 +81,7 @@
+@@ -11,6 +11,8 @@
+ 
+     <uses-permission android:name="android.permission.INTERNET" />
+     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
++    <!-- Tiviate Mod: the weather beside the clock, for where the box is (asked only when the weather is turned on). -->
++    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+     <uses-permission android:name="android.permission.WAKE_LOCK" />
+     <uses-permission
+         android:name="android.permission.READ_EXTERNAL_STORAGE"
+@@ -81,7 +83,7 @@
          <activity-alias
              android:name=".MainActivity"
              android:banner="@drawable/banner"
@@ -129,7 +138,7 @@ index 1b86ce7..ed6d174 100644
              android:exported="true"
              android:icon="@mipmap/ic_launcher"
              android:label="@string/app_name"
-@@ -179,7 +179,7 @@
+@@ -179,7 +181,7 @@
          <activity-alias
              android:name=".icon.Dark"
              android:banner="@drawable/banner_dark"
@@ -178,6 +187,80 @@ index 8705e91..328de10 100644
      }
  
      /** The icon picked but not shown yet (it changes when Tiviate leaves the screen), or null. */
+diff --git a/app/src/main/java/app/tiviate/HomeChannels.kt b/app/src/main/java/app/tiviate/HomeChannels.kt
+index e32debb..052405a 100644
+--- a/app/src/main/java/app/tiviate/HomeChannels.kt
++++ b/app/src/main/java/app/tiviate/HomeChannels.kt
+@@ -153,7 +153,7 @@ object HomeChannels {
+         resolver.query(TvContractCompat.buildPreviewProgramsUriForChannel(channelId), arrayOf(BaseColumns._ID), null, null, null)?.use { c ->
+             while (c.moveToNext()) resolver.delete(TvContractCompat.buildPreviewProgramUri(c.getLong(0)), null, null)
+         }
+-        val fallbackPoster = Uri.parse("android.resource://${context.packageName}/${R.mipmap.ic_launcher_foreground}")
++        val fallbackPoster = Uri.parse("android.resource://${context.packageName}/${R.mipmap.ic_launcher_dark_art}")
+         channels.forEachIndexed { i, ch ->
+             val poster = (ch.logoUrl ?: ch.logoFallback)?.takeIf { it.startsWith("http") }?.let(Uri::parse) ?: fallbackPoster
+             val program = PreviewProgram.Builder()
+@@ -177,7 +177,7 @@ object HomeChannels {
+         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+         val canvas = Canvas(bitmap)
+         canvas.drawColor(0xFF070E1A.toInt())
+-        BitmapFactory.decodeResource(context.resources, R.mipmap.ic_launcher_foreground)
++        BitmapFactory.decodeResource(context.resources, R.mipmap.ic_launcher_dark_art)
+             ?.let { canvas.drawBitmap(it, null, Rect(0, 0, size, size), Paint(Paint.FILTER_BITMAP_FLAG)) }
+         return bitmap
+     }
+diff --git a/app/src/main/java/app/tiviate/data/AccountExpiry.kt b/app/src/main/java/app/tiviate/data/AccountExpiry.kt
+new file mode 100644
+index 0000000..41656f6
+--- /dev/null
++++ b/app/src/main/java/app/tiviate/data/AccountExpiry.kt
+@@ -0,0 +1,46 @@
++package app.tiviate.data
++
++import app.tiviate.data.db.PlaylistType
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.StateFlow
++
++/**
++ * Tiviate Mod: the provider accounts' state, asked of each Xtream account at start and every 6 hours: the one that
++ * runs out soonest (for the side menu), and the accounts that can't play now (expired, banned, disabled), which the
++ * player skips straight to a backup account for.
++ */
++object AccountExpiry {
++    data class Soonest(val playlistName: String, val atMs: Long)
++
++    private val _soonest = MutableStateFlow<Soonest?>(null)
++    val soonest: StateFlow<Soonest?> = _soonest
++
++    private val _unusable = MutableStateFlow<Set<Long>>(emptySet())
++    /** Playlist ids whose account says it can't play (expired, banned, disabled). */
++    val unusable: StateFlow<Set<Long>> = _unusable
++
++    suspend fun run(graph: app.tiviate.AppGraph) {
++        delay(5_000) // after the start-up work
++        while (true) {
++            runCatching { refresh(graph) }
++            delay(6 * 3_600_000L)
++        }
++    }
++
++    suspend fun refresh(graph: app.tiviate.AppGraph) {
++        val now = System.currentTimeMillis()
++        val found = ArrayList<Soonest>()
++        val bad = HashSet<Long>()
++        for (p in graph.db.playlists().all()) {
++            if (!p.enabled || p.type != PlaylistType.XTREAM) continue
++            val a = graph.playlists.xtreamAccount(p.id) ?: continue
++            val exp = a.expiresAtMs?.takeIf { it > 0 }
++            if (exp != null) found += Soonest(p.name, exp)
++            val status = a.status.orEmpty().lowercase()
++            if ((exp != null && exp < now) || status.contains("expired") || status.contains("banned") || status.contains("disabled")) bad += p.id
++        }
++        _soonest.value = found.minByOrNull { it.atMs }
++        _unusable.value = bad
++    }
++}
 diff --git a/app/src/main/java/app/tiviate/data/ChannelQuery.kt b/app/src/main/java/app/tiviate/data/ChannelQuery.kt
 index 1278202..e903db3 100644
 --- a/app/src/main/java/app/tiviate/data/ChannelQuery.kt
@@ -203,8 +286,25 @@ index 1278202..e903db3 100644
 +        "COALESCE(${prefix("c.name")}, ${prefix("c.groupName")}, '~' || upper(COALESCE(c.groupName, '')))"
 +
  }
+diff --git a/app/src/main/java/app/tiviate/data/ChannelRepository.kt b/app/src/main/java/app/tiviate/data/ChannelRepository.kt
+index dfb98fc..f579fe2 100644
+--- a/app/src/main/java/app/tiviate/data/ChannelRepository.kt
++++ b/app/src/main/java/app/tiviate/data/ChannelRepository.kt
+@@ -328,9 +328,10 @@ class ChannelRepository(
+         return db.channels().sameChannelCandidates(others.keys.toList(), ids, pattern)
+             .mapNotNull { c -> ChannelMatch.rank(own, matchIds(c))?.let { it to PlaylistChannel(c, others.getValue(c.playlistId)) } }
+             .sortedWith(
++                // Tiviate Mod: the playlists' own order (Settings → Playlists, Move up / down) is the backup order.
+                 compareBy(
+-                    { it.first }, { !ChannelMatch.sameName(own.name, matchIds(it.second.channel).name) },
+-                    { it.second.playlist.sortIndex }, { it.second.playlist.id }, { it.second.channel.sortIndex },
++                    { it.second.playlist.sortIndex }, { it.second.playlist.id }, { it.first },
++                    { !ChannelMatch.sameName(own.name, matchIds(it.second.channel).name) }, { it.second.channel.sortIndex },
+                 ),
+             )
+             .map { it.second }
 diff --git a/app/src/main/java/app/tiviate/data/PhoneLink.kt b/app/src/main/java/app/tiviate/data/PhoneLink.kt
-index 6d92725..48df40f 100644
+index 6d92725..b2d3f8f 100644
 --- a/app/src/main/java/app/tiviate/data/PhoneLink.kt
 +++ b/app/src/main/java/app/tiviate/data/PhoneLink.kt
 @@ -28,7 +28,8 @@ class PhoneLink(
@@ -226,7 +326,7 @@ index 6d92725..48df40f 100644
              method == "POST" && (path == "/send" || (path == "/api" && onAsk != null)) -> {
                  if (length !in 0..MAX_BODY) return respond(out, 413, JSON, """{"ok":false}""")
                  val body = ByteArray(length)
-@@ -139,14 +140,25 @@ class PhoneLink(
+@@ -139,14 +140,29 @@ class PhoneLink(
                    <label><input type="radio" name="type" value="xtream" checked><span>${h(t("Xtream Codes"))}</span></label>
                    <label><input type="radio" name="type" value="m3u"><span>${h(t("M3U link"))}</span></label>
                    <label><input type="radio" name="type" value="file"><span>${h(t("M3U file"))}</span></label>
@@ -242,6 +342,10 @@ index 6d92725..48df40f 100644
 +                ${field(t("TV guide link (optional)"), "epg", "url", "https://…/epg.xml.gz")}
 +                <label class="check"><input type="checkbox" name="guideFirst" value="1" checked><span>${h(t("Put this guide first (above the provider's guide)"))}</span></label>
 +                <label class="check"><input type="checkbox" name="guideLogos" value="1" checked><span>${h(t("Prefer the guide's channel logos"))}</span></label>
++                <h2 style="font-size:18px;margin:26px 0 0">${h(t("Backup accounts (optional)"))}</h2>
++                <p style="margin:6px 0 0">${h(t("Used in this order when a channel can't play on the account above, or the account is busy or expired."))}</p>
++                <div id="backups"></div>
++                <button type="button" id="addBackup" style="background:#121c2e;color:#3fd0e0;border:1px solid #2a3a52">${h(t("Add a backup account"))}</button>
 +                <h2 style="font-size:18px;margin:26px 0 0">VPN (PIA, optional)</h2>
 +                ${field("PIA username", "piaUser", "text", "p1234567")}${field("PIA password", "piaPass", "password")}
 +                <label class="check"><input type="checkbox" name="piaAuto" value="1" checked><span>Connect the VPN automatically when Tiviate Mod starts</span></label>
@@ -253,15 +357,17 @@ index 6d92725..48df40f 100644
          }
          val intro = if (form == Form.PLAYLIST) t("Send a playlist to your TV: your provider's login, a playlist link or an M3U file.")
              else t("Send your API keys to your TV. Fields you leave empty stay as they are.")
-@@ -161,6 +173,7 @@ input:focus{outline:2px solid #3fd0e0;border-color:transparent}#code{font-size:2
+@@ -161,6 +177,9 @@ input:focus{outline:2px solid #3fd0e0;border-color:transparent}#code{font-size:2
  .tabs input{position:absolute;opacity:0;width:1px}.tabs label:has(input:checked){border-color:#3fd0e0;color:#3fd0e0}
  button{margin-top:24px;width:100%;padding:15px;border:0;border-radius:12px;background:#3fd0e0;color:#08131f;font-size:17px;font-weight:600}
  #status{margin-top:16px;min-height:24px;line-height:1.5}.hide{display:none}
 +.check{display:flex;gap:10px;align-items:center;color:#e8eef7}.check input{width:auto;transform:scale(1.4)}
++select{width:100%;box-sizing:border-box;padding:13px;border-radius:10px;border:1px solid #2a3a52;background:#121c2e;color:#e8eef7;font-size:16px}
++.backup{margin-top:18px;padding:4px 14px 16px;border:1px solid #2a3a52;border-radius:12px}
  </style></head><body><main><h1>Tiviate</h1><p>${h(intro)}</p>
  <form id="f">${field(t("Code shown on the TV"), "code", "text")}$fields
  <button type="submit">${h(t("Send to the TV"))}</button><div id="status" role="status"></div></form></main>
-@@ -169,7 +182,8 @@ const $ = id => document.getElementById(id);
+@@ -169,17 +188,38 @@ const $ = id => document.getElementById(id);
  const q = new URLSearchParams(location.search); if (q.get('code')) $('code').value = q.get('code');
  $('code').setAttribute('inputmode', 'numeric'); $('code').setAttribute('maxlength', '4');
  document.querySelectorAll('input[name=type]').forEach(r => r.addEventListener('change', () => {
@@ -269,9 +375,27 @@ index 6d92725..48df40f 100644
 +  for (const id of ['xtream', 'm3u', 'file', 'backup']) $(id).classList.toggle('hide', id !== r.value);
 +  $('extras').classList.toggle('hide', r.value === 'backup');
  }));
++function addBackup() {
++  const box = document.createElement('div'); box.className = 'backup';
++  box.innerHTML = '<label>' + ${js(t("Type"))} + '</label><select class="bt"><option value="xtream">Xtream Codes</option><option value="m3u">' + ${js(t("M3U link"))} + '</option></select>'
++    + '<label>' + ${js(t("Name (optional)"))} + '</label><input class="bn">'
++    + '<div class="bx"><label>' + ${js(t("Server"))} + '</label><input class="bs" type="url" placeholder="http://provider.example:8080"><label>' + ${js(t("Username"))} + '</label><input class="bu"><label>' + ${js(t("Password"))} + '</label><input class="bp" type="password"></div>'
++    + '<div class="bm hide"><label>' + ${js(t("Playlist address"))} + '</label><input class="bl" type="url"></div>';
++  box.querySelector('.bt').onchange = ev => { const m = ev.target.value === 'm3u'; box.querySelector('.bx').classList.toggle('hide', m); box.querySelector('.bm').classList.toggle('hide', !m); };
++  $('backups').append(box);
++}
++if ($('addBackup')) $('addBackup').onclick = addBackup;
  $('f').addEventListener('submit', async e => {
    e.preventDefault();
-@@ -180,6 +194,11 @@ $('f').addEventListener('submit', async e => {
+   const status = $('status');
+   const data = new URLSearchParams(new FormData(e.target));
++  const extra = [];
++  document.querySelectorAll('#backups .backup').forEach(b => extra.push({
++    type: b.querySelector('.bt').value, name: b.querySelector('.bn').value, server: b.querySelector('.bs').value,
++    username: b.querySelector('.bu').value, password: b.querySelector('.bp').value, url: b.querySelector('.bl').value }));
++  if (extra.length) data.set('extra', JSON.stringify(extra));
+   if (data.get('type') === 'file') {
+     const file = $('m3ufile').files[0];
      if (!file) { status.textContent = ${js(t("Choose an M3U file first."))}; return; }
      data.set('m3u', await file.text()); data.set('filename', file.name);
    }
@@ -283,7 +407,7 @@ index 6d92725..48df40f 100644
    status.textContent = ${js(t("Sending…"))};
    try {
      const r = await fetch('/send', { method: 'POST', body: data });
-@@ -190,6 +209,46 @@ $('f').addEventListener('submit', async e => {
+@@ -190,6 +230,46 @@ $('f').addEventListener('submit', async e => {
      }
  
  
@@ -330,7 +454,7 @@ index 6d92725..48df40f 100644
      /**
       * Organise from your phone: groups (show or hide, rename, move) with their channels (show or hide, rename,
       * favourite), and a backup to the phone or back from it. Everything goes through /api with the code.
-@@ -205,13 +264,26 @@ input{box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid #2a
+@@ -205,13 +285,26 @@ input{box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid #2a
  button{padding:9px 12px;border:1px solid #2a3a52;border-radius:9px;background:#121c2e;color:#e8eef7;font-size:14px}
  button.main{background:#3fd0e0;color:#08131f;border:0;font-weight:600;padding:12px 18px}
  .row{display:flex;align-items:center;gap:6px;padding:10px 0;border-bottom:1px solid #1c2940;flex-wrap:wrap}.row .name{flex:1;min-width:140px}
@@ -360,7 +484,7 @@ index 6d92725..48df40f 100644
  <h2>${h(t("Backup"))}</h2><p>${h(t("Copy this TV's setup to another TV: download the backup here, then restore it there."))}</p>
  <button id="backup">${h(t("Download backup"))}</button> <label><button id="restorePick">${h(t("Restore a backup"))}</button><input id="restoreFile" type="file" accept=".json,application/json" class="hide"></label></div>
  </main><script>
-@@ -252,9 +324,92 @@ async function showChannels(group, box) {
+@@ -252,9 +345,103 @@ async function showChannels(group, box) {
      box.append(row);
    }
  }
@@ -402,8 +526,19 @@ index 6d92725..48df40f 100644
 +      sel.onchange = async () => { await api('setting', { name: key, value: sel.value }); panel(); };
 +      row.append(name, sel); prefs.append(row);
 +    };
++    toggle('clockVpn', ${js(t("Show the VPN's status beside the clock"))});
++    toggle('clockWeather', ${js(t("Show the weather beside the clock"))});
++    toggle('menuExpiry', ${js(t("Account expiry in the side menu"))});
++    {
++      const row = document.createElement('div'); row.className = 'row';
++      const name = document.createElement('span'); name.className = 'name'; name.textContent = ${js(t("Weather for (empty: where the TV is)"))};
++      const input = document.createElement('input'); input.value = s.settings.weatherTown || ''; input.placeholder = 'Limerick';
++      row.append(name, input, button(${js(t("Save"))}, async () => { await api('setting', { name: 'weatherTown', value: input.value }); panel(); }));
++      prefs.append(row);
++    }
 +    choose('simpleSize', ${js(t("Simple mode size"))}, s.simpleSizes);
 +    choose('simpleBannerSec', ${js(t("Simple mode banner time"))}, s.bannerSeconds);
++    choose('simpleVolume', ${js(t("Simple mode volume (Left / Right)"))}, s.volumeModes);
 +    choose('player', ${js(t("Player"))}, s.players);
 +    toggle('hideSports', ${js(t("Hide Sports in the side menu"))});
 +    toggle('hideLibrary', ${js(t("Hide Movies & Series in the side menu"))});
@@ -454,7 +589,7 @@ index 6d92725..48df40f 100644
  }
  $('open').onclick = () => { code = $('code').value.trim(); open(); };
  $('backup').onclick = async () => {
-@@ -265,8 +420,18 @@ $('addGuide').onclick = async () => {
+@@ -265,8 +452,18 @@ $('addGuide').onclick = async () => {
    const url = $('guide').value.trim(); if (!url) return;
    const r = await api('addGuide', { url });
    say(r.ok ? ${js(t("Guide link added. It loads with the next guide update."))} : ${js(t("Only web links (http or https) can be added."))});
@@ -475,7 +610,7 @@ index 6d92725..48df40f 100644
  $('restoreFile').onchange = async e => {
    const file = e.target.files[0]; if (!file) return;
 diff --git a/app/src/main/java/app/tiviate/data/PhoneOrganiser.kt b/app/src/main/java/app/tiviate/data/PhoneOrganiser.kt
-index 5a691a1..e8ea86e 100644
+index 5a691a1..013ed20 100644
 --- a/app/src/main/java/app/tiviate/data/PhoneOrganiser.kt
 +++ b/app/src/main/java/app/tiviate/data/PhoneOrganiser.kt
 @@ -1,5 +1,7 @@
@@ -501,7 +636,7 @@ index 5a691a1..e8ea86e 100644
  ) {
      suspend fun answer(f: Map<String, String>): String = when (f["action"]) {
          "groups" -> JSONObject().put("groups", JSONArray().apply {
-@@ -53,9 +63,101 @@ class PhoneOrganiser(
+@@ -53,9 +63,108 @@ class PhoneOrganiser(
          "backup" -> backup()
          "restore" -> done { restore(need(f, "json")) }
          "addGuide" -> need(f, "url").trim().let { url -> if (url.startsWith("http://") || url.startsWith("https://")) done { addGuide(url) } else ERROR }
@@ -529,6 +664,11 @@ index 5a691a1..e8ea86e 100644
 +                    "player" -> s.copy(player = app.tiviate.data.PlayerChoice.entries.firstOrNull { it.name == f["value"] } ?: s.player)
 +                    "simpleMode" -> s.copy(simpleMode = on)
 +                    "simpleSize" -> s.copy(simpleSize = app.tiviate.data.SimpleSize.entries.firstOrNull { it.name == f["value"] } ?: s.simpleSize)
++                    "clockVpn" -> s.copy(clockVpn = on)
++                    "clockWeather" -> s.copy(clockWeather = on)
++                    "menuExpiry" -> s.copy(menuExpiry = on)
++                    "weatherTown" -> s.copy(weatherTown = f["value"]?.trim()?.takeIf { it.isNotEmpty() })
++                    "simpleVolume" -> s.copy(simpleVolume = app.tiviate.data.VolumeMode.entries.firstOrNull { it.name == f["value"] } ?: s.simpleVolume)
 +                    "simpleBannerSec" -> s.copy(simpleBannerSec = f["value"]?.toIntOrNull()?.coerceIn(1, 60) ?: s.simpleBannerSec)
 +                    "hideSports" -> s.copy(hideSports = on)
 +                    "hideLibrary" -> s.copy(hideLibrary = on)
@@ -588,12 +728,14 @@ index 5a691a1..e8ea86e 100644
 +        }
 +        settings?.settings?.first()?.let { s ->
 +            out.put("simpleSizes", org.json.JSONArray().apply { app.tiviate.data.SimpleSize.entries.forEach { put(JSONObject().put("name", it.name).put("label", it.label)) } })
++            out.put("volumeModes", org.json.JSONArray().apply { app.tiviate.data.VolumeMode.entries.forEach { put(JSONObject().put("name", it.name).put("label", it.label)) } })
 +            out.put("bannerSeconds", org.json.JSONArray().apply { app.tiviate.data.SIMPLE_BANNER_SECONDS.forEach { put(JSONObject().put("name", it.toString()).put("label", "$it s")) } })
 +            out.put("players", org.json.JSONArray().apply { app.tiviate.data.PlayerChoice.entries.forEach { put(JSONObject().put("name", it.name).put("label", it.label)) } })
 +            out.put("settings", JSONObject().put("guideLogosFirst", s.guideLogosFirst).put("tunneling", s.tunneling)
 +                .put("matchRefreshRate", s.matchRefreshRate).put("buffer", s.bufferPreset.name)
 +                .put("player", s.player.name).put("simpleMode", s.simpleMode)
-+                .put("simpleSize", s.simpleSize.name).put("simpleBannerSec", s.simpleBannerSec)
++                .put("simpleSize", s.simpleSize.name).put("simpleBannerSec", s.simpleBannerSec).put("simpleVolume", s.simpleVolume.name)
++                .put("clockVpn", s.clockVpn).put("clockWeather", s.clockWeather).put("weatherTown", s.weatherTown ?: "").put("menuExpiry", s.menuExpiry)
 +                .put("hideSports", s.hideSports).put("hideLibrary", s.hideLibrary).put("hideRecordings", s.hideRecordings))
 +            out.put("buffers", JSONArray().apply { BufferPreset.entries.forEach { b -> put(JSONObject().put("name", b.name).put("label", b.label)) } })
 +        }
@@ -731,10 +873,10 @@ index 5a84476..7dfcb2c 100644
          http: OkHttpClient, relay: String, kind: String, note: String, log: String, version: String, android: String, device: String,
      ): Int = withContext(Dispatchers.IO) {
 diff --git a/app/src/main/java/app/tiviate/data/Settings.kt b/app/src/main/java/app/tiviate/data/Settings.kt
-index 9d14c7a..9dd6416 100644
+index 9d14c7a..4bb2f64 100644
 --- a/app/src/main/java/app/tiviate/data/Settings.kt
 +++ b/app/src/main/java/app/tiviate/data/Settings.kt
-@@ -46,6 +46,23 @@ enum class BufferPreset(override val english: String, val minMs: Int, val maxMs:
+@@ -46,6 +46,32 @@ enum class BufferPreset(override val english: String, val minMs: Int, val maxMs:
  /** Order of channels inside a group. */
  enum class ChannelSort(override val english: String) : Labelled {
      PLAYLIST("Playlist order"), NAME("Name"), NUMBER("Number"), NEWEST("Newest first"), MOST_WATCHED("Most watched"), MANUAL("My order"),
@@ -747,28 +889,46 @@ index 9d14c7a..9dd6416 100644
 +    SMALL("Small", 0.5f), MEDIUM("Medium", 0.65f), LARGE("Large", 0.8f), XLARGE("Extra large", 1f),
 +}
 +
++/**
++ * Tiviate Mod: what simple mode's Left/Right change. Automatic: the box's volume when it has one of its own, else
++ * the player's. TV: the box's volume, which a box with fixed volume sends to the TV over HDMI-CEC (when CEC volume
++ * control is on). Player: Tiviate's own volume, within the TV's.
++ */
++enum class VolumeMode(override val english: String) : Labelled {
++    AUTO("Automatic"), TV("TV volume (HDMI-CEC)"), PLAYER("Tiviate's own volume"),
++}
++
 +/** Tiviate Mod: the choices for simple mode's banner time (seconds). */
 +val SIMPLE_BANNER_SECONDS = listOf(2, 3, 4, 5, 6, 8, 10, 15)
 +
 +/** Tiviate Mod: the players to choose from (Settings → Playback → Player). */
 +enum class PlayerChoice(override val english: String) : Labelled {
-+    VLC("VLC"),
 +    LITE("Tiviate Lite"),
++    VLC("VLC"),
 +    MEDIA3("Built-in (Media3)"),
  }
  
  /** What a playlist opens on when you switch to it. */
-@@ -118,6 +135,17 @@ data class AppSettings(
+@@ -118,6 +144,26 @@ data class AppSettings(
      val activePlaylistId: Long? = null,
      val bufferPreset: BufferPreset = BufferPreset.MEDIUM,
      val preferSoftwareDecoder: Boolean = false,
-+    /** Tiviate Mod: which player plays the channels (VLC unless chosen otherwise). */
-+    val player: PlayerChoice = PlayerChoice.VLC,
++    /** Tiviate Mod: which player plays the channels (Tiviate Lite, with VLC for what it can't play, unless chosen otherwise). */
++    val player: PlayerChoice = PlayerChoice.LITE,
 +    /** Tiviate Mod: simple mode: fullscreen TV only, Up/Down change channel, Left/Right change the volume. */
 +    val simpleMode: Boolean = false,
 +    /** Tiviate Mod: how big simple mode's writing is, and how long its channel banner stays after a change (s). */
 +    val simpleSize: SimpleSize = SimpleSize.MEDIUM,
 +    val simpleBannerSec: Int = 4,
++    /** Tiviate Mod: what Left/Right change in simple mode, and the players' own volume (percent). */
++    val simpleVolume: VolumeMode = VolumeMode.AUTO,
++    val playerVolume: Int = 100,
++    /** Tiviate Mod: beside the clock: the VPN's status and the weather (for [weatherTown], or where the box is). */
++    val clockVpn: Boolean = false,
++    val clockWeather: Boolean = false,
++    val weatherTown: String? = null,
++    /** Tiviate Mod: the soonest account expiry in the side menu. */
++    val menuExpiry: Boolean = true,
 +    /** Tiviate Mod: side menu entries the viewer doesn't use. */
 +    val hideSports: Boolean = false,
 +    val hideLibrary: Boolean = false,
@@ -776,7 +936,7 @@ index 9d14c7a..9dd6416 100644
      val tunneling: Boolean = false,
      /** Always play the best quality the TV supports; off = automatic (adapts to the connection). */
      val highestQuality: Boolean = true,
-@@ -281,7 +309,7 @@ data class AppSettings(
+@@ -281,7 +327,7 @@ data class AppSettings(
      /** udpxy-style proxy for udp:// and rtp:// channels ("192.168.1.1:4022"); null = play them directly. */
      val udpProxy: String? = null,
      /** Dolby / DTS go to the TV or receiver as they are when it can take them; off = Tiviate decodes them. */
@@ -785,7 +945,7 @@ index 9d14c7a..9dd6416 100644
      /** Channel logos: the guide's icon before the playlist's logo. */
      val guideLogosFirst: Boolean = false,
      /** "Logos folder": a picked folder (document tree link) whose pictures replace channel logos. */
-@@ -406,6 +434,13 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
+@@ -406,6 +452,19 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
              p.setOrRemove(ACTIVE_PLAYLIST, next.activePlaylistId)
              p[BUFFER] = next.bufferPreset.name
              p[SOFTWARE_DECODER] = next.preferSoftwareDecoder
@@ -793,27 +953,39 @@ index 9d14c7a..9dd6416 100644
 +            p[MOD_SIMPLE] = next.simpleMode
 +            p[MOD_SIMPLE_SIZE] = next.simpleSize.name
 +            p[MOD_SIMPLE_BANNER] = next.simpleBannerSec
++            p[MOD_SIMPLE_VOLUME] = next.simpleVolume.name
++            p[MOD_PLAYER_VOLUME] = next.playerVolume
++            p[MOD_CLOCK_VPN] = next.clockVpn
++            p[MOD_CLOCK_WEATHER] = next.clockWeather
++            p.setOrRemove(MOD_WEATHER_TOWN, next.weatherTown)
++            p[MOD_MENU_EXPIRY] = next.menuExpiry
 +            p[MOD_HIDE_SPORTS] = next.hideSports
 +            p[MOD_HIDE_LIBRARY] = next.hideLibrary
 +            p[MOD_HIDE_RECORDINGS] = next.hideRecordings
              p[TUNNELING] = next.tunneling
              p[HIGHEST_QUALITY] = next.highestQuality
              p[MATCH_REFRESH] = next.matchRefreshRate
-@@ -551,6 +586,13 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
+@@ -551,6 +610,19 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
          activePlaylistId = p[ACTIVE_PLAYLIST],
          bufferPreset = BufferPreset.fromStored(p[BUFFER]),
          preferSoftwareDecoder = p[SOFTWARE_DECODER] ?: false,
-+        player = enumOr(p[MOD_PLAYER], PlayerChoice.VLC),
++        player = enumOr(p[MOD_PLAYER], PlayerChoice.LITE),
 +        simpleMode = p[MOD_SIMPLE] ?: false,
 +        simpleSize = enumOr(p[MOD_SIMPLE_SIZE], SimpleSize.MEDIUM),
 +        simpleBannerSec = p[MOD_SIMPLE_BANNER] ?: 4,
++        simpleVolume = enumOr(p[MOD_SIMPLE_VOLUME], VolumeMode.AUTO),
++        playerVolume = (p[MOD_PLAYER_VOLUME] ?: 100).coerceIn(0, 100),
++        clockVpn = p[MOD_CLOCK_VPN] ?: false,
++        clockWeather = p[MOD_CLOCK_WEATHER] ?: false,
++        weatherTown = p[MOD_WEATHER_TOWN],
++        menuExpiry = p[MOD_MENU_EXPIRY] ?: true,
 +        hideSports = p[MOD_HIDE_SPORTS] ?: false,
 +        hideLibrary = p[MOD_HIDE_LIBRARY] ?: false,
 +        hideRecordings = p[MOD_HIDE_RECORDINGS] ?: false,
          tunneling = p[TUNNELING] ?: false,
          highestQuality = p[HIGHEST_QUALITY] ?: true,
          matchRefreshRate = p[MATCH_REFRESH] ?: false,
-@@ -652,7 +694,7 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
+@@ -652,7 +724,7 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
          unlockMinutes = p[UNLOCK_MINUTES] ?: 0,
          pinLockout = p[PIN_LOCKOUT] ?: true,
          udpProxy = p[UDP_PROXY],
@@ -822,7 +994,7 @@ index 9d14c7a..9dd6416 100644
          guideLogosFirst = p[GUIDE_LOGOS_FIRST] ?: false,
          logoFolder = p[LOGO_FOLDER],
          programmeHistory = p[PROGRAMME_HISTORY]?.split('')?.filter { it.isNotBlank() }.orEmpty(),
-@@ -707,6 +749,13 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
+@@ -707,6 +779,19 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
          private val ACTIVE_PLAYLIST = longPreferencesKey("active_playlist")
          private val BUFFER = stringPreferencesKey("buffer_preset")
          private val SOFTWARE_DECODER = booleanPreferencesKey("prefer_software_decoder")
@@ -830,12 +1002,179 @@ index 9d14c7a..9dd6416 100644
 +        private val MOD_SIMPLE = booleanPreferencesKey("mod_simple_mode")
 +        private val MOD_SIMPLE_SIZE = stringPreferencesKey("mod_simple_size")
 +        private val MOD_SIMPLE_BANNER = intPreferencesKey("mod_simple_banner_sec")
++        private val MOD_SIMPLE_VOLUME = stringPreferencesKey("mod_simple_volume")
++        private val MOD_PLAYER_VOLUME = intPreferencesKey("mod_player_volume")
++        private val MOD_CLOCK_VPN = booleanPreferencesKey("mod_clock_vpn")
++        private val MOD_CLOCK_WEATHER = booleanPreferencesKey("mod_clock_weather")
++        private val MOD_WEATHER_TOWN = stringPreferencesKey("mod_weather_town")
++        private val MOD_MENU_EXPIRY = booleanPreferencesKey("mod_menu_expiry")
 +        private val MOD_HIDE_SPORTS = booleanPreferencesKey("mod_hide_sports")
 +        private val MOD_HIDE_LIBRARY = booleanPreferencesKey("mod_hide_library")
 +        private val MOD_HIDE_RECORDINGS = booleanPreferencesKey("mod_hide_recordings")
          private val TUNNELING = booleanPreferencesKey("tunneling")
          private val HIGHEST_QUALITY = booleanPreferencesKey("highest_quality")
          private val MATCH_REFRESH = booleanPreferencesKey("match_refresh_rate")
+diff --git a/app/src/main/java/app/tiviate/data/Weather.kt b/app/src/main/java/app/tiviate/data/Weather.kt
+new file mode 100644
+index 0000000..6072b8d
+--- /dev/null
++++ b/app/src/main/java/app/tiviate/data/Weather.kt
+@@ -0,0 +1,155 @@
++package app.tiviate.data
++
++import android.Manifest
++import android.content.Context
++import android.content.pm.PackageManager
++import android.location.Location
++import android.location.LocationManager
++import android.os.Build
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.flow.Flow
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.StateFlow
++import kotlinx.coroutines.flow.collectLatest
++import kotlinx.coroutines.flow.distinctUntilChanged
++import kotlinx.coroutines.flow.map
++import kotlinx.coroutines.withContext
++import kotlinx.coroutines.withTimeoutOrNull
++import okhttp3.OkHttpClient
++import okhttp3.Request
++import org.json.JSONObject
++import java.net.URLEncoder
++import java.util.Locale
++
++/**
++ * Tiviate Mod: the weather beside the clock, from Open-Meteo (free, no account). Where: the town typed in Settings;
++ * else the box's own location (Google's network location: not changed by the VPN, which covers only Tiviate);
++ * else a guess from the internet connection, taken before the VPN connects and kept.
++ */
++object Weather {
++    data class Now(val temperature: Int, val unit: String, val code: Int, val day: Boolean, val place: String?)
++
++    private val _now = MutableStateFlow<Now?>(null)
++    val now: StateFlow<Now?> = _now
++
++    private const val REFRESH_MS = 30 * 60_000L
++
++    /** Keeps [now] fresh while "Show the weather" is on (call once, from the app's scope). */
++    suspend fun run(context: Context, http: OkHttpClient, settings: Flow<AppSettings>) {
++        settings.map { it.clockWeather to it.weatherTown }.distinctUntilChanged().collectLatest { (on, town) ->
++            if (!on) { _now.value = null; return@collectLatest }
++            while (true) {
++                runCatching { refresh(context, http, town) }
++                    .onFailure { EventLog.note("Weather", "No weather: ${it.message}") }
++                delay(REFRESH_MS)
++            }
++        }
++    }
++
++    private suspend fun refresh(context: Context, http: OkHttpClient, town: String?) = withContext(Dispatchers.IO) {
++        val place = locate(context, http, town) ?: return@withContext
++        val fahrenheit = Locale.getDefault().country in setOf("US", "LR", "MM")
++        val url = "https://api.open-meteo.com/v1/forecast?latitude=${place.lat}&longitude=${place.lon}" +
++            "&current=temperature_2m,weather_code,is_day" + (if (fahrenheit) "&temperature_unit=fahrenheit" else "")
++        val o = JSONObject(get(http, url)).getJSONObject("current")
++        _now.value = Now(
++            Math.round(o.getDouble("temperature_2m")).toInt(), if (fahrenheit) "°F" else "°C",
++            o.optInt("weather_code"), o.optInt("is_day", 1) == 1, place.name,
++        )
++    }
++
++    private data class Place(val lat: Double, val lon: Double, val name: String?)
++
++    private fun prefs(context: Context) = context.getSharedPreferences("tiviate_mod_weather", Context.MODE_PRIVATE)
++
++    private suspend fun locate(context: Context, http: OkHttpClient, town: String?): Place? {
++        // 1. The town typed in Settings.
++        if (!town.isNullOrBlank()) {
++            val p = prefs(context)
++            if (p.getString("town", null) == town) return Place(p.getFloat("town_lat", 0f).toDouble(), p.getFloat("town_lon", 0f).toDouble(), p.getString("town_name", town))
++            val r = JSONObject(get(http, "https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&name=" + URLEncoder.encode(town, "UTF-8")))
++                .optJSONArray("results")?.optJSONObject(0) ?: return null
++            val place = Place(r.getDouble("latitude"), r.getDouble("longitude"), r.optString("name", town))
++            p.edit().putString("town", town).putFloat("town_lat", place.lat.toFloat()).putFloat("town_lon", place.lon.toFloat()).putString("town_name", place.name).apply()
++            return place
++        }
++        // 2. The box's own location.
++        boxLocation(context)?.let { return Place(it.latitude, it.longitude, null) }
++        // 3. The internet connection's (taken while the VPN was off).
++        rememberConnection(context, http)
++        val p = prefs(context)
++        if (!p.contains("ip_lat")) return null
++        return Place(p.getFloat("ip_lat", 0f).toDouble(), p.getFloat("ip_lon", 0f).toDouble(), p.getString("ip_city", null))
++    }
++
++    /**
++     * Notes where the internet connection is, unless the VPN is on (it would say the VPN's country). The app calls
++     * this before connecting the VPN; it is looked up again twice a day while the VPN is off.
++     */
++    suspend fun rememberConnection(context: Context, http: OkHttpClient) = withContext(Dispatchers.IO) {
++        val vpn = app.tiviate.vpn.PiaVpn.status.value.state
++        if (vpn == app.tiviate.vpn.PiaVpn.State.ON || vpn == app.tiviate.vpn.PiaVpn.State.CONNECTING) return@withContext
++        val p = prefs(context)
++        if (System.currentTimeMillis() - p.getLong("ip_at", 0) < 12 * 3_600_000L) return@withContext
++        runCatching {
++            val o = JSONObject(get(http, "https://get.geojs.io/v1/ip/geo.json"))
++            val lat = o.optString("latitude").toDoubleOrNull() ?: return@runCatching
++            val lon = o.optString("longitude").toDoubleOrNull() ?: return@runCatching
++            p.edit().putFloat("ip_lat", lat.toFloat()).putFloat("ip_lon", lon.toFloat()).putString("ip_city", o.optString("city").ifBlank { null })
++                .putLong("ip_at", System.currentTimeMillis()).apply()
++        }
++    }
++
++    fun locationAllowed(context: Context): Boolean =
++        context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
++
++    @Suppress("MissingPermission")
++    private suspend fun boxLocation(context: Context): Location? {
++        if (!locationAllowed(context)) return null
++        val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
++        val providers = buildList {
++            if (Build.VERSION.SDK_INT >= 31) add(LocationManager.FUSED_PROVIDER)
++            add(LocationManager.NETWORK_PROVIDER)
++            add(LocationManager.PASSIVE_PROVIDER)
++        }
++        for (p in providers) {
++            val last = runCatching { lm.getLastKnownLocation(p) }.getOrNull()
++            if (last != null && System.currentTimeMillis() - last.time < 24 * 3_600_000L) return last
++        }
++        if (Build.VERSION.SDK_INT >= 30) {
++            for (p in providers.dropLast(1)) {
++                if (runCatching { lm.isProviderEnabled(p) }.getOrDefault(false).not()) continue
++                val fresh = withTimeoutOrNull(10_000) {
++                    kotlinx.coroutines.suspendCancellableCoroutine<Location?> { cont ->
++                        val signal = android.os.CancellationSignal()
++                        cont.invokeOnCancellation { signal.cancel() }
++                        runCatching {
++                            lm.getCurrentLocation(p, signal, context.mainExecutor) { loc -> if (cont.isActive) cont.resumeWith(Result.success(loc)) }
++                        }.onFailure { if (cont.isActive) cont.resumeWith(Result.success(null)) }
++                    }
++                }
++                if (fresh != null) return fresh
++            }
++        }
++        return null
++    }
++
++    private fun get(http: OkHttpClient, url: String): String =
++        http.newCall(Request.Builder().url(url).build()).execute().use { r ->
++            check(r.isSuccessful) { "HTTP ${r.code}" }
++            r.body.string()
++        }
++
++    /** A small picture for the WMO weather code. */
++    fun symbol(code: Int, day: Boolean): String = when (code) {
++        0 -> if (day) "☀" else "☾"
++        1, 2 -> if (day) "⛅" else "☁"
++        3 -> "☁"
++        45, 48 -> "🌫"
++        in 51..57, in 61..67, in 80..82 -> "🌧"
++        in 71..77, 85, 86 -> "🌨"
++        in 95..99 -> "⛈"
++        else -> "☁"
++    }
++}
 diff --git a/app/src/main/java/app/tiviate/data/backup/Backup.kt b/app/src/main/java/app/tiviate/data/backup/Backup.kt
 index cf10a4f..a4c3b9e 100644
 --- a/app/src/main/java/app/tiviate/data/backup/Backup.kt
@@ -961,7 +1300,7 @@ index d89546d..da928f6 100644
      /** True when [remote] is a plain release (x.y.z) newer than [current]. Pre-releases are never offered. */
      fun isNewer(remote: String, current: String): Boolean {
 diff --git a/app/src/main/java/app/tiviate/player/Media3Engine.kt b/app/src/main/java/app/tiviate/player/Media3Engine.kt
-index 86fb574..655a2f8 100644
+index 86fb574..445103a 100644
 --- a/app/src/main/java/app/tiviate/player/Media3Engine.kt
 +++ b/app/src/main/java/app/tiviate/player/Media3Engine.kt
 @@ -28,7 +28,6 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -972,7 +1311,7 @@ index 86fb574..655a2f8 100644
  import app.tiviate.data.AppSettings
  import java.util.Locale
  import kotlinx.coroutines.flow.MutableStateFlow
-@@ -95,6 +94,31 @@ class Media3Engine(
+@@ -95,6 +94,48 @@ class Media3Engine(
      private var unbufferable: String? = null
      private val bufferScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
  
@@ -994,6 +1333,23 @@ index 86fb574..655a2f8 100644
 +    private var lite: app.tiviate.player.lite.LitePlayer? = null
 +    private val liteUnsupported = HashSet<String>()
 +    private var liteRendered = -1L
++    /** Tiviate Mod: the players' own volume (0..1 gain, from Settings' percent on a loudness curve). */
++    @Volatile private var volumeGain = gainOf(settings.playerVolume)
++
++    private fun gainOf(percent: Int): Float { val p = percent.coerceIn(0, 100) / 100f; return p * p }
++
++    /** Tiviate Mod: sets the players' own volume ([percent] 0..100) on whichever plays now and those to come. */
++    fun setPlayerVolume(percent: Int) {
++        volumeGain = gainOf(percent)
++        applyVolume()
++    }
++
++    private fun applyVolume() {
++        val g = volumeGain
++        player.volume = g
++        vlc?.setVolume(Math.round(g * 100))
++        lite?.setVolume(g)
++    }
 +    private var liteStillSince = 0L
 +    /** VLC couldn't start on this device (its native code is missing): Media3 plays. */
 +    private var vlcBroken = false
@@ -1004,7 +1360,7 @@ index 86fb574..655a2f8 100644
      /** Reddit (Mi Box S): MPEG-TS streams don't state their frame rate, so "Match refresh rate" measures it. */
      private val frameRateMeter = FrameRateMeter()
  
-@@ -148,7 +172,9 @@ class Media3Engine(
+@@ -148,7 +189,9 @@ class Media3Engine(
      var startCount: Int = 0
          private set
      private var pausedAtMs: Long? = null
@@ -1015,7 +1371,7 @@ index 86fb574..655a2f8 100644
  
      private val retryRunnable = Runnable { startCurrent(keepPlace = true) }
      private val reconnector: Reconnector = Reconnector(
-@@ -163,6 +189,7 @@ class Media3Engine(
+@@ -163,6 +206,7 @@ class Media3Engine(
      internal fun gaveUp(issue: PlaybackIssue, detail: String?) {
          handingOver = true // set before stop(): its idle event must not hide the spinner
          player.stop() // a stalled stream still holds the account's connection
@@ -1023,7 +1379,7 @@ index 86fb574..655a2f8 100644
          when {
              onGiveUp?.invoke(issue, detail) != true -> showIssue(issue, detail)
              handingOver -> _state.update { it.copy(isBuffering = true, retrying = 0, notice = null) } // not answered at once: still looking
-@@ -180,8 +207,17 @@ class Media3Engine(
+@@ -180,8 +224,17 @@ class Media3Engine(
      private val tick = object : Runnable {
          override fun run() {
              val p = player
@@ -1042,7 +1398,7 @@ index 86fb574..655a2f8 100644
              }
              main.postDelayed(this, 1_000)
          }
-@@ -203,7 +239,7 @@ class Media3Engine(
+@@ -203,7 +256,7 @@ class Media3Engine(
                  request?.let {
                      if (!it.played) {
                          app.tiviate.data.EventLog.note("Player", "Playing ${app.tiviate.data.Logs.archiveForm(it.url)}")
@@ -1051,7 +1407,7 @@ index 86fb574..655a2f8 100644
                          request = it.copy(played = true, film = film)
                      }
                  }
-@@ -237,9 +273,215 @@ class Media3Engine(
+@@ -237,9 +290,217 @@ class Media3Engine(
      }
  
      // Declared after the listener/runnables above: Kotlin initialises properties in order.
@@ -1184,12 +1540,14 @@ index 86fb574..655a2f8 100644
 +                    .getOrNull()
 +                if (v == null) { boundView?.player = player; return }
 +                vlc = v
++                v.setVolume(Math.round(volumeGain * 100))
 +                boundView?.let { v.attach(it.surface) }
 +                out = Out.VLC
 +            }
 +            Out.LITE -> {
 +                val l = lite ?: app.tiviate.player.lite.LitePlayer(liteEvents).also { lite = it }
 +                l.setAudioOffsetUs(audioOffsetUs)
++                l.setVolume(volumeGain)
 +                boundView?.let { l.setSurfaceHolder(it.surface.holder) }
 +                liteRendered = -1
 +                out = Out.LITE
@@ -1268,7 +1626,7 @@ index 86fb574..655a2f8 100644
      init {
          applyPreferences(settings)
          main.post(tick)
-@@ -261,7 +503,9 @@ class Media3Engine(
+@@ -261,7 +522,9 @@ class Media3Engine(
              .build()
      }
  
@@ -1279,7 +1637,7 @@ index 86fb574..655a2f8 100644
          val renderers = object : DefaultRenderersFactory(context) {
              // Audio sync: the picture follows the audio clock, so shifting the reported clock shifts sound against picture.
              override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink? {
-@@ -286,12 +530,15 @@ class Media3Engine(
+@@ -286,12 +549,15 @@ class Media3Engine(
              .setEnableDecoderFallback(true)
              // FFmpeg audio only when the device has no decoder for the track (AC3/DTS on many TV chips).
              .setExtensionRendererMode(if (s.preferSoftwareAudio) DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER else DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
@@ -1297,7 +1655,7 @@ index 86fb574..655a2f8 100644
              .build()
          val trackSelector = DefaultTrackSelector(context).apply {
              setParameters(buildUponParameters().setTunnelingEnabled(s.tunneling && !s.videoTextureView)) // tunnelling needs a SurfaceView
-@@ -306,7 +553,9 @@ class Media3Engine(
+@@ -306,7 +572,9 @@ class Media3Engine(
              .setWakeMode(C.WAKE_MODE_NETWORK)
              .build()
              .apply {
@@ -1308,7 +1666,13 @@ index 86fb574..655a2f8 100644
                  // shortcut: tunnelled playback reports no frames here, so a TS stream's rate stays unknown with tunnelling on.
                  setVideoFrameMetadataListener { presentationTimeUs, _, format, _ ->
                      if (format.frameRate <= 0) frameRateMeter.onFrame(presentationTimeUs)?.let { fps ->
-@@ -319,18 +568,94 @@ class Media3Engine(
+@@ -314,23 +582,102 @@ class Media3Engine(
+                     }
+                 }
+                 playWhenReady = true
++                volume = volumeGain
+                 addListener(listener)
+             }
      }
  
      /** Rebuilds the player when buffer/decoder/tunneling settings change, resuming the current channel. */
@@ -1376,6 +1740,7 @@ index 86fb574..655a2f8 100644
 +            .apply {
 +                videoChangeFrameRateStrategy = C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF
 +                playWhenReady = true
++                volume = volumeGain
 +                addListener(listener)
 +                addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
 +                    override fun onVideoDecoderInitialized(
@@ -1401,10 +1766,11 @@ index 86fb574..655a2f8 100644
              newSettings.highestQuality != settings.highestQuality
          audioOffsetUs = newSettings.audioOffsetMs * 1_000L
 +        lite?.setAudioOffsetUs(audioOffsetUs)
++        if (newSettings.playerVolume != settings.playerVolume) setPlayerVolume(newSettings.playerVolume)
          settings = newSettings
          if (!needsRebuild) {
              if (prefsChanged) applyPreferences(newSettings)
-@@ -338,10 +663,10 @@ class Media3Engine(
+@@ -338,10 +685,10 @@ class Media3Engine(
          }
          player.removeListener(listener)
          player.release()
@@ -1418,7 +1784,7 @@ index 86fb574..655a2f8 100644
      }
  
      override fun play(
-@@ -360,6 +685,8 @@ class Media3Engine(
+@@ -360,6 +707,8 @@ class Media3Engine(
          surroundChecked = false
          subtitlesChecked = false
          frameRateMeter.reset()
@@ -1427,7 +1793,7 @@ index 86fb574..655a2f8 100644
          if (player.playbackParameters.speed != 1f) player.setPlaybackSpeed(1f) // a film's speed never carries over
          _state.value = PlaybackState(channelKey = channelKey, isBuffering = true)
          startCurrent()
-@@ -370,6 +697,7 @@ class Media3Engine(
+@@ -370,6 +719,7 @@ class Media3Engine(
  
      private fun startCurrent(keepPlace: Boolean = false) {
          val r = request ?: return
@@ -1435,7 +1801,7 @@ index 86fb574..655a2f8 100644
          handingOver = false
          // A film reconnecting mid-way carries on where it was (at its end it starts again, as before).
          val place = if (keepPlace && isFilm() && player.playbackState != Player.STATE_ENDED) player.currentPosition
-@@ -395,6 +723,19 @@ class Media3Engine(
+@@ -395,6 +745,19 @@ class Media3Engine(
          }
          // Rewind live TV: an ordinary live link plays from the buffer once it has a few seconds (else as usual).
          val local = if (bufferable(r)) bufferedLocal?.takeIf { bufferedLink == r.url && liveBuffer?.alive == true } ?: run { startBuffer(r); return } else null
@@ -1455,7 +1821,7 @@ index 86fb574..655a2f8 100644
          val item = MediaItem.Builder()
              .setUri(local ?: r.url)
              .setMimeType(if (local != null) androidx.media3.common.MimeTypes.APPLICATION_M3U8 else r.forcedMime ?: r.manifestMime ?: StreamType.mimeFromUrl(r.url))
-@@ -411,7 +752,8 @@ class Media3Engine(
+@@ -411,7 +774,8 @@ class Media3Engine(
                  }
              }
              .build()
@@ -1465,7 +1831,7 @@ index 86fb574..655a2f8 100644
          r.drm?.let { spec -> val manager = DrmSupport.sessionManager(spec, network); factory.setDrmSessionManagerProvider { manager } }
          val source = factory.createMediaSource(item)
          if (place != null) player.setMediaSource(source, place) else player.setMediaSource(source, /* resetPosition = */ true)
-@@ -482,17 +824,17 @@ class Media3Engine(
+@@ -482,17 +846,17 @@ class Media3Engine(
          if (request == null) return
          val paused = pausedAtMs
          if (paused == null) {
@@ -1486,7 +1852,7 @@ index 86fb574..655a2f8 100644
              }
          }
      }
-@@ -532,6 +874,15 @@ class Media3Engine(
+@@ -532,6 +896,15 @@ class Media3Engine(
      @Volatile var archiveSpan: Pair<Long, Long>? = null
  
      override fun seekInfo(): SeekInfo? {
@@ -1502,7 +1868,7 @@ index 86fb574..655a2f8 100644
          val p = player
          // An archive knows its own span before the player has parsed anything: the bar is there from the
          // first moment of the stretch, so it does not blink away between one stretch and the next.
-@@ -551,6 +902,8 @@ class Media3Engine(
+@@ -551,6 +924,8 @@ class Media3Engine(
  
      override fun seekTo(positionMs: Long) {
          val info = seekInfo() ?: return
@@ -1511,7 +1877,7 @@ index 86fb574..655a2f8 100644
          val target = positionMs.coerceIn(0, info.durationMs)
          if (archiveSpan != null) app.tiviate.data.EventLog.note("Player", "Archive seek ${info.positionMs / 1000}s → ${target / 1000}s of ${info.durationMs / 1000}s")
          // Forward into the live end of a rewind window: back to the live edge (going back always goes back, even in a short window).
-@@ -561,9 +914,9 @@ class Media3Engine(
+@@ -561,9 +936,9 @@ class Media3Engine(
          seekInfo()?.let { seekTo(it.positionMs + deltaMs) }
      }
  
@@ -1523,7 +1889,7 @@ index 86fb574..655a2f8 100644
  
      override fun stop() {
          // Callers may arrive from a background coroutine (e.g. after a playlist sync): the player only runs on its own thread.
-@@ -574,6 +927,8 @@ class Media3Engine(
+@@ -574,6 +949,8 @@ class Media3Engine(
          handingOver = false
          player.stop()
          player.clearMediaItems()
@@ -1532,7 +1898,7 @@ index 86fb574..655a2f8 100644
          _state.value = PlaybackState()
          liveBuffer?.clear()
          bufferedLink = null
-@@ -584,13 +939,32 @@ class Media3Engine(
+@@ -584,13 +961,32 @@ class Media3Engine(
          liveBuffer?.clear()
          player.removeListener(listener)
          player.release()
@@ -1568,7 +1934,7 @@ index 86fb574..655a2f8 100644
          val builder = player.trackSelectionParameters.buildUpon()
          if (option == null) {
              builder.clearOverridesOfType(C.TRACK_TYPE_VIDEO)
-@@ -605,6 +979,21 @@ class Media3Engine(
+@@ -605,6 +1001,21 @@ class Media3Engine(
      fun isAutoQuality(): Boolean = player.trackSelectionParameters.overrides.values.none { it.type == C.TRACK_TYPE_VIDEO }
  
      override fun stats(): PlaybackStats {
@@ -1590,7 +1956,7 @@ index 86fb574..655a2f8 100644
          val v = player.videoFormat
          val a = player.audioFormat
          return PlaybackStats(
-@@ -626,6 +1015,8 @@ class Media3Engine(
+@@ -626,6 +1037,8 @@ class Media3Engine(
          (f.codecs?.substringBefore('.')?.takeIf { it.isNotBlank() } ?: f.sampleMimeType?.substringAfter('/') ?: "?").uppercase(Locale.ROOT)
  
      override fun selectAudio(option: TrackOption) {
@@ -1599,7 +1965,7 @@ index 86fb574..655a2f8 100644
          val group = player.currentTracks.groups.getOrNull(option.groupIndex) ?: return
          player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
              .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
-@@ -634,6 +1025,8 @@ class Media3Engine(
+@@ -634,6 +1047,8 @@ class Media3Engine(
      }
  
      override fun selectText(option: TrackOption?) {
@@ -1608,7 +1974,7 @@ index 86fb574..655a2f8 100644
          val builder = player.trackSelectionParameters.buildUpon()
          if (option == null) {
              builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-@@ -645,9 +1038,13 @@ class Media3Engine(
+@@ -645,9 +1060,13 @@ class Media3Engine(
          player.trackSelectionParameters = builder.build()
      }
  
@@ -1624,7 +1990,7 @@ index 86fb574..655a2f8 100644
      }
  
      private fun options(type: Int): List<TrackOption> {
-@@ -700,6 +1097,18 @@ class Media3Engine(
+@@ -700,6 +1119,18 @@ class Media3Engine(
              .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS)
              .setConstantBitrateSeekingEnabled(true)
  
@@ -1643,7 +2009,7 @@ index 86fb574..655a2f8 100644
          private val SOFTWARE_FIRST = MediaCodecSelector { mimeType, secure, tunneling ->
              MediaCodecUtil.getDecoderInfos(mimeType, secure, tunneling).sortedBy { it.hardwareAccelerated }
          }
-@@ -739,3 +1148,30 @@ internal fun autoSubtitles(audioLanguage: String?, enabled: Boolean, forAll: Boo
+@@ -739,3 +1170,30 @@ internal fun autoSubtitles(audioLanguage: String?, enabled: Boolean, forAll: Boo
  /** Which subtitle track: English first, then one without a language; none otherwise. */
  internal fun pickSubtitle(languages: List<String?>): Int? =
      languages.indexOfFirst(::isEnglish).takeIf { it >= 0 } ?: languages.indexOfFirst { it == null || it == "und" }.takeIf { it >= 0 }
@@ -1695,6 +2061,78 @@ index 04b62af..8374291 100644
      /** Null for ordinary live channels, which can't be moved through. */
      fun seekInfo(): SeekInfo?
      fun seekTo(positionMs: Long)
+diff --git a/app/src/main/java/app/tiviate/player/PlayerController.kt b/app/src/main/java/app/tiviate/player/PlayerController.kt
+index 3de5dce..71efe9a 100644
+--- a/app/src/main/java/app/tiviate/player/PlayerController.kt
++++ b/app/src/main/java/app/tiviate/player/PlayerController.kt
+@@ -67,6 +67,16 @@ class PlayerController(
+     /** Channels whose own link failed, and the copy that took over: later tunes go straight to it (until Home or "Try again"). */
+     private val movedTo = HashMap<Long, PlaylistChannel>()
+ 
++    /**
++     * Tiviate Mod: accounts that just refused to play (busy on another device, access denied), until when: every
++     * channel of theirs goes straight to a backup account meanwhile. Accounts the provider says are expired, banned
++     * or disabled ([AccountExpiry.unusable]) are skipped the same way.
++     */
++    private val downUntil = HashMap<Long, Long>()
++
++    private fun accountDown(playlistId: Long): Boolean =
++        (downUntil[playlistId]?.let { it > System.currentTimeMillis() } == true) || playlistId in app.tiviate.data.AccountExpiry.unusable.value
++
+     private var historyJob: Job? = null
+ 
+     /** A programme playing from the channel's archive (catch-up). */
+@@ -176,8 +186,21 @@ class PlayerController(
+         engineOrNull?.archiveSpan = null
+         vodActive = false
+         resetChain()
+-        val copy = movedTo[channel.id]?.takeIf { settings.failoverToOtherPlaylists && allowed(it.channel) }
+-        if (copy != null) playCopy(copy) else playOwn(channel, playlistUserAgent)
++        val copy = movedTo[channel.id]?.takeIf { settings.failoverToOtherPlaylists && allowed(it.channel) && !accountDown(it.playlist.id) }
++        when {
++            copy != null -> playCopy(copy)
++            // Tiviate Mod: this account can't play now: straight to the first backup account that has the channel.
++            settings.failoverToOtherPlaylists && accountDown(channel.playlistId) -> {
++                _playingFrom.value = null
++                scope.launch {
++                    val backup = runCatching { channels.elsewhere(channel) }.getOrDefault(emptyList())
++                        .firstOrNull { allowed(it.channel) && !accountDown(it.playlist.id) }
++                    if (_current.value?.id != channel.id) return@launch // another channel meanwhile
++                    if (backup != null) playCopy(backup) else playOwn(channel, playlistUserAgent)
++                }
++            }
++            else -> playOwn(channel, playlistUserAgent)
++        }
+         scope.launch { settingsStore.update { it.copy(lastChannelKey = channel.stableKey) } }
+         trackHistory(channel)
+         followRow(channel)
+@@ -237,13 +260,17 @@ class PlayerController(
+         if (vodActive || _catchup.value != null || !settings.failoverToOtherPlaylists) return false
+         val from = _playingFrom.value
+         if (from == null) ownIssue = issue
++        // Tiviate Mod: an account that refuses (busy, denied) is skipped for 10 minutes on every channel.
++        if (issue == PlaybackIssue.ACCOUNT_BUSY || issue == PlaybackIssue.ACCESS_DENIED) {
++            downUntil[from?.playlist?.id ?: own.playlistId] = System.currentTimeMillis() + 10 * 60_000L
++        }
+         attempts += listOfNotNull(from?.playlist?.name, detail).joinToString(": ")
+         val started = engine.startCount
+         scope.launch {
+             val sibling = if (settings.repeatsAsSources && settings.failoverWithinPlaylist) runCatching { channels.siblingSources(own) }.getOrDefault(emptyList())
+                 .firstOrNull { it.channel.streamUrl !in tried && allowed(it.channel) } else null
+             val next = runCatching { channels.elsewhere(own) }.getOrDefault(emptyList())
+-                .firstOrNull { it.channel.streamUrl !in tried && allowed(it.channel) }?.takeIf { copies < MAX_COPIES }
++                .firstOrNull { it.channel.streamUrl !in tried && allowed(it.channel) && !accountDown(it.playlist.id) }?.takeIf { copies < MAX_COPIES }
+             val e = engineOrNull ?: return@launch
+             if (e.startCount != started || e.state.value.channelKey == null) return@launch // a tune, retry or stop came first
+             when {
+@@ -266,6 +293,7 @@ class PlayerController(
+         if (own == null || vodActive || _catchup.value != null) return engine.retryNow()
+         resetChain()
+         movedTo.remove(own.id)
++        downUntil.remove(own.playlistId) // "Try again": the own account gets its chance again
+         if (engine.state.value.channelKey == own.stableKey) {
+             _playingFrom.value = null
+             markTried(own.streamUrl)
 diff --git a/app/src/main/java/app/tiviate/player/VideoLayerView.kt b/app/src/main/java/app/tiviate/player/VideoLayerView.kt
 new file mode 100644
 index 0000000..1a7a490
@@ -1845,10 +2283,10 @@ index 0000000..1a7a490
 +}
 diff --git a/app/src/main/java/app/tiviate/player/VlcPlayback.kt b/app/src/main/java/app/tiviate/player/VlcPlayback.kt
 new file mode 100644
-index 0000000..50eb77a
+index 0000000..b7037ec
 --- /dev/null
 +++ b/app/src/main/java/app/tiviate/player/VlcPlayback.kt
-@@ -0,0 +1,158 @@
+@@ -0,0 +1,160 @@
 +package app.tiviate.player
 +
 +import android.content.Context
@@ -1957,6 +2395,8 @@ index 0000000..50eb77a
 +    }
 +
 +    fun pause() = mp.pause()
++    /** 0..100. */
++    fun setVolume(percent: Int) { mp.setVolume(percent.coerceIn(0, 100)) }
 +    fun resume() = mp.play()
 +
 +    fun stop() {
@@ -2556,10 +2996,10 @@ index 0000000..e87cc50
 +}
 diff --git a/app/src/main/java/app/tiviate/player/lite/LitePlayer.java b/app/src/main/java/app/tiviate/player/lite/LitePlayer.java
 new file mode 100644
-index 0000000..d906e5d
+index 0000000..b20aebf
 --- /dev/null
 +++ b/app/src/main/java/app/tiviate/player/lite/LitePlayer.java
-@@ -0,0 +1,995 @@
+@@ -0,0 +1,1008 @@
 +package app.tiviate.player.lite;
 +
 +import android.media.AudioAttributes;
@@ -2673,6 +3113,11 @@ index 0000000..d906e5d
 +
 +    /** Sound against picture (+ = sound later), as the app's audio delay setting. */
 +    public void setAudioOffsetUs(long us) { audioOffsetUs = us; }
++
++    private volatile float volume = 1f;
++
++    /** The player's own volume (gain 0..1), within the box's and the TV's. */
++    public void setVolume(float gain) { volume = Math.max(0f, Math.min(1f, gain)); }
 +
 +    // ---------------------------------------------------------------- control
 +
@@ -3312,6 +3757,7 @@ index 0000000..d906e5d
 +            AudioTimestamp ts = new AudioTimestamp();
 +            int pendingOut = -1;
 +            ByteBuffer pendingPcm = null;
++            float appliedVolume = -1f;
 +            outputStarted = false;
 +            try {
 +                while (!stopping) {
@@ -3384,6 +3830,7 @@ index 0000000..d906e5d
 +                            outRate = rate;
 +                            outChannels = ch;
 +                            track = openTrack(rate, ch);
++                            appliedVolume = -1f;
 +                            framesWritten = 0;
 +                            anchorFrames = 0;
 +                            anchorUs = Long.MIN_VALUE;
@@ -3449,6 +3896,12 @@ index 0000000..d906e5d
 +                        post(() -> { if (session == this) events.onBuffering(false); });
 +                    }
 +                    if (pendingOut >= 0 && out < 0) Thread.sleep(trackPlaying && !paused && !buffering ? 2 : 10);
++
++                    // The player's own volume.
++                    if (track != null && appliedVolume != volume) {
++                        appliedVolume = volume;
++                        track.setVolume(appliedVolume);
++                    }
 +
 +                    // Pause and resume.
 +                    if (track != null && trackPlaying) {
@@ -4541,10 +4994,10 @@ index 0000000..cfe362f
 +    @Override public String toString() { return width + "x" + height + " par " + pixelRatio; }
 +}
 diff --git a/app/src/main/java/app/tiviate/ui/AppRoot.kt b/app/src/main/java/app/tiviate/ui/AppRoot.kt
-index 2fae78c..d1b4fe3 100644
+index 2fae78c..ed2e7a2 100644
 --- a/app/src/main/java/app/tiviate/ui/AppRoot.kt
 +++ b/app/src/main/java/app/tiviate/ui/AppRoot.kt
-@@ -87,11 +87,21 @@ fun AppRoot() {
+@@ -87,11 +87,30 @@ fun AppRoot() {
          }
      }
  
@@ -4555,9 +5008,18 @@ index 2fae78c..d1b4fe3 100644
 +        if (vpn.autoConnect && vpn.user.isNotBlank() && app.tiviate.vpn.PiaVpn.permissionIntent(context) == null &&
 +            app.tiviate.vpn.PiaVpn.status.value.state != app.tiviate.vpn.PiaVpn.State.ON
 +        ) {
-+            graph.appScope.launch { app.tiviate.vpn.PiaVpn.connect(context, graph.http) }
++            graph.appScope.launch {
++                // Tiviate Mod: where the connection is, for the weather, before the VPN says another country.
++                if (graph.settings.settings.first().clockWeather) app.tiviate.data.Weather.rememberConnection(context, graph.http)
++                app.tiviate.vpn.PiaVpn.connect(context, graph.http)
++            }
 +        }
 +    }
++
++    // Tiviate Mod: the weather beside the clock, kept fresh while it's turned on.
++    LaunchedEffect(Unit) { graph.appScope.launch { app.tiviate.data.Weather.run(context.applicationContext, graph.http, graph.settings.settings) } }
++    // Tiviate Mod: the accounts' expiry and state (side menu, and the player's backup accounts).
++    LaunchedEffect(Unit) { graph.appScope.launch { app.tiviate.data.AccountExpiry.run(graph) } }
 +
 +    // Tiviate Mod: every time the app starts, is there a newer build on GitHub Releases?
      LaunchedEffect(Unit) {
@@ -4568,7 +5030,7 @@ index 2fae78c..d1b4fe3 100644
              graph.settings.update { it.copy(lastUpdateCheck = now) }
              val latest = app.tiviate.data.update.UpdateChecker.latest(graph.http)
              if (latest != null && app.tiviate.data.update.UpdateChecker.shouldOffer(latest.version, app.tiviate.BuildConfig.VERSION_NAME, s.skippedUpdate)) {
-@@ -161,6 +171,14 @@ fun AppRoot() {
+@@ -161,6 +180,14 @@ fun AppRoot() {
              }
              // Parental control: a locked channel waits for the PIN; locked Settings open only with it.
              val appSettings by graph.settings.settings.collectAsState(initial = app.tiviate.data.AppSettings())
@@ -4583,7 +5045,7 @@ index 2fae78c..d1b4fe3 100644
              val pinRequest by graph.player.pinRequest.collectAsState()
              val unlocked by graph.player.unlocked.collectAsState()
              // "Stay unlocked: Ask every time": back on the live screens, the PIN is needed again (Settings' own screens keep it).
-@@ -229,7 +247,11 @@ fun AppRoot() {
+@@ -229,7 +256,11 @@ fun AppRoot() {
                  Screen.Welcome -> WelcomeScreen()
                  is Screen.AddPlaylist -> AddPlaylistScreen(screen.type, screen.editId)
                  is Screen.Syncing -> SyncingScreen(screen.playlistId, screen.isEdit)
@@ -4633,11 +5095,149 @@ index 65cfbba..7415ada 100644
          })
          status?.let { Text(it, modifier = Modifier.testTag("phone_status"), style = TextStyle(color = Tokens.Cyan, fontSize = Tokens.CaptionSize, fontWeight = FontWeight.SemiBold)) }
      }
+diff --git a/app/src/main/java/app/tiviate/ui/components/Time.kt b/app/src/main/java/app/tiviate/ui/components/Time.kt
+index ce1da81..ed2dce2 100644
+--- a/app/src/main/java/app/tiviate/ui/components/Time.kt
++++ b/app/src/main/java/app/tiviate/ui/components/Time.kt
+@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.height
+ import androidx.compose.foundation.layout.size
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.LaunchedEffect
++import androidx.compose.runtime.collectAsState
++import androidx.compose.material.icons.rounded.Shield
+ import androidx.compose.runtime.getValue
+ import androidx.compose.runtime.mutableLongStateOf
+ import androidx.compose.runtime.remember
+@@ -68,7 +70,41 @@ fun Clock(style: TextStyle, modifier: Modifier = Modifier) {
+     } else {
+         formatTime(now)
+     }
+-    Text(text, style = style.copy(fontSize = style.fontSize * scale), modifier = modifier)
++    val shown = style.copy(fontSize = style.fontSize * scale)
++    // Tiviate Mod: the VPN's status and the weather can sit beside the time.
++    val vpnOn = app.tiviate.ui.theme.ThemeState.clockVpn
++    val weatherOn = app.tiviate.ui.theme.ThemeState.clockWeather
++    if (!vpnOn && !weatherOn) { Text(text, style = shown, modifier = modifier); return }
++    androidx.compose.foundation.layout.Row(
++        modifier,
++        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
++        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp),
++    ) {
++        if (vpnOn) {
++            val vpn by app.tiviate.vpn.PiaVpn.status.collectAsState()
++            val (tint, label) = when (vpn.state) {
++                app.tiviate.vpn.PiaVpn.State.ON -> androidx.compose.ui.graphics.Color(0xFF45D483) to (vpn.region ?: "VPN")
++                app.tiviate.vpn.PiaVpn.State.CONNECTING -> androidx.compose.ui.graphics.Color(0xFFFFC23D) to "VPN…"
++                app.tiviate.vpn.PiaVpn.State.ERROR -> androidx.compose.ui.graphics.Color(0xFFFF5A5A) to "VPN"
++                app.tiviate.vpn.PiaVpn.State.OFF -> Tokens.TextSecondary to "VPN off"
++            }
++            androidx.compose.foundation.layout.Row(
++                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
++                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(5.dp),
++            ) {
++                androidx.tv.material3.Icon(
++                    androidx.compose.material.icons.Icons.Rounded.Shield, contentDescription = null, tint = tint,
++                    modifier = Modifier.size(with(androidx.compose.ui.platform.LocalDensity.current) { shown.fontSize.toDp() }),
++                )
++                Text(label, style = shown.copy(color = tint, fontSize = shown.fontSize * 0.8f), maxLines = 1)
++            }
++        }
++        if (weatherOn) {
++            val w by app.tiviate.data.Weather.now.collectAsState()
++            w?.let { Text(app.tiviate.data.Weather.symbol(it.code, it.day) + " " + it.temperature + it.unit, style = shown) }
++        }
++        Text(text, style = shown)
++    }
+ }
+ 
+ /** Whole minutes until [stopMs], rounded up ("34 min left"). */
+diff --git a/app/src/main/java/app/tiviate/ui/components/TiviateMark.kt b/app/src/main/java/app/tiviate/ui/components/TiviateMark.kt
+new file mode 100644
+index 0000000..9da4664
+--- /dev/null
++++ b/app/src/main/java/app/tiviate/ui/components/TiviateMark.kt
+@@ -0,0 +1,68 @@
++package app.tiviate.ui.components
++
++import androidx.compose.foundation.Canvas
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.size
++import androidx.compose.runtime.Composable
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.geometry.CornerRadius
++import androidx.compose.ui.geometry.Offset
++import androidx.compose.ui.graphics.Brush
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.graphics.Path
++import androidx.compose.ui.graphics.StrokeJoin
++import androidx.compose.ui.graphics.drawscope.Stroke
++import androidx.compose.ui.text.TextStyle
++import androidx.compose.ui.text.font.FontWeight
++import androidx.compose.ui.unit.Dp
++import androidx.compose.ui.unit.TextUnit
++import androidx.compose.ui.unit.dp
++import androidx.tv.material3.Text
++
++/** Tiviate Mod: the colours of the dark app icon and its banner. */
++object TiviateBrand {
++    val Tile = Color(0xFF0B0E13)
++    val TileEdge = Color(0xFF1A1F27)
++    val PlayTop = Color(0xFF45C6FA)
++    val PlayBottom = Color(0xFF2167E8)
++    val Wordmark = Brush.horizontalGradient(listOf(Color(0xFFEAF6FF), Color(0xFF3CD3EA)))
++}
++
++/**
++ * Tiviate Mod: the app's mark, drawn like the dark app icon: a near-black rounded tile with a blue play triangle.
++ * Drawn, not a picture: sharp at every size and nothing to load.
++ */
++@Composable
++fun TiviateMark(size: Dp, modifier: Modifier = Modifier) {
++    Canvas(modifier.size(size)) {
++        val w = this.size.width
++        val r = w * 0.22f
++        drawRoundRect(TiviateBrand.Tile, cornerRadius = CornerRadius(r, r))
++        drawRoundRect(TiviateBrand.TileEdge, cornerRadius = CornerRadius(r, r), style = Stroke(width = w * 0.015f))
++        // The play triangle, its corners rounded by a round-joined outline of the same colour.
++        val left = w * 0.34f
++        val top = w * 0.26f
++        val bottom = w * 0.74f
++        val tip = w * 0.76f
++        val path = Path().apply {
++            moveTo(left, top)
++            lineTo(tip, w * 0.5f)
++            lineTo(left, bottom)
++            close()
++        }
++        val brush = Brush.linearGradient(listOf(TiviateBrand.PlayTop, TiviateBrand.PlayBottom), start = Offset(left, top), end = Offset(tip, bottom))
++        drawPath(path, brush)
++        drawPath(path, brush, style = Stroke(width = w * 0.07f, join = StrokeJoin.Round))
++    }
++}
++
++/** Tiviate Mod: the mark with the name beside it, as on the TV banner. */
++@Composable
++fun TiviateLogo(markSize: Dp, textSize: TextUnit, modifier: Modifier = Modifier, name: String = "Tiviate") {
++    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(markSize * 0.3f)) {
++        TiviateMark(markSize)
++        Text(name, style = TextStyle(brush = TiviateBrand.Wordmark, fontSize = textSize, fontWeight = FontWeight.Bold))
++    }
++}
 diff --git a/app/src/main/java/app/tiviate/ui/guide/GuideSideNav.kt b/app/src/main/java/app/tiviate/ui/guide/GuideSideNav.kt
-index eab4f2b..245fef1 100644
+index eab4f2b..6ed0bc2 100644
 --- a/app/src/main/java/app/tiviate/ui/guide/GuideSideNav.kt
 +++ b/app/src/main/java/app/tiviate/ui/guide/GuideSideNav.kt
-@@ -38,6 +38,7 @@ import androidx.compose.runtime.Composable
+@@ -28,6 +28,7 @@ import androidx.compose.foundation.background
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.Column
+ import androidx.compose.foundation.layout.Spacer
++import androidx.compose.foundation.layout.height
+ import androidx.compose.foundation.layout.fillMaxHeight
+ import androidx.compose.foundation.layout.fillMaxWidth
+ import androidx.compose.foundation.layout.padding
+@@ -38,6 +39,7 @@ import androidx.compose.runtime.Composable
  import androidx.compose.runtime.LaunchedEffect
  import androidx.compose.runtime.remember
  import androidx.compose.runtime.getValue
@@ -4645,7 +5245,7 @@ index eab4f2b..245fef1 100644
  import androidx.compose.runtime.setValue
  import androidx.compose.ui.Modifier
  import androidx.compose.ui.focus.FocusRequester
-@@ -263,6 +264,11 @@ fun NavRail(
+@@ -263,6 +265,11 @@ fun NavRail(
      /** Right: by default the groups beside it ([onTv]). */
      onRight: () -> Unit = onTv,
  ) {
@@ -4657,7 +5257,37 @@ index eab4f2b..245fef1 100644
      val search = remember { FocusRequester() }
      val tv = remember { FocusRequester() }
      val settings = remember { FocusRequester() }
-@@ -285,27 +291,34 @@ fun NavRail(
+@@ -280,32 +287,63 @@ fun NavRail(
+             .testTag("guide_rail"),
+         verticalArrangement = Arrangement.spacedBy(8.dp),
+     ) {
+-        Text(t("Tiviate"), modifier = Modifier.padding(start = 14.dp, bottom = 20.dp), style = TextStyle(brush = Tokens.BrandGradient, fontSize = Tokens.TitleSize, fontWeight = FontWeight.Bold))
++        // Tiviate Mod: the logo as on the dark app icon and its banner.
++        app.tiviate.ui.components.TiviateLogo(28.dp, Tokens.TitleSize, Modifier.padding(start = 12.dp, bottom = if (prefs.menuExpiry) 4.dp else 20.dp))
++        // Tiviate Mod: the account that runs out soonest (orange in its last two weeks, red in its last three days).
++        if (prefs.menuExpiry) {
++            val soonest by app.tiviate.data.AccountExpiry.soonest.collectAsState()
++            soonest?.let { s ->
++                val days = Math.floorDiv(s.atMs - System.currentTimeMillis(), 86_400_000L).toInt()
++                val colour = when {
++                    days < 3 -> Color(0xFFFF5A5A)
++                    days < 14 -> Color(0xFFFF9A3C)
++                    else -> Tokens.TextSecondary
++                }
++                val date = java.text.SimpleDateFormat("d MMM", java.util.Locale.getDefault()).format(java.util.Date(s.atMs))
++                val left = when {
++                    days < 0 -> t("expired")
++                    days == 0 -> t("last day")
++                    days == 1 -> t("1 day left")
++                    else -> app.tiviate.ui.tf("%d days left", days)
++                }
++                Column(Modifier.padding(start = 14.dp, bottom = 16.dp)) {
++                    Text(s.playlistName, maxLines = 1, style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize))
++                    Text(app.tiviate.ui.tf("Expires %s", date) + " · " + left, maxLines = 1, style = TextStyle(color = colour, fontSize = Tokens.CaptionSize, fontWeight = FontWeight.SemiBold))
++                }
++            } ?: Spacer(Modifier.height(16.dp))
++        }
+         // Up/Down stay inside the menu (the groups column beside it would otherwise be "closer").
          RailRow(Icons.Rounded.Search, t("Search"), "rail_search", onSearch, Modifier.focusRequester(search).focusProperties { up = FocusRequester.Cancel; down = tv })
          val sports = remember { FocusRequester() }
          val recordings = remember { FocusRequester() }
@@ -4903,7 +5533,7 @@ index 42e3f2c..656a773 100644
  
  /**
 diff --git a/app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt b/app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt
-index 56d31d3..3b08a4d 100644
+index 56d31d3..8c0ac71 100644
 --- a/app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt
 +++ b/app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt
 @@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.MoreHoriz
@@ -4930,7 +5560,7 @@ index 56d31d3..3b08a4d 100644
                  Section.REMOTE -> RemoteSection()
                  Section.RECORDING -> RecordingSection()
                  Section.PARENTAL -> ParentalSection()
-@@ -480,6 +483,16 @@ private fun GeneralSection() {
+@@ -480,6 +483,20 @@ private fun GeneralSection() {
      }
      SectionColumn {
          Heading(t("General"))
@@ -4943,11 +5573,15 @@ index 56d31d3..3b08a4d 100644
 +                update { it.copy(simpleBannerSec = app.tiviate.data.SIMPLE_BANNER_SECONDS.after(it.simpleBannerSec)) }
 +            }
 +            Caption(t("How long the channel's name stays on screen after changing channel or pressing OK. Both can also be changed from the phone, while simple mode is on."))
++            ValueRow(t("Simple mode volume (Left / Right)"), settings.simpleVolume.label, "setting_simple_volume") {
++                update { it.copy(simpleVolume = app.tiviate.data.VolumeMode.entries.after(it.simpleVolume)) }
++            }
++            Caption(t("Automatic: the box's volume when it has its own, else Tiviate's own volume. TV volume: sent to the TV over HDMI-CEC when the box's volume is fixed (needs CEC volume control on in the box's settings)."))
 +        }
          ValueRow(t("Language"), settings.language?.let { tag -> app.tiviate.ui.I18n.LANGUAGES.firstOrNull { it.first == tag }?.second } ?: t("TV's language"), "setting_language") { pickLanguage = true }
          ToggleRow(t("Open last channel fullscreen on start"), settings.startFullscreen, { update { it.copy(startFullscreen = !it.startFullscreen) } }, tag = "setting_start_fullscreen")
          // Phones upright (GitHub discussion #42): the last channel plays below the list; a TV always resumes it.
-@@ -801,7 +814,7 @@ private fun PlaylistsSection() {
+@@ -801,7 +818,7 @@ private fun PlaylistsSection() {
                  val organiser = remember(active) {
                      app.tiviate.data.PhoneOrganiser(
                          graph.channels, active,
@@ -4956,7 +5590,7 @@ index 56d31d3..3b08a4d 100644
                          restore = { json ->
                              require(org.json.JSONObject(json).optString("app") == "Tiviate") { "Not a Tiviate backup" }
                              graph.appScope.launch {
-@@ -810,6 +823,14 @@ private fun PlaylistsSection() {
+@@ -810,6 +827,14 @@ private fun PlaylistsSection() {
                              }
                          },
                          addGuide = { url -> graph.playlists.addEpgSource(url) },
@@ -4971,7 +5605,7 @@ index 56d31d3..3b08a4d 100644
                      )
                  }
                  app.tiviate.ui.components.PhonePanel(app.tiviate.data.PhoneLink.Form.ORGANISE, onReceive = {}, Modifier.fillMaxWidth(), onAsk = organiser::answer)
-@@ -955,13 +976,16 @@ private fun GuideSection() {
+@@ -955,13 +980,16 @@ private fun GuideSection() {
          }
          return
      }
@@ -4990,7 +5624,7 @@ index 56d31d3..3b08a4d 100644
                  Text(XtreamUrls.redact(s.url), maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize))
                  Caption(s.lastSyncAt?.let { tf("Updated %s", DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it))) } ?: t("Not updated yet"))
                  s.lastError?.let { Text(t(it), style = TextStyle(color = Tokens.Danger, fontSize = Tokens.CaptionSize)) } // known errors are translated
-@@ -979,8 +1003,16 @@ private fun GuideSection() {
+@@ -979,8 +1007,16 @@ private fun GuideSection() {
                  }
                  Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                      if (!renaming) ActionButton(t("Rename"), { renaming = true }, tag = "epg_rename_${s.id}")
@@ -5008,7 +5642,7 @@ index 56d31d3..3b08a4d 100644
                          ActionButton(t("Move up"), { scope.launch { graph.playlists.moveEpgSource(s.id, up = true) } }, tag = "epg_up_${s.id}")
                          ActionButton(t("Move down"), { scope.launch { graph.playlists.moveEpgSource(s.id, up = false) } }, tag = "epg_down_${s.id}")
                      }
-@@ -997,7 +1029,7 @@ private fun GuideSection() {
+@@ -997,7 +1033,7 @@ private fun GuideSection() {
                  if (!updating) graph.appScope.launch { runCatching { graph.playlists.refreshGuide(pid) } }
              }, primary = true, tag = "epg_refresh")
          }
@@ -5017,7 +5651,7 @@ index 56d31d3..3b08a4d 100644
          settings.activePlaylistId?.let { pid ->
              Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                  ActionButton(if (unguided == null) t("Channels without a guide") else t("Hide the list"), {
-@@ -1100,6 +1132,97 @@ private fun SportsSection() {
+@@ -1100,6 +1136,97 @@ private fun SportsSection() {
      }
  }
  
@@ -5115,7 +5749,7 @@ index 56d31d3..3b08a4d 100644
  @Composable
  private fun PlayerSection() {
      val graph = LocalGraph.current
-@@ -1116,6 +1239,8 @@ private fun PlayerSection() {
+@@ -1116,6 +1243,8 @@ private fun PlayerSection() {
              }
          }
          Caption(t("A bigger buffer helps if channels often pause to load; a smaller one changes channels faster on a good connection."))
@@ -5124,7 +5758,39 @@ index 56d31d3..3b08a4d 100644
          ToggleRow(t("Prefer software video decoder"), settings.preferSoftwareDecoder, { update { it.copy(preferSoftwareDecoder = !it.preferSoftwareDecoder) } }, tag = "setting_software")
          ToggleRow(t("Prefer software audio decoder"), settings.preferSoftwareAudio, { update { it.copy(preferSoftwareAudio = !it.preferSoftwareAudio) } }, tag = "setting_software_audio")
          Caption(t("Turn on if a channel plays without sound or the sound stutters."))
-@@ -1288,6 +1413,10 @@ private fun AppearanceSection() {
+@@ -1149,6 +1278,7 @@ private fun PlayerSection() {
+         ToggleRow(t("Multi-view: one big picture and three small"), settings.multiViewBig, { update { it.copy(multiViewBig = !it.multiViewBig) } }, tag = "setting_multiview_big")
+         Caption(t("Off: four pictures of the same size."))
+         ToggleRow(t("Play from another playlist when a channel can't play"), settings.failoverToOtherPlaylists, { update { it.copy(failoverToOtherPlaylists = !it.failoverToOtherPlaylists) } }, tag = "setting_failover")
++        Caption(t("Backup order: your playlists' order (Settings → Playlists, Move up / Move down). An account that's busy on another device or refuses is skipped for 10 minutes; one that has expired is skipped until it's renewed."))
+         ToggleRow(t("Play a channel's repeats as its sources"), settings.repeatsAsSources, { update { it.copy(repeatsAsSources = !it.repeatsAsSources) } }, tag = "setting_repeats_as_sources")
+         Caption(t("Multi-source lists (one channel listed with several links) show one row; the player's Sources option picks a link."))
+         // Only with repeats as sources: the player looks up a channel's other links then.
+@@ -1274,6 +1404,23 @@ private fun AppearanceSection() {
+         ValueRow(t("Clock size"), settings.clockSize.label, "setting_clock_size") { update { it.copy(clockSize = app.tiviate.data.ClockSize.entries.after(it.clockSize)) } }
+         ToggleRow(t("Show the date"), settings.clockShowDate, { update { it.copy(clockShowDate = !it.clockShowDate) } }, tag = "setting_clock_date")
+         ValueRow(t("Clock on the video"), settings.clockCorner.label, "setting_clock_corner") { update { it.copy(clockCorner = app.tiviate.data.ClockCorner.entries.after(it.clockCorner)) } }
++        // Tiviate Mod: the VPN's status and the weather beside the clock.
++        ToggleRow(t("Show the VPN's status"), settings.clockVpn, { update { it.copy(clockVpn = !it.clockVpn) } }, tag = "setting_clock_vpn")
++        val askLocation = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
++        val ctx = androidx.compose.ui.platform.LocalContext.current
++        ToggleRow(t("Show the weather"), settings.clockWeather, {
++            val turningOn = !settings.clockWeather
++            update { it.copy(clockWeather = turningOn) }
++            if (turningOn && settings.weatherTown.isNullOrBlank() && !app.tiviate.data.Weather.locationAllowed(ctx)) {
++                runCatching { askLocation.launch(android.Manifest.permission.ACCESS_COARSE_LOCATION) }
++            }
++        }, tag = "setting_clock_weather")
++        if (settings.clockWeather) {
++            var town by remember(settings.weatherTown) { mutableStateOf(settings.weatherTown.orEmpty()) }
++            TvTextField(t("Weather for (town, optional)"), town, { town = it }, tag = "setting_weather_town", hint = t("Empty: where the box is"))
++            ActionButton(t("Save town"), { update { it.copy(weatherTown = town.trim().ifEmpty { null }) } })
++            Caption(t("Empty: the weather is for where the box is (its location, or else its internet connection). A town typed here always wins."))
++        }
+         Heading(t("Groups list"))
+         ToggleRow(t("Show \"All channels\""), settings.showAllChannels, { update { it.copy(showAllChannels = !it.showAllChannels) } }, tag = "setting_show_all")
+         ToggleRow(t("Show \"Favorites\""), settings.showFavoritesGroup, { update { it.copy(showFavoritesGroup = !it.showFavoritesGroup) } }, tag = "setting_show_favorites")
+@@ -1288,6 +1435,12 @@ private fun AppearanceSection() {
              val nav = LocalNavigator.current
              ActionButton(t("Manage groups"), { nav.push(Screen.ManageGroups(pid)) }, tag = "setting_manage_groups")
          }
@@ -5132,19 +5798,22 @@ index 56d31d3..3b08a4d 100644
 +        ToggleRow(t("Show Sports"), !settings.hideSports, { update { it.copy(hideSports = !it.hideSports) } }, tag = "setting_menu_sports")
 +        ToggleRow(t("Show Movies & Series"), !settings.hideLibrary, { update { it.copy(hideLibrary = !it.hideLibrary) } }, tag = "setting_menu_library")
 +        ToggleRow(t("Show Recordings"), !settings.hideRecordings, { update { it.copy(hideRecordings = !it.hideRecordings) } }, tag = "setting_menu_recordings")
++        ToggleRow(t("Show when the account runs out"), settings.menuExpiry, { update { it.copy(menuExpiry = !it.menuExpiry) } }, tag = "setting_menu_expiry")
++        Caption(t("With several accounts, the one that runs out soonest."))
          Heading(t("Screens"))
          ToggleRow(t("TV guide over the full-screen video"), settings.guideOverlay, { update { it.copy(guideOverlay = !it.guideOverlay) } }, tag = "setting_guide_overlay")
          ToggleRow(t("Channel list with a small video window"), settings.listPreview, { update { it.copy(listPreview = !it.listPreview) } }, tag = "setting_list_preview")
-@@ -1352,7 +1481,7 @@ private fun OtherSection() {
+@@ -1352,7 +1505,8 @@ private fun OtherSection() {
  @Composable
  private fun AboutSection() {
      SectionColumn {
 -        Heading("Tiviate ${BuildConfig.VERSION_NAME}")
++        if (IS_MOD) app.tiviate.ui.components.TiviateLogo(40.dp, Tokens.TitleSize, Modifier.padding(bottom = 4.dp), name = "Tiviate Mod")
 +        Heading((if (IS_MOD) "Tiviate Mod " else "Tiviate ") + BuildConfig.VERSION_NAME)
          Caption(t("A player for your own IPTV playlists. Tiviate doesn't provide any channels or content."))
          // Who made it.
          Row(
-@@ -1369,6 +1498,21 @@ private fun AboutSection() {
+@@ -1369,6 +1523,21 @@ private fun AboutSection() {
                  Caption(tf("Source code and updates: %s", PROJECT_URL))
              }
          }
@@ -5166,7 +5835,7 @@ index 56d31d3..3b08a4d 100644
          if (BuildConfig.SELF_UPDATE) UpdateRows()
          SupportRows()
          Text(t("Licence: GNU GPL v3.0"), style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize))
-@@ -1378,6 +1522,7 @@ private fun AboutSection() {
+@@ -1378,6 +1547,7 @@ private fun AboutSection() {
          ActionButton(t("Send logs"), { scope.launch { if (!app.tiviate.data.Logs.share(context)) logNote = t("No app on this device can receive the log.") } }, tag = "about_send_logs")
          Caption(logNote ?: t("Shares Tiviate's recent log as a text file for a bug report. Links are cut down to their server name and logins are taken out."))
          // Owner (4 Dec 2026): a report straight to the developer, also from a TV with no app to share to (GitHub #31).
@@ -5174,7 +5843,7 @@ index 56d31d3..3b08a4d 100644
          if (app.tiviate.data.Reports.available) {
              val graph = LocalGraph.current
              val settings by graph.settings.screenSettings.collectAsStateWithLifecycle(AppSettings())
-@@ -1446,6 +1591,9 @@ const val UPI_URI = "upi://pay?pa=$UPI_ID&pn=Amit%20Kumar&cu=INR"
+@@ -1446,6 +1616,9 @@ const val UPI_URI = "upi://pay?pa=$UPI_ID&pn=Amit%20Kumar&cu=INR"
  const val AUTHOR_NAME = "Amit Kumar"
  const val AUTHOR_GITHUB = "Amitk2108"
  const val PROJECT_URL = "github.com/Amitk2108/tiviate"
@@ -5184,7 +5853,7 @@ index 56d31d3..3b08a4d 100644
  
  
  @Composable
-@@ -1496,7 +1644,7 @@ internal fun restoreBackup(graph: app.tiviate.AppGraph, activity: android.app.Ac
+@@ -1496,7 +1669,7 @@ internal fun restoreBackup(graph: app.tiviate.AppGraph, activity: android.app.Ac
  /** A backup's data, settings and channels; then the guides and films in the background. */
  internal suspend fun restoreJson(graph: app.tiviate.AppGraph, json: String) {
      graph.player.stop()
@@ -5193,7 +5862,7 @@ index 56d31d3..3b08a4d 100644
      graph.playlists.loadGuidesAndLibraries()
  }
  
-@@ -1577,7 +1725,7 @@ private fun BackupRows() {
+@@ -1577,7 +1750,7 @@ private fun BackupRows() {
      var busy by remember { mutableStateOf(false) }
      var backups by remember { mutableStateOf(emptyList<app.tiviate.data.backup.BackupFile>()) }
      var confirm by remember { mutableStateOf<android.net.Uri?>(null) }
@@ -5202,7 +5871,7 @@ index 56d31d3..3b08a4d 100644
      LaunchedEffect(Unit) { backups = app.tiviate.data.backup.BackupFiles.list(context) }
  
      fun restore(uri: android.net.Uri) {
-@@ -1592,6 +1740,15 @@ private fun BackupRows() {
+@@ -1592,6 +1765,15 @@ private fun BackupRows() {
  
      Heading(t("Backup"))
      Caption(t("Backups include your playlist logins — keep the file private."))
@@ -5220,10 +5889,10 @@ index 56d31d3..3b08a4d 100644
              if (busy) return@ActionButton
 diff --git a/app/src/main/java/app/tiviate/ui/simple/SimpleTvScreen.kt b/app/src/main/java/app/tiviate/ui/simple/SimpleTvScreen.kt
 new file mode 100644
-index 0000000..aee6b92
+index 0000000..5f55a2c
 --- /dev/null
 +++ b/app/src/main/java/app/tiviate/ui/simple/SimpleTvScreen.kt
-@@ -0,0 +1,256 @@
+@@ -0,0 +1,275 @@
 +package app.tiviate.ui.simple
 +
 +import android.content.Context
@@ -5335,12 +6004,30 @@ index 0000000..aee6b92
 +        nowNext = if (ref == null) null else runCatching { graph.channels.nowNext(listOf(ref))[ref] }.getOrNull()
 +    }
 +
++    // Left/Right: the box's volume when it has its own (or "TV volume" is chosen: a box with fixed volume then sends
++    // it to the TV over HDMI-CEC, like the remote); else the player's own volume.
++    var ownVolume by remember { mutableIntStateOf(-1) }
 +    fun changeVolume(up: Boolean) {
-+        audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, if (up) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
-+        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-+        volume = audio.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / max
-+        // Boxes whose volume is the TV's own (HDMI): the TV shows its volume itself.
-+        if (!audio.isVolumeFixed) volumeUntil = System.currentTimeMillis() + 2_500
++        val useSystem = when (settings.simpleVolume) {
++            app.tiviate.data.VolumeMode.TV -> true
++            app.tiviate.data.VolumeMode.PLAYER -> false
++            app.tiviate.data.VolumeMode.AUTO -> !audio.isVolumeFixed
++        }
++        if (useSystem) {
++            audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, if (up) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
++            val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
++            volume = audio.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / max
++            // Fixed volume (HDMI): the TV shows its own volume.
++            if (!audio.isVolumeFixed) volumeUntil = System.currentTimeMillis() + 2_500
++            return
++        }
++        val from = if (ownVolume >= 0) ownVolume else settings.playerVolume
++        val next = (from + if (up) 5 else -5).coerceIn(0, 100)
++        ownVolume = next
++        volume = next
++        volumeUntil = System.currentTimeMillis() + 2_500
++        graph.player.engine.setPlayerVolume(next) // at once; saved below for next time
++        scope.launch { graph.settings.update { it.copy(playerVolume = next) } }
 +    }
 +
 +    // Back five times in a row: simple mode off. Fewer: nothing happens (just the channel's name).
@@ -5445,6 +6132,7 @@ index 0000000..aee6b92
 +                verticalArrangement = Arrangement.spacedBy(dp(8)),
 +            ) {
 +                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(dp(28))) {
++                    app.tiviate.ui.components.ChannelLogo(shown, dp(96))
 +                    Text("${shown.number}", style = TextStyle(color = Color(0xFF4FC3F7), fontSize = sp(64), fontWeight = FontWeight.Bold))
 +                    Text(
 +                        shown.name, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -5480,11 +6168,42 @@ index 0000000..aee6b92
 +        }
 +    }
 +}
+diff --git a/app/src/main/java/app/tiviate/ui/theme/Tokens.kt b/app/src/main/java/app/tiviate/ui/theme/Tokens.kt
+index 209a412..ba6b029 100644
+--- a/app/src/main/java/app/tiviate/ui/theme/Tokens.kt
++++ b/app/src/main/java/app/tiviate/ui/theme/Tokens.kt
+@@ -36,6 +36,9 @@ object ThemeState {
+     var twoLineTitles by mutableStateOf(false)
+     var clockSize by mutableStateOf(ClockSize.MEDIUM)
+     var clockShowDate by mutableStateOf(false)
++    /** Tiviate Mod: the VPN's status and the weather beside the clock. */
++    var clockVpn by mutableStateOf(false)
++    var clockWeather by mutableStateOf(false)
+     var loadingSpinner by mutableStateOf(true)
+     var guideLogosFirst by mutableStateOf(false)
+     var bigLogos by mutableStateOf(false)
+@@ -53,6 +56,8 @@ object ThemeState {
+         twoLineTitles = s.twoLineTitles
+         clockSize = s.clockSize
+         clockShowDate = s.clockShowDate
++        clockVpn = s.clockVpn
++        clockWeather = s.clockWeather
+     }
+ }
+ 
 diff --git a/app/src/main/java/app/tiviate/ui/welcome/AddPlaylistScreen.kt b/app/src/main/java/app/tiviate/ui/welcome/AddPlaylistScreen.kt
-index 9012a21..fbd06ad 100644
+index 9012a21..169083e 100644
 --- a/app/src/main/java/app/tiviate/ui/welcome/AddPlaylistScreen.kt
 +++ b/app/src/main/java/app/tiviate/ui/welcome/AddPlaylistScreen.kt
-@@ -128,6 +128,24 @@ fun AddPlaylistScreen(type: PlaylistType, editId: Long? = null) {
+@@ -51,6 +51,7 @@ import app.tiviate.ui.components.PhonePanel
+ import java.io.File
+ import kotlinx.coroutines.launch
+ import app.tiviate.ui.t
++import app.tiviate.ui.tf
+ 
+ @Composable
+ fun AddPlaylistScreen(type: PlaylistType, editId: Long? = null) {
+@@ -128,6 +129,24 @@ fun AddPlaylistScreen(type: PlaylistType, editId: Long? = null) {
      // Sent from the phone ("Easier with your phone"): added at once and loaded, like Add playlist here.
      suspend fun fromPhone(f: Map<String, String>) {
          val repo = graph.playlists
@@ -5509,7 +6228,7 @@ index 9012a21..fbd06ad 100644
          val given = f["name"].orEmpty().trim()
          val id = when (f["type"]) {
              "xtream" -> {
-@@ -150,6 +168,13 @@ fun AddPlaylistScreen(type: PlaylistType, editId: Long? = null) {
+@@ -150,6 +169,41 @@ fun AddPlaylistScreen(type: PlaylistType, editId: Long? = null) {
              }
              else -> return
          }
@@ -5520,9 +6239,50 @@ index 9012a21..fbd06ad 100644
 +            if (f["guideFirst"] == "1") repo.moveEpgSourceToTop(guideId)
 +        }
 +        if (f["guideLogos"] == "1") graph.settings.update { it.copy(guideLogosFirst = true) }
++        // Tiviate Mod: backup accounts sent with it, in their order (after this one); they load in the background.
++        val backups = ArrayList<Long>()
++        f["extra"]?.let { runCatching { org.json.JSONArray(it) }.getOrNull() }?.let { arr ->
++            for (i in 0 until arr.length()) {
++                val o = arr.optJSONObject(i) ?: continue
++                val name = o.optString("name").trim()
++                val added = when (o.optString("type")) {
++                    "xtream" -> {
++                        val s = o.optString("server").trim()
++                        val u = o.optString("username").trim()
++                        val pw = o.optString("password")
++                        if (s.isBlank() || u.isBlank() || pw.isBlank()) null
++                        else repo.addXtream(name.ifBlank { tf("Backup %d", i + 1) }, XtreamCredentials(s, u, pw), preferHls = false)
++                    }
++                    "m3u" -> {
++                        val link = o.optString("url").trim()
++                        if (!link.startsWith("http://") && !link.startsWith("https://")) null
++                        else repo.addM3uUrl(name.ifBlank { tf("Backup %d", i + 1) }, link, null, null)
++                    }
++                    else -> null
++                }
++                added?.let { backups += it }
++            }
++        }
++        if (backups.isNotEmpty()) {
++            graph.settings.update { it.copy(failoverToOtherPlaylists = true) }
++            graph.appScope.launch { for (b in backups) runCatching { repo.syncChannels(b); repo.refreshGuide(b) } }
++        }
          nav.push(Screen.Syncing(id))
      }
      val phoneHelp = editId == null && LocalFormFactor.current == FormFactor.TV
+diff --git a/app/src/main/java/app/tiviate/ui/welcome/WelcomeScreen.kt b/app/src/main/java/app/tiviate/ui/welcome/WelcomeScreen.kt
+index d57f65c..77212d3 100644
+--- a/app/src/main/java/app/tiviate/ui/welcome/WelcomeScreen.kt
++++ b/app/src/main/java/app/tiviate/ui/welcome/WelcomeScreen.kt
+@@ -45,7 +45,7 @@ fun WelcomeScreen() {
+         horizontalAlignment = Alignment.CenterHorizontally,
+         verticalArrangement = Arrangement.Center,
+     ) {
+-        Image(painterResource(R.mipmap.ic_launcher_foreground), contentDescription = null, modifier = Modifier.size(112.dp)) // the logo layer of the adaptive icon (the icon itself is XML)
++        app.tiviate.ui.components.TiviateMark(112.dp) // Tiviate Mod: as the dark app icon
+         Spacer(Modifier.height(16.dp))
+         Text(t("Welcome to Tiviate"), style = TextStyle(color = Tokens.Text, fontSize = Tokens.TitleSize, fontWeight = FontWeight.SemiBold))
+         Spacer(Modifier.height(8.dp))
 diff --git a/app/src/main/java/app/tiviate/vpn/PiaVpn.kt b/app/src/main/java/app/tiviate/vpn/PiaVpn.kt
 new file mode 100644
 index 0000000..c269fd2
