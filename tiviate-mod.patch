@@ -12,10 +12,10 @@ index 9ae41e7..b91620c 100644
 +- The Private Internet Access CA certificate (app/src/main/res/raw/pia_ca.crt) from
 +  github.com/pia-foss/manual-connections, MIT License, Copyright (C) 2020 Private Internet Access, Inc.
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index 370e314..a98426f 100644
+index 370e314..4b51411 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
-@@ -23,6 +23,15 @@ android {
+@@ -23,6 +23,21 @@ android {
          testInstrumentationRunnerArguments["clearPackageData"] = "true"
          // F-Droid builds (-Pfdroid) leave updates to F-Droid: no GitHub check and no install permission.
          buildConfigField("boolean", "SELF_UPDATE", (!project.hasProperty("fdroid")).toString())
@@ -28,10 +28,16 @@ index 370e314..a98426f 100644
 +        }
 +        val updateRepo = (project.findProperty("updateRepo") as String?) ?: "Amitk2108/tiviate"
 +        buildConfigField("String", "UPDATE_REPO", "\"$updateRepo\"")
++        // Tiviate Mod: reports become GitHub issues in this repo (default: the fork), with a token that may only
++        // write issues there (-PreportToken from the REPORT_TOKEN secret; none = no reports).
++        val reportRepo = (project.findProperty("reportRepo") as String?)?.takeIf { it.isNotBlank() } ?: updateRepo
++        val reportToken = (project.findProperty("reportToken") as String?).orEmpty().filter { it.isLetterOrDigit() || it == '_' }
++        buildConfigField("String", "REPORT_REPO", "\"$reportRepo\"")
++        buildConfigField("String", "REPORT_TOKEN", "\"$reportToken\"")
      }
      if (project.hasProperty("fdroid")) sourceSets["release"].manifest.srcFile("src/fdroid/AndroidManifest.xml")
  
-@@ -48,8 +57,17 @@ android {
+@@ -48,8 +63,17 @@ android {
      }
  
      buildTypes {
@@ -50,7 +56,7 @@ index 370e314..a98426f 100644
              isMinifyEnabled = true
              isShrinkResources = true
              proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-@@ -117,6 +135,8 @@ dependencies {
+@@ -117,6 +141,8 @@ dependencies {
      implementation(libs.paging.runtime)
      implementation(libs.paging.compose)
      implementation(libs.okhttp)
@@ -544,19 +550,67 @@ index 6f050a6..aadcdb7 100644
          db.withTransaction {
              db.epg().deleteProgrammes(id)
 diff --git a/app/src/main/java/app/tiviate/data/Reports.kt b/app/src/main/java/app/tiviate/data/Reports.kt
-index 5a84476..d64598f 100644
+index 5a84476..7dfcb2c 100644
 --- a/app/src/main/java/app/tiviate/data/Reports.kt
 +++ b/app/src/main/java/app/tiviate/data/Reports.kt
-@@ -24,7 +24,8 @@ object Reports {
+@@ -24,17 +24,55 @@ object Reports {
      /** The relay in use (tests point it at their own server). */
      @Volatile var relay: String = RELAY
  
 -    val available: Boolean get() = relay.isNotEmpty()
-+    // Tiviate Mod: a modified build (app id ending in .mod) never reports to the original developer.
-+    val available: Boolean get() = relay.isNotEmpty() && !app.tiviate.BuildConfig.APPLICATION_ID.endsWith(".mod")
++    /** Tiviate Mod: a modified build (app id ending in .mod) never reports to the original developer... */
++    private val isMod: Boolean get() = BuildConfig.APPLICATION_ID.endsWith(".mod")
++
++    /** ...it files GitHub issues in the modder's repo instead, when the build has a token for that. */
++    private val toGitHub: Boolean get() = isMod && BuildConfig.REPORT_TOKEN.isNotEmpty()
++
++    val available: Boolean get() = if (isMod) toGitHub else relay.isNotEmpty()
  
      /** Sends a [kind] ("report" or "crash") report with the viewer's [note]; the report's number, or an [IOException]. */
      suspend fun send(context: Context, http: OkHttpClient, kind: String, note: String): Int {
+         val log = Logs.reportText(context, maxSystemLog = 60_000).takeLast(200_000)
+-        val number = post(http, relay, kind, note, log, BuildConfig.VERSION_NAME, Build.VERSION.RELEASE, "${Build.MANUFACTURER} ${Build.MODEL}")
++        val device = "${Build.MANUFACTURER} ${Build.MODEL}"
++        val number = if (toGitHub) postIssue(http, kind, note, log, BuildConfig.VERSION_NAME, Build.VERSION.RELEASE, device)
++            else post(http, relay, kind, note, log, BuildConfig.VERSION_NAME, Build.VERSION.RELEASE, device)
+         Logs.forgetCrash(context.filesDir)
+         EventLog.note("Report", "sent as number $number")
+         return number
+     }
+ 
++    /**
++     * Tiviate Mod: the report as a GitHub issue in BuildConfig.REPORT_REPO; returns the issue number. The log is
++     * already cleaned (no logins, links cut down to their server) and cut to fit an issue.
++     */
++    internal suspend fun postIssue(http: OkHttpClient, kind: String, note: String, log: String, version: String, android: String, device: String): Int =
++        withContext(Dispatchers.IO) {
++            val cleanNote = Logs.clean(note)
++            val firstLine = cleanNote.lineSequence().firstOrNull()?.takeIf { it.isNotBlank() }?.let { " - " + it.take(60) }.orEmpty()
++            val title = (if (kind == "crash") "Crash" else "Report") + ": Tiviate Mod $version on $device" + firstLine
++            val fence = "```"
++            val text = buildString {
++                append("**Kind:** ").append(kind).append("  \n")
++                append("**Version:** ").append(version).append("  \n")
++                append("**Device:** ").append(device).append(" (Android ").append(android).append(")\n\n")
++                cleanNote.take(2_000).takeIf { it.isNotBlank() }?.let { append("**Note:**\n").append(it).append("\n\n") }
++                append("<details><summary>Log</summary>\n\n").append(fence).append("\n")
++                append(log.replace(fence, "'''").takeLast(58_000)).append("\n").append(fence).append("\n</details>\n")
++            }
++            val body = JSONObject().put("title", title).put("body", text).toString().toRequestBody("application/json".toMediaType())
++            val request = Request.Builder().url("https://api.github.com/repos/${BuildConfig.REPORT_REPO}/issues")
++                .header("Authorization", "Bearer ${BuildConfig.REPORT_TOKEN}")
++                .header("Accept", "application/vnd.github+json")
++                .post(body).build()
++            http.newCall(request).execute().use { response ->
++                val json = runCatching { JSONObject(response.body.string()) }.getOrNull()
++                if (!response.isSuccessful) throw IOException(json?.optString("message")?.takeIf { it.isNotEmpty() } ?: "HTTP ${response.code}")
++                json?.optInt("number", 0)?.takeIf { it > 0 } ?: throw IOException("GitHub gave no issue number")
++            }
++        }
++
+     internal suspend fun post(
+         http: OkHttpClient, relay: String, kind: String, note: String, log: String, version: String, android: String, device: String,
+     ): Int = withContext(Dispatchers.IO) {
 diff --git a/app/src/main/java/app/tiviate/data/backup/Backup.kt b/app/src/main/java/app/tiviate/data/backup/Backup.kt
 index cf10a4f..a4c3b9e 100644
 --- a/app/src/main/java/app/tiviate/data/backup/Backup.kt
@@ -682,7 +736,7 @@ index d89546d..da928f6 100644
      /** True when [remote] is a plain release (x.y.z) newer than [current]. Pre-releases are never offered. */
      fun isNewer(remote: String, current: String): Boolean {
 diff --git a/app/src/main/java/app/tiviate/player/Media3Engine.kt b/app/src/main/java/app/tiviate/player/Media3Engine.kt
-index 86fb574..e7b48c6 100644
+index 86fb574..f1aadd7 100644
 --- a/app/src/main/java/app/tiviate/player/Media3Engine.kt
 +++ b/app/src/main/java/app/tiviate/player/Media3Engine.kt
 @@ -95,6 +95,17 @@ class Media3Engine(
@@ -799,7 +853,7 @@ index 86fb574..e7b48c6 100644
                  // shortcut: tunnelled playback reports no frames here, so a TS stream's rate stays unknown with tunnelling on.
                  setVideoFrameMetadataListener { presentationTimeUs, _, format, _ ->
                      if (format.frameRate <= 0) frameRateMeter.onFrame(presentationTimeUs)?.let { fps ->
-@@ -319,6 +375,39 @@ class Media3Engine(
+@@ -319,6 +375,61 @@ class Media3Engine(
      }
  
      /** Rebuilds the player when buffer/decoder/tunneling settings change, resuming the current channel. */
@@ -811,7 +865,29 @@ index 86fb574..e7b48c6 100644
 +     * extras (custom audio sink, per-frame frame-rate meter) sit in the video path any more.
 +     */
 +    private fun buildHardwarePlayer(s: AppSettings): ExoPlayer {
-+        val renderers = DefaultRenderersFactory(context)
++        // Tiviate moves the picture between screens (channel list, guide, fullscreen), which hands the decoder a new
++        // surface while it plays. Hardware decoders on some boxes (Chromecast with Google TV) freeze when switched
++        // over live (MediaCodec.setOutputSurface) while the sound goes on. Media3's own workaround for such devices,
++        // used here for every decoder, releases the decoder and starts it again on the new surface instead.
++        val renderers = object : DefaultRenderersFactory(context) {
++            override fun buildVideoRenderers(
++                context: Context, extensionRendererMode: Int, mediaCodecSelector: MediaCodecSelector, enableDecoderFallback: Boolean,
++                eventHandler: Handler, eventListener: androidx.media3.exoplayer.video.VideoRendererEventListener, allowedVideoJoiningTimeMs: Long,
++                out: java.util.ArrayList<androidx.media3.exoplayer.Renderer>,
++            ) {
++                out.add(
++                    SurfaceSafeVideoRenderer(
++                        androidx.media3.exoplayer.video.MediaCodecVideoRenderer.Builder(context)
++                            .setMediaCodecSelector(mediaCodecSelector)
++                            .setAllowedJoiningTimeMs(allowedVideoJoiningTimeMs)
++                            .setEnableDecoderFallback(enableDecoderFallback)
++                            .setEventHandler(eventHandler)
++                            .setEventListener(eventListener)
++                            .setMaxDroppedFramesToNotify(50),
++                    ),
++                )
++            }
++        }
 +            .setEnableDecoderFallback(true)
 +            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
 +        val preset = s.bufferPreset
@@ -839,7 +915,7 @@ index 86fb574..e7b48c6 100644
      fun reconfigure(newSettings: AppSettings) {
          val needsRebuild = newSettings.bufferPreset != settings.bufferPreset ||
              newSettings.preferSoftwareDecoder != settings.preferSoftwareDecoder ||
-@@ -338,7 +427,7 @@ class Media3Engine(
+@@ -338,7 +449,7 @@ class Media3Engine(
          }
          player.removeListener(listener)
          player.release()
@@ -848,7 +924,7 @@ index 86fb574..e7b48c6 100644
          applyPreferences(newSettings)
          boundView?.player = player
          if (request != null) startCurrent(keepPlace = true)
-@@ -360,6 +449,8 @@ class Media3Engine(
+@@ -360,6 +471,8 @@ class Media3Engine(
          surroundChecked = false
          subtitlesChecked = false
          frameRateMeter.reset()
@@ -857,7 +933,7 @@ index 86fb574..e7b48c6 100644
          if (player.playbackParameters.speed != 1f) player.setPlaybackSpeed(1f) // a film's speed never carries over
          _state.value = PlaybackState(channelKey = channelKey, isBuffering = true)
          startCurrent()
-@@ -370,6 +461,7 @@ class Media3Engine(
+@@ -370,6 +483,7 @@ class Media3Engine(
  
      private fun startCurrent(keepPlace: Boolean = false) {
          val r = request ?: return
@@ -865,7 +941,7 @@ index 86fb574..e7b48c6 100644
          handingOver = false
          // A film reconnecting mid-way carries on where it was (at its end it starts again, as before).
          val place = if (keepPlace && isFilm() && player.playbackState != Player.STATE_ENDED) player.currentPosition
-@@ -411,7 +503,8 @@ class Media3Engine(
+@@ -411,7 +525,8 @@ class Media3Engine(
                  }
              }
              .build()
@@ -875,7 +951,7 @@ index 86fb574..e7b48c6 100644
          r.drm?.let { spec -> val manager = DrmSupport.sessionManager(spec, network); factory.setDrmSessionManagerProvider { manager } }
          val source = factory.createMediaSource(item)
          if (place != null) player.setMediaSource(source, place) else player.setMediaSource(source, /* resetPosition = */ true)
-@@ -700,6 +793,18 @@ class Media3Engine(
+@@ -700,6 +815,18 @@ class Media3Engine(
              .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS)
              .setConstantBitrateSeekingEnabled(true)
  
@@ -894,7 +970,7 @@ index 86fb574..e7b48c6 100644
          private val SOFTWARE_FIRST = MediaCodecSelector { mimeType, secure, tunneling ->
              MediaCodecUtil.getDecoderInfos(mimeType, secure, tunneling).sortedBy { it.hardwareAccelerated }
          }
-@@ -739,3 +844,20 @@ internal fun autoSubtitles(audioLanguage: String?, enabled: Boolean, forAll: Boo
+@@ -739,3 +866,30 @@ internal fun autoSubtitles(audioLanguage: String?, enabled: Boolean, forAll: Boo
  /** Which subtitle track: English first, then one without a language; none otherwise. */
  internal fun pickSubtitle(languages: List<String?>): Int? =
      languages.indexOfFirst(::isEnglish).takeIf { it >= 0 } ?: languages.indexOfFirst { it == null || it == "und" }.takeIf { it >= 0 }
@@ -914,6 +990,16 @@ index 86fb574..e7b48c6 100644
 +        else -> 160
 +    }
 +    return mb * 1024 * 1024
++}
++
++/**
++ * Tiviate Mod: a video renderer that never switches a running hardware decoder to a new surface: it releases the
++ * decoder and starts it again there (Media3's workaround for devices known to get MediaCodec.setOutputSurface wrong).
++ */
++@OptIn(UnstableApi::class)
++internal class SurfaceSafeVideoRenderer(builder: androidx.media3.exoplayer.video.MediaCodecVideoRenderer.Builder) :
++    androidx.media3.exoplayer.video.MediaCodecVideoRenderer(builder) {
++    override fun codecNeedsSetOutputSurfaceWorkaround(name: String): Boolean = true
 +}
 diff --git a/app/src/main/java/app/tiviate/ui/AppRoot.kt b/app/src/main/java/app/tiviate/ui/AppRoot.kt
 index 2fae78c..c3b4431 100644
@@ -999,7 +1085,7 @@ index 42e3f2c..e3c11c8 100644
              it.setKeepContentOnPlayerReset(!blackOnSwitch)
              // Subtitles follow the TV's caption style (Settings → Accessibility → Captions).
 diff --git a/app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt b/app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt
-index 56d31d3..f5b5067 100644
+index 56d31d3..1d73d44 100644
 --- a/app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt
 +++ b/app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt
 @@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.MoreHoriz
@@ -1225,16 +1311,14 @@ index 56d31d3..f5b5067 100644
          if (BuildConfig.SELF_UPDATE) UpdateRows()
          SupportRows()
          Text(t("Licence: GNU GPL v3.0"), style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize))
-@@ -1378,7 +1506,8 @@ private fun AboutSection() {
+@@ -1378,6 +1506,7 @@ private fun AboutSection() {
          ActionButton(t("Send logs"), { scope.launch { if (!app.tiviate.data.Logs.share(context)) logNote = t("No app on this device can receive the log.") } }, tag = "about_send_logs")
          Caption(logNote ?: t("Shares Tiviate's recent log as a text file for a bug report. Links are cut down to their server name and logins are taken out."))
          // Owner (4 Dec 2026): a report straight to the developer, also from a TV with no app to share to (GitHub #31).
--        if (app.tiviate.data.Reports.available) {
-+        // Tiviate Mod: no reports to the original developer from a modified build.
-+        if (app.tiviate.data.Reports.available && !IS_MOD) {
++        // Tiviate Mod: reports go to the modder's GitHub (issues), never to the original developer.
+         if (app.tiviate.data.Reports.available) {
              val graph = LocalGraph.current
              val settings by graph.settings.screenSettings.collectAsStateWithLifecycle(AppSettings())
-             var reporting by remember { mutableStateOf(false) }
 @@ -1446,6 +1575,9 @@ const val UPI_URI = "upi://pay?pa=$UPI_ID&pn=Amit%20Kumar&cu=INR"
  const val AUTHOR_NAME = "Amit Kumar"
  const val AUTHOR_GITHUB = "Amitk2108"
