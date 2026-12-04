@@ -107,10 +107,29 @@ index e4d9ce7..5fc0c06 100644
      val db: TiviateDatabase by lazy { TiviateDatabase.create(appContext) }
      val http: OkHttpClient by lazy { HttpClients.create() }
 diff --git a/app/src/main/java/app/tiviate/data/PhoneLink.kt b/app/src/main/java/app/tiviate/data/PhoneLink.kt
-index 6d92725..3424d3d 100644
+index 6d92725..bbdaeee 100644
 --- a/app/src/main/java/app/tiviate/data/PhoneLink.kt
 +++ b/app/src/main/java/app/tiviate/data/PhoneLink.kt
-@@ -139,11 +139,22 @@ class PhoneLink(
+@@ -28,7 +28,8 @@ class PhoneLink(
+     private val onAsk: ((Map<String, String>) -> String)? = null,
+     private val onReceive: (Map<String, String>) -> Unit,
+ ) {
+-    enum class Form { PLAYLIST, KEYS, ORGANISE }
++    /** Tiviate Mod: EXPORT = a page with one button that downloads this TV's backup to the phone. */
++    enum class Form { PLAYLIST, KEYS, ORGANISE, EXPORT }
+ 
+     private val random = SecureRandom()
+     private val _code = MutableStateFlow(newCode())
+@@ -81,7 +82,7 @@ class PhoneLink(
+             if (colon > 0 && line.substring(0, colon).trim().equals("Content-Length", ignoreCase = true)) length = line.substring(colon + 1).trim().toIntOrNull() ?: 0
+         }
+         when {
+-            method == "GET" && path == "/" -> respond(out, 200, "text/html; charset=utf-8", if (form == Form.ORGANISE) organiserPage() else page())
++            method == "GET" && path == "/" -> respond(out, 200, "text/html; charset=utf-8", when (form) { Form.ORGANISE -> organiserPage(); Form.EXPORT -> exportPage(); else -> page() })
+             method == "POST" && (path == "/send" || (path == "/api" && onAsk != null)) -> {
+                 if (length !in 0..MAX_BODY) return respond(out, 413, JSON, """{"ok":false}""")
+                 val body = ByteArray(length)
+@@ -139,14 +140,25 @@ class PhoneLink(
                    <label><input type="radio" name="type" value="xtream" checked><span>${h(t("Xtream Codes"))}</span></label>
                    <label><input type="radio" name="type" value="m3u"><span>${h(t("M3U link"))}</span></label>
                    <label><input type="radio" name="type" value="file"><span>${h(t("M3U file"))}</span></label>
@@ -132,8 +151,12 @@ index 6d92725..3424d3d 100644
 +                </div>
              """
              Form.KEYS -> field("TMDB", "tmdb") + field("OMDb", "omdb") + field("OpenSubtitles", "opensubtitles")
-             Form.ORGANISE -> ""
-@@ -161,6 +172,7 @@ input:focus{outline:2px solid #3fd0e0;border-color:transparent}#code{font-size:2
+-            Form.ORGANISE -> ""
++            Form.ORGANISE, Form.EXPORT -> ""
+         }
+         val intro = if (form == Form.PLAYLIST) t("Send a playlist to your TV: your provider's login, a playlist link or an M3U file.")
+             else t("Send your API keys to your TV. Fields you leave empty stay as they are.")
+@@ -161,6 +173,7 @@ input:focus{outline:2px solid #3fd0e0;border-color:transparent}#code{font-size:2
  .tabs input{position:absolute;opacity:0;width:1px}.tabs label:has(input:checked){border-color:#3fd0e0;color:#3fd0e0}
  button{margin-top:24px;width:100%;padding:15px;border:0;border-radius:12px;background:#3fd0e0;color:#08131f;font-size:17px;font-weight:600}
  #status{margin-top:16px;min-height:24px;line-height:1.5}.hide{display:none}
@@ -141,7 +164,7 @@ index 6d92725..3424d3d 100644
  </style></head><body><main><h1>Tiviate</h1><p>${h(intro)}</p>
  <form id="f">${field(t("Code shown on the TV"), "code", "text")}$fields
  <button type="submit">${h(t("Send to the TV"))}</button><div id="status" role="status"></div></form></main>
-@@ -169,7 +181,8 @@ const $ = id => document.getElementById(id);
+@@ -169,7 +182,8 @@ const $ = id => document.getElementById(id);
  const q = new URLSearchParams(location.search); if (q.get('code')) $('code').value = q.get('code');
  $('code').setAttribute('inputmode', 'numeric'); $('code').setAttribute('maxlength', '4');
  document.querySelectorAll('input[name=type]').forEach(r => r.addEventListener('change', () => {
@@ -151,7 +174,7 @@ index 6d92725..3424d3d 100644
  }));
  $('f').addEventListener('submit', async e => {
    e.preventDefault();
-@@ -180,6 +193,11 @@ $('f').addEventListener('submit', async e => {
+@@ -180,6 +194,11 @@ $('f').addEventListener('submit', async e => {
      if (!file) { status.textContent = ${js(t("Choose an M3U file first."))}; return; }
      data.set('m3u', await file.text()); data.set('filename', file.name);
    }
@@ -163,7 +186,54 @@ index 6d92725..3424d3d 100644
    status.textContent = ${js(t("Sending…"))};
    try {
      const r = await fetch('/send', { method: 'POST', body: data });
-@@ -205,13 +223,26 @@ input{box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid #2a
+@@ -190,6 +209,46 @@ $('f').addEventListener('submit', async e => {
+     }
+ 
+ 
++    /**
++     * Tiviate Mod: export this TV's whole setup to the phone (playlists and logins, guides, favourites, channel
++     * choices, settings, VPN), to restore on another TV with "Restore a backup" when adding a playlist.
++     */
++    private fun exportPage(): String {
++        fun h(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
++        return """<!doctype html><html lang="${h(I18n.current)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
++<title>Tiviate Mod: export</title><style>
++:root{color-scheme:dark}body{margin:0;font-family:system-ui,-apple-system,Roboto,sans-serif;background:#0b1220;color:#e8eef7}
++main{max-width:520px;margin:0 auto;padding:28px 16px 48px}h1{font-size:24px;margin:0 0 6px}p{color:#9fb0c6;margin:0 0 16px;line-height:1.5}
++input{box-sizing:border-box;padding:13px;border-radius:10px;border:1px solid #2a3a52;background:#121c2e;color:#e8eef7;font-size:24px;letter-spacing:6px;max-width:160px}
++button{margin-top:20px;width:100%;padding:15px;border:0;border-radius:12px;background:#3fd0e0;color:#08131f;font-size:17px;font-weight:600}
++#status{margin-top:16px;min-height:24px;line-height:1.5;color:#3fd0e0}ol{color:#9fb0c6;line-height:1.6;padding-left:20px}
++</style></head><body><main><h1>Export this TV's setup</h1>
++<p>Saves everything on this TV to your phone: playlists and their logins, TV guides (with their order), favourites, hidden and renamed channels, settings and the VPN login.</p>
++<input id="code" inputmode="numeric" maxlength="4" placeholder="Code">
++<button id="go">Download the backup to this phone</button><div id="status" role="status"></div>
++<p style="margin-top:28px"><b>To set up another TV with it:</b></p>
++<ol><li>Install Tiviate Mod on the other TV and choose to add a playlist.</li><li>Scan the QR code it shows, open <b>Restore a backup</b> and pick this file.</li><li>Send: the TV restores everything and restarts.</li></ol>
++<p>The file holds your logins: keep it private.</p>
++</main><script>
++const el = id => document.getElementById(id);
++const q = new URLSearchParams(location.search); if (q.get('code')) el('code').value = q.get('code');
++el('go').onclick = async () => {
++  const code = el('code').value.trim();
++  el('status').textContent = 'Getting the backup…';
++  try {
++    const r = await fetch('/api', { method: 'POST', body: new URLSearchParams({ code, action: 'backup' }) });
++    if (r.status === 403) { el('status').textContent = 'Wrong code. Check the code on the TV.'; return; }
++    const text = await r.text();
++    const day = new Date().toISOString().slice(0, 10);
++    const a = document.createElement('a');
++    a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
++    a.download = 'tiviate-backup-' + day + '.json'; a.click();
++    el('status').textContent = 'Saved to your phone as tiviate-backup-' + day + '.json';
++  } catch (x) { el('status').textContent = "Couldn't reach the TV. Is the phone on the same Wi-Fi?"; }
++};
++</script></body></html>"""
++    }
++
+     /**
+      * Organise from your phone: groups (show or hide, rename, move) with their channels (show or hide, rename,
+      * favourite), and a backup to the phone or back from it. Everything goes through /api with the code.
+@@ -205,13 +264,26 @@ input{box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid #2a
  button{padding:9px 12px;border:1px solid #2a3a52;border-radius:9px;background:#121c2e;color:#e8eef7;font-size:14px}
  button.main{background:#3fd0e0;color:#08131f;border:0;font-weight:600;padding:12px 18px}
  .row{display:flex;align-items:center;gap:6px;padding:10px 0;border-bottom:1px solid #1c2940;flex-wrap:wrap}.row .name{flex:1;min-width:140px}
@@ -193,7 +263,7 @@ index 6d92725..3424d3d 100644
  <h2>${h(t("Backup"))}</h2><p>${h(t("Copy this TV's setup to another TV: download the backup here, then restore it there."))}</p>
  <button id="backup">${h(t("Download backup"))}</button> <label><button id="restorePick">${h(t("Restore a backup"))}</button><input id="restoreFile" type="file" accept=".json,application/json" class="hide"></label></div>
  </main><script>
-@@ -252,9 +283,77 @@ async function showChannels(group, box) {
+@@ -252,9 +324,77 @@ async function showChannels(group, box) {
      box.append(row);
    }
  }
@@ -272,7 +342,7 @@ index 6d92725..3424d3d 100644
  }
  $('open').onclick = () => { code = $('code').value.trim(); open(); };
  $('backup').onclick = async () => {
-@@ -265,8 +364,18 @@ $('addGuide').onclick = async () => {
+@@ -265,8 +405,18 @@ $('addGuide').onclick = async () => {
    const url = $('guide').value.trim(); if (!url) return;
    const r = await api('addGuide', { url });
    say(r.ok ? ${js(t("Guide link added. It loads with the next guide update."))} : ${js(t("Only web links (http or https) can be added."))});
@@ -539,20 +609,19 @@ index cf10a4f..a4c3b9e 100644
          for (id in playlistIds) runCatching { reloadPlaylist(id) }
 diff --git a/app/src/main/java/app/tiviate/data/backup/ModBackup.kt b/app/src/main/java/app/tiviate/data/backup/ModBackup.kt
 new file mode 100644
-index 0000000..859c971
+index 0000000..69c3efb
 --- /dev/null
 +++ b/app/src/main/java/app/tiviate/data/backup/ModBackup.kt
-@@ -0,0 +1,41 @@
+@@ -0,0 +1,30 @@
 +package app.tiviate.data.backup
 +
 +import android.content.Context
-+import app.tiviate.player.ModPlayback
 +import app.tiviate.vpn.PiaVpn
 +import org.json.JSONObject
 +
 +/**
 + * Tiviate Mod: what the mod keeps outside the app's settings store, in the backup's "mod" part: the PIA login,
-+ * server and auto-connect, and the hardware-decoder fixes. Restoring it on another box sets that box up the same.
++ * server and auto-connect. Restoring it on another box sets that box up the same.
 + * (The backup is a private file: like the playlist logins in it, the PIA password is in plain text.)
 + */
 +object ModBackup {
@@ -560,11 +629,6 @@ index 0000000..859c971
 +        val vpn = PiaVpn.prefs(context)
 +        return JSONObject()
 +            .put("vpn", JSONObject().put("user", vpn.user).put("pass", vpn.pass).put("region", vpn.region).put("auto", vpn.autoConnect))
-+            .put(
-+                "playback",
-+                JSONObject().put("syncDecoder", ModPlayback.syncDecoder(context)).put("keyframeStart", ModPlayback.keyframeStart(context))
-+                    .put("keepSurfaceSize", ModPlayback.keepSurfaceSize(context)),
-+            )
 +    }
 +
 +    fun import(context: Context, mod: JSONObject?) {
@@ -576,11 +640,6 @@ index 0000000..859c971
 +            p.region = v.optString("region", PiaVpn.AUTO).ifBlank { PiaVpn.AUTO }
 +            p.autoConnect = v.optBoolean("auto")
 +            p.forgetToken()
-+        }
-+        mod.optJSONObject("playback")?.let { b ->
-+            ModPlayback.setSyncDecoder(context, b.optBoolean("syncDecoder", false))
-+            ModPlayback.setKeyframeStart(context, b.optBoolean("keyframeStart", true))
-+            ModPlayback.setKeepSurfaceSize(context, b.optBoolean("keepSurfaceSize", true))
 +        }
 +    }
 +}
@@ -623,15 +682,100 @@ index d89546d..da928f6 100644
      /** True when [remote] is a plain release (x.y.z) newer than [current]. Pre-releases are never offered. */
      fun isNewer(remote: String, current: String): Boolean {
 diff --git a/app/src/main/java/app/tiviate/player/Media3Engine.kt b/app/src/main/java/app/tiviate/player/Media3Engine.kt
-index 86fb574..d76de8d 100644
+index 86fb574..e7b48c6 100644
 --- a/app/src/main/java/app/tiviate/player/Media3Engine.kt
 +++ b/app/src/main/java/app/tiviate/player/Media3Engine.kt
-@@ -287,11 +287,16 @@ class Media3Engine(
+@@ -95,6 +95,17 @@ class Media3Engine(
+     private var unbufferable: String? = null
+     private val bufferScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
+ 
++    /**
++     * Tiviate Mod: the built-in player. Hardware decoding uses a plain Media3 player ([buildHardwarePlayer]); a
++     * watchdog restarts a channel whose picture stops while the sound goes on, and a channel that freezes twice
++     * plays with software decoding from then on (for this session).
++     */
++    private var softwareNow = false
++    private val softwareLinks = HashSet<String>()
++    private var freezes = 0
++    private var lastRendered = -1
++    private var renderedAtMs = 0L
++
+     /** Reddit (Mi Box S): MPEG-TS streams don't state their frame rate, so "Match refresh rate" measures it. */
+     private val frameRateMeter = FrameRateMeter()
+ 
+@@ -182,6 +193,7 @@ class Media3Engine(
+             val p = player
+             if (request != null && pausedAtMs == null) {
+                 reconnector.onSample(SystemClock.elapsedRealtime(), p.isPlaying, p.playbackState == Player.STATE_BUFFERING, p.currentPosition)
++                checkFrozen(p)
+             }
+             main.postDelayed(this, 1_000)
+         }
+@@ -237,9 +249,46 @@ class Media3Engine(
+     }
+ 
+     // Declared after the listener/runnables above: Kotlin initialises properties in order.
+-    var player: ExoPlayer = buildPlayer(settings)
++    var player: ExoPlayer = buildPlayer(settings, settings.preferSoftwareDecoder)
+         private set
+ 
++    /** Tiviate Mod: software for everything when chosen in Settings, or for a channel that froze on hardware twice. */
++    private fun wantsSoftware(url: String?): Boolean = settings.preferSoftwareDecoder || (url != null && url in softwareLinks)
++
++    /** Tiviate Mod: rebuilds the player when this channel needs the other decoder. */
++    private fun ensureDecoder(url: String?) {
++        val software = wantsSoftware(url)
++        if (software == softwareNow) return
++        player.removeListener(listener)
++        player.release()
++        player = buildPlayer(settings, software)
++        applyPreferences(settings)
++        boundView?.player = player
++    }
++
++    /**
++     * Tiviate Mod: the picture stopped (no new frame on screen for [FREEZE_MS] while playing) but the sound goes on:
++     * restart the stream; the second time on the same channel, switch it to software decoding.
++     */
++    private fun checkFrozen(p: ExoPlayer) {
++        val r = request
++        if (r == null || softwareNow || !p.isPlaying || p.videoFormat == null) { lastRendered = -1; return }
++        val counters = p.videoDecoderCounters ?: return
++        counters.ensureUpdated()
++        val rendered = counters.renderedOutputBufferCount
++        val now = SystemClock.elapsedRealtime()
++        if (rendered != lastRendered) { lastRendered = rendered; renderedAtMs = now; return }
++        if (now - renderedAtMs < FREEZE_MS) return
++        lastRendered = -1
++        freezes++
++        app.tiviate.data.EventLog.note("Player", "Picture froze with hardware decoding (time $freezes)")
++        if (freezes >= 2) {
++            softwareLinks += r.url
++            _state.update { it.copy(notice = "This channel froze with hardware decoding: playing it with software decoding") }
++        }
++        startCurrent(keepPlace = true)
++    }
++
+     init {
+         applyPreferences(settings)
+         main.post(tick)
+@@ -261,7 +310,9 @@ class Media3Engine(
+             .build()
+     }
+ 
+-    private fun buildPlayer(s: AppSettings): ExoPlayer {
++    private fun buildPlayer(s: AppSettings, software: Boolean): ExoPlayer {
++        softwareNow = software
++        if (!software) return buildHardwarePlayer(s)
+         val renderers = object : DefaultRenderersFactory(context) {
+             // Audio sync: the picture follows the audio clock, so shifting the reported clock shifts sound against picture.
+             override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink? {
+@@ -286,12 +337,15 @@ class Media3Engine(
+             .setEnableDecoderFallback(true)
              // FFmpeg audio only when the device has no decoder for the track (AC3/DTS on many TV chips).
              .setExtensionRendererMode(if (s.preferSoftwareAudio) DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER else DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
-         if (s.preferSoftwareDecoder) renderers.setMediaCodecSelector(SOFTWARE_FIRST)
-+        // Tiviate Mod: synchronous decoder feeding, for hardware decoders that freeze with Media3's asynchronous mode.
-+        if (ModPlayback.syncDecoder(context)) renderers.forceDisableMediaCodecAsynchronousQueueing()
+-        if (s.preferSoftwareDecoder) renderers.setMediaCodecSelector(SOFTWARE_FIRST)
++        renderers.setMediaCodecSelector(SOFTWARE_FIRST) // this player is only built for software decoding now
  
          val preset = s.bufferPreset
 +        // Tiviate Mod: the buffer is also capped in bytes by the device's memory. Time-only buffering could keep
@@ -644,7 +788,7 @@ index 86fb574..d76de8d 100644
              .build()
          val trackSelector = DefaultTrackSelector(context).apply {
              setParameters(buildUponParameters().setTunnelingEnabled(s.tunneling && !s.videoTextureView)) // tunnelling needs a SurfaceView
-@@ -306,7 +311,9 @@ class Media3Engine(
+@@ -306,7 +360,9 @@ class Media3Engine(
              .setWakeMode(C.WAKE_MODE_NETWORK)
              .build()
              .apply {
@@ -655,17 +799,83 @@ index 86fb574..d76de8d 100644
                  // shortcut: tunnelled playback reports no frames here, so a TS stream's rate stays unknown with tunnelling on.
                  setVideoFrameMetadataListener { presentationTimeUs, _, format, _ ->
                      if (format.frameRate <= 0) frameRateMeter.onFrame(presentationTimeUs)?.let { fps ->
-@@ -411,7 +418,8 @@ class Media3Engine(
+@@ -319,6 +375,39 @@ class Media3Engine(
+     }
+ 
+     /** Rebuilds the player when buffer/decoder/tunneling settings change, resuming the current channel. */
++    /**
++     * Tiviate Mod: hardware decoding with a plain Media3 player, as most Android TV apps use it: the device's own
++     * decoders (Media3 falls back to another when one fails), FFmpeg only for sound the device can't decode
++     * (AC3 / E-AC3 / DTS), Media3's own audio output (passthrough when the TV or amplifier supports it), a buffer
++     * capped by the device's memory, no tunnelling and no frame-rate hints to the display. None of the old player's
++     * extras (custom audio sink, per-frame frame-rate meter) sit in the video path any more.
++     */
++    private fun buildHardwarePlayer(s: AppSettings): ExoPlayer {
++        val renderers = DefaultRenderersFactory(context)
++            .setEnableDecoderFallback(true)
++            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
++        val preset = s.bufferPreset
++        val loadControl = DefaultLoadControl.Builder()
++            .setBufferDurationsMs(preset.minMs, preset.maxMs, preset.startMs, preset.restartMs)
++            .setTargetBufferBytes(bufferByteCap(context))
++            .setPrioritizeTimeOverSizeThresholds(false)
++            .build()
++        return ExoPlayer.Builder(context, renderers)
++            .setLoadControl(loadControl)
++            .setTrackSelector(DefaultTrackSelector(context))
++            .setAudioAttributes(
++                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
++                /* handleAudioFocus = */ true,
++            )
++            .setWakeMode(C.WAKE_MODE_NETWORK)
++            .build()
++            .apply {
++                videoChangeFrameRateStrategy = C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF
++                playWhenReady = true
++                addListener(listener)
++            }
++    }
++
+     fun reconfigure(newSettings: AppSettings) {
+         val needsRebuild = newSettings.bufferPreset != settings.bufferPreset ||
+             newSettings.preferSoftwareDecoder != settings.preferSoftwareDecoder ||
+@@ -338,7 +427,7 @@ class Media3Engine(
+         }
+         player.removeListener(listener)
+         player.release()
+-        player = buildPlayer(newSettings)
++        player = buildPlayer(newSettings, wantsSoftware(request?.url))
+         applyPreferences(newSettings)
+         boundView?.player = player
+         if (request != null) startCurrent(keepPlace = true)
+@@ -360,6 +449,8 @@ class Media3Engine(
+         surroundChecked = false
+         subtitlesChecked = false
+         frameRateMeter.reset()
++        freezes = 0
++        lastRendered = -1
+         if (player.playbackParameters.speed != 1f) player.setPlaybackSpeed(1f) // a film's speed never carries over
+         _state.value = PlaybackState(channelKey = channelKey, isBuffering = true)
+         startCurrent()
+@@ -370,6 +461,7 @@ class Media3Engine(
+ 
+     private fun startCurrent(keepPlace: Boolean = false) {
+         val r = request ?: return
++        ensureDecoder(r.url)
+         handingOver = false
+         // A film reconnecting mid-way carries on where it was (at its end it starts again, as before).
+         val place = if (keepPlace && isFilm() && player.playbackState != Player.STATE_ENDED) player.currentPosition
+@@ -411,7 +503,8 @@ class Media3Engine(
                  }
              }
              .build()
 -        val factory = DefaultMediaSourceFactory(dataSource, EXTRACTORS)
 +        // Tiviate Mod: hardware decoders start only from real keyframes (see EXTRACTORS_HARDWARE).
-+        val factory = DefaultMediaSourceFactory(dataSource, if (settings.preferSoftwareDecoder || !ModPlayback.keyframeStart(context)) EXTRACTORS else EXTRACTORS_HARDWARE)
++        val factory = DefaultMediaSourceFactory(dataSource, if (softwareNow) EXTRACTORS else EXTRACTORS_HARDWARE)
          r.drm?.let { spec -> val manager = DrmSupport.sessionManager(spec, network); factory.setDrmSessionManagerProvider { manager } }
          val source = factory.createMediaSource(item)
          if (place != null) player.setMediaSource(source, place) else player.setMediaSource(source, /* resetPosition = */ true)
-@@ -700,6 +708,15 @@ class Media3Engine(
+@@ -700,6 +793,18 @@ class Media3Engine(
              .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS)
              .setConstantBitrateSeekingEnabled(true)
  
@@ -674,6 +884,9 @@ index 86fb574..d76de8d 100644
 +         * keyframe is fine for software decoders, but hardware ones (Amlogic: Chromecast with Google TV and many
 +         * boxes) can freeze a few seconds in. Playback now starts at the next real keyframe instead.
 +         */
++        /** Tiviate Mod: no new frame on screen for this long while playing = frozen. */
++        private const val FREEZE_MS = 2_500L
++
 +        private val EXTRACTORS_HARDWARE = DefaultExtractorsFactory()
 +            .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS)
 +            .setConstantBitrateSeekingEnabled(true)
@@ -681,7 +894,7 @@ index 86fb574..d76de8d 100644
          private val SOFTWARE_FIRST = MediaCodecSelector { mimeType, secure, tunneling ->
              MediaCodecUtil.getDecoderInfos(mimeType, secure, tunneling).sortedBy { it.hardwareAccelerated }
          }
-@@ -739,3 +756,20 @@ internal fun autoSubtitles(audioLanguage: String?, enabled: Boolean, forAll: Boo
+@@ -739,3 +844,20 @@ internal fun autoSubtitles(audioLanguage: String?, enabled: Boolean, forAll: Boo
  /** Which subtitle track: English first, then one without a language; none otherwise. */
  internal fun pickSubtitle(languages: List<String?>): Int? =
      languages.indexOfFirst(::isEnglish).takeIf { it >= 0 } ?: languages.indexOfFirst { it == null || it == "und" }.takeIf { it >= 0 }
@@ -701,41 +914,6 @@ index 86fb574..d76de8d 100644
 +        else -> 160
 +    }
 +    return mb * 1024 * 1024
-+}
-diff --git a/app/src/main/java/app/tiviate/player/ModPlayback.kt b/app/src/main/java/app/tiviate/player/ModPlayback.kt
-new file mode 100644
-index 0000000..28f80cf
---- /dev/null
-+++ b/app/src/main/java/app/tiviate/player/ModPlayback.kt
-@@ -0,0 +1,29 @@
-+package app.tiviate.player
-+
-+import android.content.Context
-+
-+/**
-+ * Tiviate Mod: hardware-decoder workarounds for boxes whose decoder freezes (Chromecast with Google TV and other
-+ * Amlogic devices), switchable in Settings → Playback so they can be tried on the TV without a new build.
-+ * They apply to the next player: reopen the channel (or restart the app) after changing one.
-+ */
-+object ModPlayback {
-+    private fun prefs(context: Context) = context.applicationContext.getSharedPreferences("tiviate_mod_playback", Context.MODE_PRIVATE)
-+
-+    /** Feed the decoder synchronously (Media3's asynchronous queueing off): some Amlogic decoders stall with it on. */
-+    fun syncDecoder(context: Context): Boolean = prefs(context).getBoolean("syncDecoder", false)
-+    fun setSyncDecoder(context: Context, on: Boolean) = prefs(context).edit().putBoolean("syncDecoder", on).apply()
-+
-+    /**
-+     * Leave the video surface's buffer at the size of the view instead of resizing it to the stream's size once
-+     * that is known (~0.5 s into a channel). Resizing rebuilds the surface under the decoder: software decoders
-+     * follow, but hardware ones drawing on the display's video layer (Chromecast with Google TV) freeze on the last
-+     * frame while the sound goes on. On by default.
-+     */
-+    fun keepSurfaceSize(context: Context): Boolean = prefs(context).getBoolean("keepSurfaceSize", true)
-+    fun setKeepSurfaceSize(context: Context, on: Boolean) = prefs(context).edit().putBoolean("keepSurfaceSize", on).apply()
-+
-+    /** Start streams on a full (IDR) keyframe with hardware decoding (on by default). */
-+    fun keyframeStart(context: Context): Boolean = prefs(context).getBoolean("keyframeStart", true)
-+    fun setKeyframeStart(context: Context, on: Boolean) = prefs(context).edit().putBoolean("keyframeStart", on).apply()
 +}
 diff --git a/app/src/main/java/app/tiviate/ui/AppRoot.kt b/app/src/main/java/app/tiviate/ui/AppRoot.kt
 index 2fae78c..c3b4431 100644
@@ -758,6 +936,18 @@ index 2fae78c..c3b4431 100644
      // Once a day: is there a newer Tiviate on GitHub Releases?
      LaunchedEffect(Unit) {
          val s = graph.settings.settings.first()
+diff --git a/app/src/main/java/app/tiviate/ui/components/PhonePanel.kt b/app/src/main/java/app/tiviate/ui/components/PhonePanel.kt
+index 65cfbba..7415ada 100644
+--- a/app/src/main/java/app/tiviate/ui/components/PhonePanel.kt
++++ b/app/src/main/java/app/tiviate/ui/components/PhonePanel.kt
+@@ -93,6 +93,7 @@ fun PhonePanel(
+             PhoneLink.Form.PLAYLIST -> t("Send your login, a link or an M3U file. The playlist then loads here.")
+             PhoneLink.Form.KEYS -> t("Paste your keys and send them. They're saved and checked here.")
+             PhoneLink.Form.ORGANISE -> t("Hide, rename and move groups and channels on the phone; changes show here at once.")
++            PhoneLink.Form.EXPORT -> "Press Download on the phone: this TV's whole setup is saved there, ready for another TV."
+         })
+         status?.let { Text(it, modifier = Modifier.testTag("phone_status"), style = TextStyle(color = Tokens.Cyan, fontSize = Tokens.CaptionSize, fontWeight = FontWeight.SemiBold)) }
+     }
 diff --git a/app/src/main/java/app/tiviate/ui/images/Images.kt b/app/src/main/java/app/tiviate/ui/images/Images.kt
 index 1997715..c58cce4 100644
 --- a/app/src/main/java/app/tiviate/ui/images/Images.kt
@@ -788,30 +978,28 @@ index 1997715..c58cce4 100644
 +    return am.isLowRamDevice || info.totalMem <= 2_300L * 1024 * 1024
 +}
 diff --git a/app/src/main/java/app/tiviate/ui/player/VideoSurface.kt b/app/src/main/java/app/tiviate/ui/player/VideoSurface.kt
-index 42e3f2c..2d36b76 100644
+index 42e3f2c..e3c11c8 100644
 --- a/app/src/main/java/app/tiviate/ui/player/VideoSurface.kt
 +++ b/app/src/main/java/app/tiviate/ui/player/VideoSurface.kt
-@@ -39,6 +39,9 @@ fun VideoSurface(engine: PlaybackEngine, mode: DisplayMode, zoomPercent: Int, vi
- @OptIn(UnstableApi::class)
- @Composable
- private fun PlayerSurface(engine: PlaybackEngine, modifier: Modifier, blackOnSwitch: Boolean, videoWidth: Int = 0, videoHeight: Int = 0, textureView: Boolean = false) {
-+    // Tiviate Mod: see ModPlayback.keepSurfaceSize (hardware decoders freeze when the surface is resized under them).
-+    val appContext = LocalContext.current.applicationContext
-+    val keepSurfaceSize = androidx.compose.runtime.remember { app.tiviate.player.ModPlayback.keepSurfaceSize(appContext) }
-     // The view type is part of the factory: toggling the setting rebuilds the one surface (a rare, deliberate change).
-     androidx.compose.runtime.key(textureView) {
-     AndroidView(
-@@ -61,7 +64,7 @@ private fun PlayerSurface(engine: PlaybackEngine, modifier: Modifier, blackOnSwi
-             // hardware, without the decoder having to follow every step. Only when the size really changed:
-             // setFixedSize rebuilds the surface buffer, and a rebuilt buffer is a visible hitch when switching channels.
-             val holder = (it.videoSurfaceView as? android.view.SurfaceView)?.holder
+@@ -57,14 +57,8 @@ private fun PlayerSurface(engine: PlaybackEngine, modifier: Modifier, blackOnSwi
+         },
+         update = {
+             it.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
+-            // Buffers at the stream's own size: resizing (guide ⇄ fullscreen) is then done by the display
+-            // hardware, without the decoder having to follow every step. Only when the size really changed:
+-            // setFixedSize rebuilds the surface buffer, and a rebuilt buffer is a visible hitch when switching channels.
+-            val holder = (it.videoSurfaceView as? android.view.SurfaceView)?.holder
 -            if (holder != null && videoWidth > 0 && videoHeight > 0) {
-+            if (!keepSurfaceSize && holder != null && videoWidth > 0 && videoHeight > 0) {
-                 val frame = holder.surfaceFrame
-                 if (frame.width() != videoWidth || frame.height() != videoHeight) holder.setFixedSize(videoWidth, videoHeight)
-             }
+-                val frame = holder.surfaceFrame
+-                if (frame.width() != videoWidth || frame.height() != videoHeight) holder.setFixedSize(videoWidth, videoHeight)
+-            }
++            // Tiviate Mod: the surface keeps the view's size (no setFixedSize): hardware decoders drawing on the
++            // display's video layer (Chromecast with Google TV) froze when the surface was resized under them.
+             // Keep the last picture while the next channel loads, unless "black screen while switching" is on.
+             it.setKeepContentOnPlayerReset(!blackOnSwitch)
+             // Subtitles follow the TV's caption style (Settings → Accessibility → Captions).
 diff --git a/app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt b/app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt
-index 56d31d3..dae78eb 100644
+index 56d31d3..f5b5067 100644
 --- a/app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt
 +++ b/app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt
 @@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.MoreHoriz
@@ -1006,25 +1194,7 @@ index 56d31d3..dae78eb 100644
  @Composable
  private fun PlayerSection() {
      val graph = LocalGraph.current
-@@ -1108,6 +1221,17 @@ private fun PlayerSection() {
-     fun update(transform: (AppSettings) -> AppSettings) = scope.launch { graph.settings.update(transform) }
-     SectionColumn {
-         Heading(t("Playback"))
-+        // Tiviate Mod: hardware-decoder workarounds (see app.tiviate.player.ModPlayback).
-+        run {
-+            val ctx = androidx.compose.ui.platform.LocalContext.current
-+            var syncDecoder by remember { mutableStateOf(app.tiviate.player.ModPlayback.syncDecoder(ctx)) }
-+            var keyframeStart by remember { mutableStateOf(app.tiviate.player.ModPlayback.keyframeStart(ctx)) }
-+            var keepSurface by remember { mutableStateOf(app.tiviate.player.ModPlayback.keepSurfaceSize(ctx)) }
-+            ToggleRow("Hardware decoder fix: don't resize the video surface", keepSurface, { keepSurface = !keepSurface; app.tiviate.player.ModPlayback.setKeepSurfaceSize(ctx, keepSurface) }, tag = "mod_keep_surface")
-+            ToggleRow("Hardware decoder fix: synchronous mode", syncDecoder, { syncDecoder = !syncDecoder; app.tiviate.player.ModPlayback.setSyncDecoder(ctx, syncDecoder) }, tag = "mod_sync_decoder")
-+            ToggleRow("Hardware decoder fix: start on full keyframes", keyframeStart, { keyframeStart = !keyframeStart; app.tiviate.player.ModPlayback.setKeyframeStart(ctx, keyframeStart) }, tag = "mod_keyframe_start")
-+            Caption("For boxes whose picture freezes with hardware decoding (Chromecast with Google TV). Restart the app after changing these.")
-+        }
-         val label = settings.bufferPreset.label
-         FocusSurface(onClick = { update { it.copy(bufferPreset = nextPreset(it.bufferPreset)) } }, modifier = Modifier.fillMaxWidth().testTag("setting_buffer")) {
-             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-@@ -1352,7 +1476,7 @@ private fun OtherSection() {
+@@ -1352,7 +1465,7 @@ private fun OtherSection() {
  @Composable
  private fun AboutSection() {
      SectionColumn {
@@ -1033,7 +1203,7 @@ index 56d31d3..dae78eb 100644
          Caption(t("A player for your own IPTV playlists. Tiviate doesn't provide any channels or content."))
          // Who made it.
          Row(
-@@ -1369,6 +1493,21 @@ private fun AboutSection() {
+@@ -1369,6 +1482,21 @@ private fun AboutSection() {
                  Caption(tf("Source code and updates: %s", PROJECT_URL))
              }
          }
@@ -1055,7 +1225,7 @@ index 56d31d3..dae78eb 100644
          if (BuildConfig.SELF_UPDATE) UpdateRows()
          SupportRows()
          Text(t("Licence: GNU GPL v3.0"), style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize))
-@@ -1378,7 +1517,8 @@ private fun AboutSection() {
+@@ -1378,7 +1506,8 @@ private fun AboutSection() {
          ActionButton(t("Send logs"), { scope.launch { if (!app.tiviate.data.Logs.share(context)) logNote = t("No app on this device can receive the log.") } }, tag = "about_send_logs")
          Caption(logNote ?: t("Shares Tiviate's recent log as a text file for a bug report. Links are cut down to their server name and logins are taken out."))
          // Owner (4 Dec 2026): a report straight to the developer, also from a TV with no app to share to (GitHub #31).
@@ -1065,7 +1235,7 @@ index 56d31d3..dae78eb 100644
              val graph = LocalGraph.current
              val settings by graph.settings.screenSettings.collectAsStateWithLifecycle(AppSettings())
              var reporting by remember { mutableStateOf(false) }
-@@ -1446,6 +1586,9 @@ const val UPI_URI = "upi://pay?pa=$UPI_ID&pn=Amit%20Kumar&cu=INR"
+@@ -1446,6 +1575,9 @@ const val UPI_URI = "upi://pay?pa=$UPI_ID&pn=Amit%20Kumar&cu=INR"
  const val AUTHOR_NAME = "Amit Kumar"
  const val AUTHOR_GITHUB = "Amitk2108"
  const val PROJECT_URL = "github.com/Amitk2108/tiviate"
@@ -1075,7 +1245,7 @@ index 56d31d3..dae78eb 100644
  
  
  @Composable
-@@ -1496,7 +1639,7 @@ internal fun restoreBackup(graph: app.tiviate.AppGraph, activity: android.app.Ac
+@@ -1496,7 +1628,7 @@ internal fun restoreBackup(graph: app.tiviate.AppGraph, activity: android.app.Ac
  /** A backup's data, settings and channels; then the guides and films in the background. */
  internal suspend fun restoreJson(graph: app.tiviate.AppGraph, json: String) {
      graph.player.stop()
@@ -1084,7 +1254,7 @@ index 56d31d3..dae78eb 100644
      graph.playlists.loadGuidesAndLibraries()
  }
  
-@@ -1577,7 +1720,7 @@ private fun BackupRows() {
+@@ -1577,7 +1709,7 @@ private fun BackupRows() {
      var busy by remember { mutableStateOf(false) }
      var backups by remember { mutableStateOf(emptyList<app.tiviate.data.backup.BackupFile>()) }
      var confirm by remember { mutableStateOf<android.net.Uri?>(null) }
@@ -1093,6 +1263,22 @@ index 56d31d3..dae78eb 100644
      LaunchedEffect(Unit) { backups = app.tiviate.data.backup.BackupFiles.list(context) }
  
      fun restore(uri: android.net.Uri) {
+@@ -1592,6 +1724,15 @@ private fun BackupRows() {
+ 
+     Heading(t("Backup"))
+     Caption(t("Backups include your playlist logins — keep the file private."))
++    // Tiviate Mod: export the whole setup to a phone with a QR code, for "Restore a backup" on another TV.
++    var exporting by remember { mutableStateOf(false) }
++    ActionButton(if (exporting) "Stop exporting" else "Export to your phone (QR code)", { exporting = !exporting }, primary = !exporting, tag = "backup_export_phone")
++    if (exporting) {
++        app.tiviate.ui.components.PhonePanel(
++            app.tiviate.data.PhoneLink.Form.EXPORT, onReceive = {}, Modifier.fillMaxWidth(),
++            onAsk = { f -> if (f["action"] == "backup") backup.toJson() else """{"error":"unknown"}""" },
++        )
++    }
+     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+         ActionButton(t("Back up now"), {
+             if (busy) return@ActionButton
 diff --git a/app/src/main/java/app/tiviate/ui/welcome/AddPlaylistScreen.kt b/app/src/main/java/app/tiviate/ui/welcome/AddPlaylistScreen.kt
 index 9012a21..fbd06ad 100644
 --- a/app/src/main/java/app/tiviate/ui/welcome/AddPlaylistScreen.kt
