@@ -736,10 +736,18 @@ index d89546d..da928f6 100644
      /** True when [remote] is a plain release (x.y.z) newer than [current]. Pre-releases are never offered. */
      fun isNewer(remote: String, current: String): Boolean {
 diff --git a/app/src/main/java/app/tiviate/player/Media3Engine.kt b/app/src/main/java/app/tiviate/player/Media3Engine.kt
-index 86fb574..f1aadd7 100644
+index 86fb574..e231481 100644
 --- a/app/src/main/java/app/tiviate/player/Media3Engine.kt
 +++ b/app/src/main/java/app/tiviate/player/Media3Engine.kt
-@@ -95,6 +95,17 @@ class Media3Engine(
+@@ -28,7 +28,6 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+ import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+ import androidx.media3.extractor.DefaultExtractorsFactory
+ import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
+-import androidx.media3.ui.PlayerView
+ import app.tiviate.data.AppSettings
+ import java.util.Locale
+ import kotlinx.coroutines.flow.MutableStateFlow
+@@ -95,6 +94,17 @@ class Media3Engine(
      private var unbufferable: String? = null
      private val bufferScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
  
@@ -757,7 +765,18 @@ index 86fb574..f1aadd7 100644
      /** Reddit (Mi Box S): MPEG-TS streams don't state their frame rate, so "Match refresh rate" measures it. */
      private val frameRateMeter = FrameRateMeter()
  
-@@ -182,6 +193,7 @@ class Media3Engine(
+@@ -148,7 +158,9 @@ class Media3Engine(
+     var startCount: Int = 0
+         private set
+     private var pausedAtMs: Long? = null
+-    private var boundView: PlayerView? = null
++    private var boundView: VideoLayerView? = null
++    /** Tiviate Mod: the video decoder in use (for freeze reports). */
++    private var videoDecoder: String? = null
+ 
+     private val retryRunnable = Runnable { startCurrent(keepPlace = true) }
+     private val reconnector: Reconnector = Reconnector(
+@@ -182,6 +194,7 @@ class Media3Engine(
              val p = player
              if (request != null && pausedAtMs == null) {
                  reconnector.onSample(SystemClock.elapsedRealtime(), p.isPlaying, p.playbackState == Player.STATE_BUFFERING, p.currentPosition)
@@ -765,7 +784,7 @@ index 86fb574..f1aadd7 100644
              }
              main.postDelayed(this, 1_000)
          }
-@@ -237,9 +249,46 @@ class Media3Engine(
+@@ -237,9 +250,53 @@ class Media3Engine(
      }
  
      // Declared after the listener/runnables above: Kotlin initialises properties in order.
@@ -802,7 +821,14 @@ index 86fb574..f1aadd7 100644
 +        if (now - renderedAtMs < FREEZE_MS) return
 +        lastRendered = -1
 +        freezes++
-+        app.tiviate.data.EventLog.note("Player", "Picture froze with hardware decoding (time $freezes)")
++        val f = p.videoFormat
++        app.tiviate.data.EventLog.note(
++            "Player",
++            "Picture froze with hardware decoding (time $freezes): decoder ${videoDecoder ?: "?"}, " +
++                "${f?.sampleMimeType} ${f?.codecs ?: ""} ${f?.width}x${f?.height} ${f?.frameRate}fps, " +
++                "rendered ${counters.renderedOutputBufferCount}, dropped ${counters.droppedBufferCount}, skipped ${counters.skippedOutputBufferCount}, " +
++                "android ${android.os.Build.VERSION.SDK_INT} ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}",
++        )
 +        if (freezes >= 2) {
 +            softwareLinks += r.url
 +            _state.update { it.copy(notice = "This channel froze with hardware decoding: playing it with software decoding") }
@@ -813,7 +839,7 @@ index 86fb574..f1aadd7 100644
      init {
          applyPreferences(settings)
          main.post(tick)
-@@ -261,7 +310,9 @@ class Media3Engine(
+@@ -261,7 +318,9 @@ class Media3Engine(
              .build()
      }
  
@@ -824,7 +850,7 @@ index 86fb574..f1aadd7 100644
          val renderers = object : DefaultRenderersFactory(context) {
              // Audio sync: the picture follows the audio clock, so shifting the reported clock shifts sound against picture.
              override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink? {
-@@ -286,12 +337,15 @@ class Media3Engine(
+@@ -286,12 +345,15 @@ class Media3Engine(
              .setEnableDecoderFallback(true)
              // FFmpeg audio only when the device has no decoder for the track (AC3/DTS on many TV chips).
              .setExtensionRendererMode(if (s.preferSoftwareAudio) DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER else DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
@@ -842,7 +868,7 @@ index 86fb574..f1aadd7 100644
              .build()
          val trackSelector = DefaultTrackSelector(context).apply {
              setParameters(buildUponParameters().setTunnelingEnabled(s.tunneling && !s.videoTextureView)) // tunnelling needs a SurfaceView
-@@ -306,7 +360,9 @@ class Media3Engine(
+@@ -306,7 +368,9 @@ class Media3Engine(
              .setWakeMode(C.WAKE_MODE_NETWORK)
              .build()
              .apply {
@@ -853,7 +879,7 @@ index 86fb574..f1aadd7 100644
                  // shortcut: tunnelled playback reports no frames here, so a TS stream's rate stays unknown with tunnelling on.
                  setVideoFrameMetadataListener { presentationTimeUs, _, format, _ ->
                      if (format.frameRate <= 0) frameRateMeter.onFrame(presentationTimeUs)?.let { fps ->
-@@ -319,6 +375,61 @@ class Media3Engine(
+@@ -319,6 +383,67 @@ class Media3Engine(
      }
  
      /** Rebuilds the player when buffer/decoder/tunneling settings change, resuming the current channel. */
@@ -909,13 +935,19 @@ index 86fb574..f1aadd7 100644
 +                videoChangeFrameRateStrategy = C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF
 +                playWhenReady = true
 +                addListener(listener)
++                addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
++                    override fun onVideoDecoderInitialized(
++                        eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, decoderName: String,
++                        initializedTimestampMs: Long, initializationDurationMs: Long,
++                    ) { videoDecoder = decoderName }
++                })
 +            }
 +    }
 +
      fun reconfigure(newSettings: AppSettings) {
          val needsRebuild = newSettings.bufferPreset != settings.bufferPreset ||
              newSettings.preferSoftwareDecoder != settings.preferSoftwareDecoder ||
-@@ -338,7 +449,7 @@ class Media3Engine(
+@@ -338,7 +463,7 @@ class Media3Engine(
          }
          player.removeListener(listener)
          player.release()
@@ -924,7 +956,7 @@ index 86fb574..f1aadd7 100644
          applyPreferences(newSettings)
          boundView?.player = player
          if (request != null) startCurrent(keepPlace = true)
-@@ -360,6 +471,8 @@ class Media3Engine(
+@@ -360,6 +485,8 @@ class Media3Engine(
          surroundChecked = false
          subtitlesChecked = false
          frameRateMeter.reset()
@@ -933,7 +965,7 @@ index 86fb574..f1aadd7 100644
          if (player.playbackParameters.speed != 1f) player.setPlaybackSpeed(1f) // a film's speed never carries over
          _state.value = PlaybackState(channelKey = channelKey, isBuffering = true)
          startCurrent()
-@@ -370,6 +483,7 @@ class Media3Engine(
+@@ -370,6 +497,7 @@ class Media3Engine(
  
      private fun startCurrent(keepPlace: Boolean = false) {
          val r = request ?: return
@@ -941,7 +973,7 @@ index 86fb574..f1aadd7 100644
          handingOver = false
          // A film reconnecting mid-way carries on where it was (at its end it starts again, as before).
          val place = if (keepPlace && isFilm() && player.playbackState != Player.STATE_ENDED) player.currentPosition
-@@ -411,7 +525,8 @@ class Media3Engine(
+@@ -411,7 +539,8 @@ class Media3Engine(
                  }
              }
              .build()
@@ -951,7 +983,16 @@ index 86fb574..f1aadd7 100644
          r.drm?.let { spec -> val manager = DrmSupport.sessionManager(spec, network); factory.setDrmSessionManagerProvider { manager } }
          val source = factory.createMediaSource(item)
          if (place != null) player.setMediaSource(source, place) else player.setMediaSource(source, /* resetPosition = */ true)
-@@ -700,6 +815,18 @@ class Media3Engine(
+@@ -645,7 +774,7 @@ class Media3Engine(
+         player.trackSelectionParameters = builder.build()
+     }
+ 
+-    override fun bindView(view: PlayerView) {
++    override fun bindView(view: VideoLayerView) {
+         boundView = view
+         view.player = player
+     }
+@@ -700,6 +829,18 @@ class Media3Engine(
              .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS)
              .setConstantBitrateSeekingEnabled(true)
  
@@ -970,7 +1011,7 @@ index 86fb574..f1aadd7 100644
          private val SOFTWARE_FIRST = MediaCodecSelector { mimeType, secure, tunneling ->
              MediaCodecUtil.getDecoderInfos(mimeType, secure, tunneling).sortedBy { it.hardwareAccelerated }
          }
-@@ -739,3 +866,30 @@ internal fun autoSubtitles(audioLanguage: String?, enabled: Boolean, forAll: Boo
+@@ -739,3 +880,30 @@ internal fun autoSubtitles(audioLanguage: String?, enabled: Boolean, forAll: Boo
  /** Which subtitle track: English first, then one without a language; none otherwise. */
  internal fun pickSubtitle(languages: List<String?>): Int? =
      languages.indexOfFirst(::isEnglish).takeIf { it >= 0 } ?: languages.indexOfFirst { it == null || it == "und" }.takeIf { it >= 0 }
@@ -1001,14 +1042,184 @@ index 86fb574..f1aadd7 100644
 +    androidx.media3.exoplayer.video.MediaCodecVideoRenderer(builder) {
 +    override fun codecNeedsSetOutputSurfaceWorkaround(name: String): Boolean = true
 +}
+diff --git a/app/src/main/java/app/tiviate/player/PlaybackEngine.kt b/app/src/main/java/app/tiviate/player/PlaybackEngine.kt
+index 04b62af..8374291 100644
+--- a/app/src/main/java/app/tiviate/player/PlaybackEngine.kt
++++ b/app/src/main/java/app/tiviate/player/PlaybackEngine.kt
+@@ -1,6 +1,5 @@
+ package app.tiviate.player
+ 
+-import androidx.media3.ui.PlayerView
+ import kotlinx.coroutines.flow.StateFlow
+ 
+ /** A subtitle file (.srt or .vtt) to show with a film; [label] names it in the subtitles list. */
+@@ -75,7 +74,8 @@ interface PlaybackEngine {
+     fun selectAudio(option: TrackOption)
+     /** Null turns subtitles off. */
+     fun selectText(option: TrackOption?)
+-    fun bindView(view: PlayerView)
++    /** Tiviate Mod: the one video layer the picture is shown on. */
++    fun bindView(view: VideoLayerView)
+     /** Null for ordinary live channels, which can't be moved through. */
+     fun seekInfo(): SeekInfo?
+     fun seekTo(positionMs: Long)
+diff --git a/app/src/main/java/app/tiviate/player/VideoLayerView.kt b/app/src/main/java/app/tiviate/player/VideoLayerView.kt
+new file mode 100644
+index 0000000..1a7a490
+--- /dev/null
++++ b/app/src/main/java/app/tiviate/player/VideoLayerView.kt
+@@ -0,0 +1,142 @@
++package app.tiviate.player
++
++import android.content.Context
++import android.graphics.Color
++import android.graphics.Rect
++import android.graphics.RectF
++import android.view.SurfaceView
++import android.view.View
++import android.widget.FrameLayout
++import androidx.annotation.OptIn
++import androidx.media3.common.MediaItem
++import androidx.media3.common.Player
++import androidx.media3.common.text.CueGroup
++import androidx.media3.common.util.UnstableApi
++import androidx.media3.ui.SubtitleView
++import kotlin.math.max
++import kotlin.math.min
++import kotlin.math.roundToInt
++
++/**
++ * Tiviate Mod: the video layer, built the way TiviMate and Televizo show live TV. One SurfaceView, made once, that
++ * fills the screen and is never resized while it plays. Where the picture goes (fullscreen, the guide preview,
++ * display mode and zoom) is set by moving and scaling it ([place]), which the display hardware does for free and
++ * which never touches the decoder's buffers. Resizing the surface under a running hardware decoder is what froze
++ * the picture on Google TV boxes (the sound went on): the old layer resized it on every frame of the guide glide
++ * and whenever a channel's picture size arrived.
++ *
++ * No PlayerView: just the surface, subtitles and a black cover for "black screen while switching".
++ */
++@OptIn(UnstableApi::class)
++class VideoLayerView(context: Context) : FrameLayout(context) {
++    val surface = SurfaceView(context)
++    private val subtitles = SubtitleView(context)
++    private val shutter = View(context)
++    private var picture: RectF? = null
++    private var box: RectF? = null
++
++    /** "Black screen while switching": cover the old channel's last picture until the new one shows. */
++    var blackOnSwitch = false
++        set(value) {
++            field = value
++            if (!value) shutter.visibility = GONE
++        }
++
++    var player: Player? = null
++        set(value) {
++            if (field === value) return
++            field?.let { old -> runCatching { old.removeListener(listener); old.clearVideoSurfaceView(surface) } }
++            field = value
++            subtitles.setCues(emptyList())
++            value?.let { p ->
++                p.setVideoSurfaceView(surface)
++                p.addListener(listener)
++                subtitles.setCues(p.currentCues.cues)
++            }
++        }
++
++    private val listener = object : Player.Listener {
++        override fun onCues(cueGroup: CueGroup) = subtitles.setCues(cueGroup.cues)
++        override fun onRenderedFirstFrame() { shutter.visibility = GONE }
++        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
++            if (blackOnSwitch) shutter.visibility = VISIBLE
++        }
++    }
++
++    init {
++        isFocusable = false
++        clipChildren = true
++        setBackgroundColor(Color.TRANSPARENT)
++        surface.pivotX = 0f
++        surface.pivotY = 0f
++        addView(surface, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
++        shutter.setBackgroundColor(Color.BLACK)
++        shutter.visibility = GONE
++        addView(shutter, LayoutParams(0, 0))
++        // Subtitles follow the TV's caption style (Settings → Accessibility → Captions).
++        subtitles.setUserDefaultStyle()
++        subtitles.setUserDefaultTextSize()
++        addView(subtitles, LayoutParams(0, 0))
++    }
++
++    /** Shows the picture in [picture], cut to [box] (both in this view's pixels). Moves and scales only. */
++    fun place(picture: RectF, box: RectF) {
++        if (picture == this.picture && box == this.box) return
++        this.picture = RectF(picture)
++        this.box = RectF(box)
++        apply()
++    }
++
++    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
++        super.onLayout(changed, left, top, right, bottom)
++        apply()
++    }
++
++    private fun apply() {
++        val p = picture ?: return
++        val b = box ?: return
++        val w = width
++        val h = height
++        if (w <= 0 || h <= 0 || p.width() <= 0f || p.height() <= 0f) return
++        val sx = p.width() / w
++        val sy = p.height() / h
++        surface.pivotX = 0f
++        surface.pivotY = 0f
++        surface.scaleX = sx
++        surface.scaleY = sy
++        surface.translationX = p.left
++        surface.translationY = p.top
++        // Zoomed past its place: keep the picture inside it (in the surface's own, unscaled pixels).
++        val l = max(p.left, b.left)
++        val t = max(p.top, b.top)
++        val r = min(p.right, b.right)
++        val bt = min(p.bottom, b.bottom)
++        val clip = Rect(((l - p.left) / sx).roundToInt(), ((t - p.top) / sy).roundToInt(), ((r - p.left) / sx).roundToInt(), ((bt - p.top) / sy).roundToInt())
++        if (clip.left <= 0 && clip.top <= 0 && clip.right >= w && clip.bottom >= h) {
++            if (surface.clipBounds != null) surface.clipBounds = null
++        } else if (surface.clipBounds != clip) {
++            surface.clipBounds = clip
++        }
++        // Subtitles and the black cover sit on the part of the picture that shows.
++        val vl = max(0f, l)
++        val vt = max(0f, t)
++        val vr = min(w.toFloat(), r)
++        val vb = min(h.toFloat(), bt)
++        fit(subtitles, vl, vt, vr, vb)
++        fit(shutter, vl, vt, vr, vb)
++    }
++
++    private fun fit(v: View, l: Float, t: Float, r: Float, b: Float) {
++        val lp = v.layoutParams as LayoutParams
++        val nw = max(0, (r - l).roundToInt())
++        val nh = max(0, (b - t).roundToInt())
++        val nl = l.roundToInt()
++        val nt = t.roundToInt()
++        if (lp.width == nw && lp.height == nh && lp.leftMargin == nl && lp.topMargin == nt) return
++        lp.width = nw
++        lp.height = nh
++        lp.leftMargin = nl
++        lp.topMargin = nt
++        v.layoutParams = lp
++    }
++}
 diff --git a/app/src/main/java/app/tiviate/ui/AppRoot.kt b/app/src/main/java/app/tiviate/ui/AppRoot.kt
-index 2fae78c..c3b4431 100644
+index 2fae78c..81afb3e 100644
 --- a/app/src/main/java/app/tiviate/ui/AppRoot.kt
 +++ b/app/src/main/java/app/tiviate/ui/AppRoot.kt
-@@ -87,6 +87,16 @@ fun AppRoot() {
+@@ -87,11 +87,21 @@ fun AppRoot() {
          }
      }
  
+-    // Once a day: is there a newer Tiviate on GitHub Releases?
 +    // Tiviate Mod: connect the PIA VPN at start when that is switched on (and Android already allowed it).
 +    LaunchedEffect(Unit) {
 +        val vpn = app.tiviate.vpn.PiaVpn.prefs(context)
@@ -1019,9 +1230,40 @@ index 2fae78c..c3b4431 100644
 +        }
 +    }
 +
-     // Once a day: is there a newer Tiviate on GitHub Releases?
++    // Tiviate Mod: every time the app starts, is there a newer build on GitHub Releases?
      LaunchedEffect(Unit) {
          val s = graph.settings.settings.first()
+         val now = System.currentTimeMillis()
+-        if (app.tiviate.BuildConfig.SELF_UPDATE && app.tiviate.data.update.UpdateChecker.dueForCheck(s.checkUpdates, s.lastUpdateCheck, now)) {
++        if (app.tiviate.BuildConfig.SELF_UPDATE && s.checkUpdates) {
+             graph.settings.update { it.copy(lastUpdateCheck = now) }
+             val latest = app.tiviate.data.update.UpdateChecker.latest(graph.http)
+             if (latest != null && app.tiviate.data.update.UpdateChecker.shouldOffer(latest.version, app.tiviate.BuildConfig.VERSION_NAME, s.skippedUpdate)) {
+diff --git a/app/src/main/java/app/tiviate/ui/components/BottomSheet.kt b/app/src/main/java/app/tiviate/ui/components/BottomSheet.kt
+index 62d28c4..70d6483 100644
+--- a/app/src/main/java/app/tiviate/ui/components/BottomSheet.kt
++++ b/app/src/main/java/app/tiviate/ui/components/BottomSheet.kt
+@@ -1,5 +1,7 @@
+ package app.tiviate.ui.components
+ 
++import androidx.compose.foundation.layout.imePadding
++import androidx.compose.foundation.layout.navigationBarsPadding
+ import android.content.res.Configuration
+ import androidx.activity.compose.BackHandler
+ import androidx.compose.animation.AnimatedVisibility
+@@ -67,7 +69,11 @@ fun BottomSheet(onDismiss: (() -> Unit)?, tag: String, content: @Composable Colu
+                     .background(Tokens.Surface, RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+                     .pointerInput(Unit) { detectTapGestures { } } // a tap on the sheet itself doesn't close it
+                     .padding(horizontal = 16.dp)
+-                    .padding(bottom = 16.dp),
++                    .padding(bottom = 16.dp)
++                    // Tiviate Mod: clear of the phone's navigation bar (3-button or gesture) and the keyboard, so the
++                    // buttons at the bottom of a sheet (Restore / Cancel…) aren't hidden behind it.
++                    .navigationBarsPadding()
++                    .imePadding(),
+             ) {
+                 // The handle: drag down to close.
+                 Box(
 diff --git a/app/src/main/java/app/tiviate/ui/components/PhonePanel.kt b/app/src/main/java/app/tiviate/ui/components/PhonePanel.kt
 index 65cfbba..7415ada 100644
 --- a/app/src/main/java/app/tiviate/ui/components/PhonePanel.kt
@@ -1063,14 +1305,136 @@ index 1997715..c58cce4 100644
 +    val info = android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
 +    return am.isLowRamDevice || info.totalMem <= 2_300L * 1024 * 1024
 +}
+diff --git a/app/src/main/java/app/tiviate/ui/player/VideoHost.kt b/app/src/main/java/app/tiviate/ui/player/VideoHost.kt
+index 1edd6de..8b6cfa5 100644
+--- a/app/src/main/java/app/tiviate/ui/player/VideoHost.kt
++++ b/app/src/main/java/app/tiviate/ui/player/VideoHost.kt
+@@ -84,11 +84,7 @@ fun VideoSlot(mode: DisplayMode, zoomPercent: Int, modifier: Modifier = Modifier
+ fun VideoHost(engine: PlaybackEngine) {
+     val spec = LocalVideoLayout.current.spec ?: return
+     val playback by engine.state.collectAsStateWithLifecycle()
+-    // The video's surface type is one setting for every screen: the surface is shared, so guide preview
+-    // and fullscreen must agree on it or moving between them would rebuild it.
+-    val settings by LocalGraph.current.settings.settings.collectAsStateWithLifecycle(app.tiviate.data.AppSettings())
+-    val density = LocalDensity.current
+-    // Guide preview ⇄ fullscreen: the picture glides between the two places (the surface itself never changes).
++    // Guide preview ⇄ fullscreen: the picture glides between the two places (moved and scaled, never resized).
+     val box = remember { Animatable(spec.bounds, Rect.VectorConverter) }
+     LaunchedEffect(spec.bounds) {
+         val from = box.value
+@@ -105,13 +101,11 @@ fun VideoHost(engine: PlaybackEngine) {
+             drawRect(Color.Black, topLeft = b.topLeft, size = b.size)
+         },
+     ) {
++        // Tiviate Mod: the video layer fills the screen and never changes size; only the picture moves.
+         VideoSurface(
+-            engine, spec.mode, spec.zoomPercent, playback.videoWidth, playback.videoHeight,
+-            Modifier
+-                .offset { IntOffset(b.left.roundToInt(), b.top.roundToInt()) }
+-                .size(with(density) { b.width.toDp() }, with(density) { b.height.toDp() }),
++            engine, spec.mode, spec.zoomPercent, playback.videoWidth, playback.videoHeight, b,
++            Modifier.fillMaxSize(),
+             blackOnSwitch = spec.blackOnSwitch,
+-            textureView = settings.videoTextureView,
+         )
+     }
+ }
 diff --git a/app/src/main/java/app/tiviate/ui/player/VideoSurface.kt b/app/src/main/java/app/tiviate/ui/player/VideoSurface.kt
-index 42e3f2c..e3c11c8 100644
+index 42e3f2c..656a773 100644
 --- a/app/src/main/java/app/tiviate/ui/player/VideoSurface.kt
 +++ b/app/src/main/java/app/tiviate/ui/player/VideoSurface.kt
-@@ -57,14 +57,8 @@ private fun PlayerSurface(engine: PlaybackEngine, modifier: Modifier, blackOnSwi
+@@ -1,80 +1,58 @@
+ package app.tiviate.ui.player
+ 
+ import android.app.Activity
+-import android.graphics.Color
++import android.graphics.RectF
+ import android.view.WindowManager
+ import androidx.annotation.OptIn
++import androidx.compose.foundation.layout.fillMaxSize
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.DisposableEffect
+-import androidx.compose.foundation.layout.BoxWithConstraints
+-import androidx.compose.foundation.layout.requiredSize
+-import androidx.compose.ui.Alignment
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
+ import androidx.compose.ui.Modifier
+-import androidx.compose.ui.draw.clipToBounds
+-import androidx.compose.ui.platform.LocalDensity
+-import androidx.compose.ui.unit.DpSize
+-import app.tiviate.data.DisplayMode
++import androidx.compose.ui.geometry.Offset
++import androidx.compose.ui.geometry.Rect
++import androidx.compose.ui.layout.onGloballyPositioned
++import androidx.compose.ui.layout.positionInRoot
+ import androidx.compose.ui.platform.LocalContext
+ import androidx.compose.ui.viewinterop.AndroidView
+ import androidx.media3.common.util.UnstableApi
+-import androidx.media3.ui.AspectRatioFrameLayout
+-import androidx.media3.ui.PlayerView
++import app.tiviate.data.DisplayMode
+ import app.tiviate.player.PlaybackEngine
++import app.tiviate.player.VideoLayerView
+ 
+ /**
+- * The video. A SurfaceView (PlayerView's default) is composited by the display hardware, which is
+- * the smoothest path on TV chips. The last frame stays visible while switching channels.
+- * Display mode and zoom size the view itself (see [videoFrame]); the video is stretched into it.
++ * Tiviate Mod: the video, on its own layer ([VideoLayerView]). The layer fills the screen and keeps its size; the
++ * picture is moved and scaled into [box] (in root pixels) by display mode and zoom, so the hardware decoder's
++ * surface never changes size while it plays.
+  */
+ @OptIn(UnstableApi::class)
+ @Composable
+-fun VideoSurface(engine: PlaybackEngine, mode: DisplayMode, zoomPercent: Int, videoWidth: Int, videoHeight: Int, modifier: Modifier = Modifier, blackOnSwitch: Boolean = false, textureView: Boolean = false) {
+-    BoxWithConstraints(modifier.clipToBounds(), contentAlignment = Alignment.Center) {
+-        val frame = videoFrame(mode, zoomPercent, constraints.maxWidth, constraints.maxHeight, videoWidth, videoHeight)
+-        val size = with(LocalDensity.current) { DpSize(frame.width.toDp(), frame.height.toDp()) }
+-        PlayerSurface(engine, Modifier.requiredSize(size), blackOnSwitch, videoWidth, videoHeight, textureView)
+-    }
+-}
+-
+-@OptIn(UnstableApi::class)
+-@Composable
+-private fun PlayerSurface(engine: PlaybackEngine, modifier: Modifier, blackOnSwitch: Boolean, videoWidth: Int = 0, videoHeight: Int = 0, textureView: Boolean = false) {
+-    // The view type is part of the factory: toggling the setting rebuilds the one surface (a rare, deliberate change).
+-    androidx.compose.runtime.key(textureView) {
++fun VideoSurface(
++    engine: PlaybackEngine, mode: DisplayMode, zoomPercent: Int, videoWidth: Int, videoHeight: Int, box: Rect,
++    modifier: Modifier = Modifier, blackOnSwitch: Boolean = false,
++) {
++    var origin by remember { mutableStateOf(Offset.Zero) }
+     AndroidView(
+-        modifier = modifier,
+-        factory = { context ->
+-            (if (textureView) android.view.LayoutInflater.from(context)
+-                .inflate(app.tiviate.R.layout.player_view_texture, null) as PlayerView
+-            else PlayerView(context)).apply {
+-                useController = false
+-                setKeepContentOnPlayerReset(true)
+-                setShutterBackgroundColor(Color.BLACK)
+-                setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
+-                isFocusable = false
+-                engine.bindView(this)
++        modifier = modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot() },
++        factory = { context -> VideoLayerView(context).also { engine.bindView(it) } },
++        update = { layer ->
++            layer.blackOnSwitch = blackOnSwitch
++            if (box.width >= 1f && box.height >= 1f) {
++                val frame = videoFrame(mode, zoomPercent, Math.round(box.width), Math.round(box.height), videoWidth, videoHeight)
++                val left = box.left - origin.x + (box.width - frame.width) / 2f
++                val top = box.top - origin.y + (box.height - frame.height) / 2f
++                layer.place(
++                    RectF(left, top, left + frame.width, top + frame.height),
++                    RectF(box.left - origin.x, box.top - origin.y, box.right - origin.x, box.bottom - origin.y),
++                )
+             }
          },
-         update = {
-             it.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
+-        update = {
+-            it.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
 -            // Buffers at the stream's own size: resizing (guide ⇄ fullscreen) is then done by the display
 -            // hardware, without the decoder having to follow every step. Only when the size really changed:
 -            // setFixedSize rebuilds the surface buffer, and a rebuilt buffer is a visible hitch when switching channels.
@@ -1079,11 +1443,20 @@ index 42e3f2c..e3c11c8 100644
 -                val frame = holder.surfaceFrame
 -                if (frame.width() != videoWidth || frame.height() != videoHeight) holder.setFixedSize(videoWidth, videoHeight)
 -            }
-+            // Tiviate Mod: the surface keeps the view's size (no setFixedSize): hardware decoders drawing on the
-+            // display's video layer (Chromecast with Google TV) froze when the surface was resized under them.
-             // Keep the last picture while the next channel loads, unless "black screen while switching" is on.
-             it.setKeepContentOnPlayerReset(!blackOnSwitch)
-             // Subtitles follow the TV's caption style (Settings → Accessibility → Captions).
+-            // Keep the last picture while the next channel loads, unless "black screen while switching" is on.
+-            it.setKeepContentOnPlayerReset(!blackOnSwitch)
+-            // Subtitles follow the TV's caption style (Settings → Accessibility → Captions).
+-            it.subtitleView?.setUserDefaultStyle()
+-            it.subtitleView?.setUserDefaultTextSize()
+-        },
+-        // Detach from the shared player when this view goes away (guide ⇄ fullscreen hand-over).
++        // Detach from the shared player when this layer goes away.
+         onRelease = { it.player = null },
+     )
+-    }
+ }
+ 
+ /**
 diff --git a/app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt b/app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt
 index 56d31d3..1d73d44 100644
 --- a/app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt
