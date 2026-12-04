@@ -303,8 +303,330 @@ index dfb98fc..f579fe2 100644
                  ),
              )
              .map { it.second }
+diff --git a/app/src/main/java/app/tiviate/data/Lineups.kt b/app/src/main/java/app/tiviate/data/Lineups.kt
+new file mode 100644
+index 0000000..685350d
+--- /dev/null
++++ b/app/src/main/java/app/tiviate/data/Lineups.kt
+@@ -0,0 +1,316 @@
++package app.tiviate.data
++
++import android.content.Context
++import app.tiviate.core.match.NameNormalizer
++import app.tiviate.data.db.ChannelEntity
++import app.tiviate.data.db.CustomGroupEntity
++import app.tiviate.data.db.CustomGroupMemberEntity
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.flow.first
++import kotlinx.coroutines.withContext
++import org.json.JSONArray
++import org.json.JSONObject
++
++/**
++ * Tiviate Mod: channel line-ups. A real TV service's channel order (Polsat Box, Polish antenna TV…) laid over the
++ * viewer's own playlist: each line-up chosen in Settings becomes a group of the playlist's matching channels in that
++ * order, optionally with that service's channel numbers. Built in for Poland for now; others can be pasted from the
++ * phone (number and name, one per line).
++ */
++object Lineups {
++    data class Entry(val number: Int, val names: List<String>)
++
++    /** Bumped when a pasted line-up is saved or deleted (the groups are laid again). */
++    val changes = kotlinx.coroutines.flow.MutableStateFlow(0)
++
++    /** Bumped each time the groups were laid (screens showing a line-up look again). */
++    val applied = kotlinx.coroutines.flow.MutableStateFlow(0)
++
++    data class Lineup(
++        val id: String, val name: String, val country: String, val flag: String,
++        /** The badge in Settings: two letters on a colour (not the provider's own logo). */
++        val badge: String, val colour: Long,
++        val entries: List<Entry>, val custom: Boolean = false,
++        /** Every channel of [country] in the playlist's order, no numbers of its own. */
++        val wholeCountry: Boolean = false,
++    )
++
++    /** "number name" (or "number|name", "number. name", "number - name") lines; "/" separates other names for it. */
++    fun parse(text: String): List<Entry> {
++        val out = ArrayList<Entry>()
++        var auto = 1
++        for (raw in text.lines()) {
++            val line = raw.trim()
++            if (line.isEmpty() || line.startsWith("#")) continue
++            val m = Regex("""^(\d{1,4})\s*[|.:\-)]?\s*(.+)$""").find(line)
++            val number = m?.groupValues?.get(1)?.toIntOrNull() ?: auto
++            val name = (m?.groupValues?.get(2) ?: line).trim()
++            if (name.isEmpty()) continue
++            out += Entry(number, name.split('/').map { it.trim() }.filter { it.isNotEmpty() })
++            auto = number + 1
++        }
++        return out
++    }
++
++    // Polsat Box (satellite and IPTV), positions 1-50 as from 1 February 2024 (gsmonline.pl), and Polsat's own.
++    private val POLSAT_BOX = """
++        1 Polsat
++        2 Polsat News
++        3 TVP1 / TVP 1
++        4 TVP2 / TVP 2
++        5 Wydarzenia 24
++        6 Polsat News Polityka
++        7 TVN 7 / TVN7
++        8 TVN
++        9 Polsat Play
++        10 Polsat Cafe
++        11 Polsat Sport / Polsat Sport 1
++        12 Polsat Sport Extra / Polsat Sport 2
++        13 Polsat Sport News
++        14 Eurosport 1 / Eurosport
++        15 Eurosport 2
++        16 Polsat Games
++        17 Polsat Sport Fight
++        18 TVP Sport
++        19 Polsat News 2
++        20 TVN24 / TVN 24
++        23 TVP Info
++        25 TVN24 Biznes i Swiat / TVN24 BiS
++        26 Polsat Film
++        27 TV4 / TV 4
++        28 TV6 / TV 6
++        29 Polsat 2
++        30 TV Puls / Puls
++        31 Paramount Network
++        32 CI Polsat
++        33 Zoom TV / Zoom
++        34 Kino TV
++        35 AXN
++        36 AXN White
++        37 AXN Black
++        38 FX Comedy
++        39 Comedy Central
++        40 Polsat Comedy Central Extra / Polsat Comedy Extra
++        41 Polsat Seriale
++        42 Super Polsat
++        43 Kino Polska
++        44 Warner TV
++        45 TV Okazje
++        46 ID / Investigation Discovery
++        47 FX
++        48 TVP Seriale
++        49 Epic Drama
++        50 SciFi / Sci Fi
++        229 Polsat Film 2
++        239 Polsat X
++        248 Polsat Reality
++    """.trimIndent()
++
++    // Polish digital terrestrial TV (DVB-T2), the channel positions (LCN) as listed on Wikipedia.
++    private val POLAND_DTT = """
++        1 TVP1 / TVP 1
++        2 TVP2 / TVP 2
++        3 TVP3 / TVP 3
++        4 Polsat
++        5 TVN
++        6 TV4 / TV 4
++        7 TV Puls / Puls
++        8 TVN7 / TVN 7
++        9 Puls 2
++        10 TV6 / TV 6
++        11 Super Polsat
++        12 Eska TV
++        13 TTV
++        14 Polo TV
++        15 Antena / Antena HD
++        16 TV Trwam
++        17 Stopklatka / Stopklatka TV
++        18 Fokus TV
++        19 TVP Polonia
++        20 TVP Nauka
++        24 TVP Dokument
++        27 TVP Rozrywka
++        28 Alfa TVP
++        29 TVP ABC
++        30 TVP Kultura
++        31 TVP Historia
++        32 TVP Sport
++        33 TVP World
++        34 TVP Info
++        35 TVP Kobieta
++        36 Belsat
++        40 Nowa TV
++        41 WP / WP TV
++        49 Wydarzenia 24
++        51 Republika / TV Republika
++        52 wPolsce24 / wPolsce
++        92 TVP ABC 2
++        93 TVP Historia 2
++        94 TVP Kultura 2
++    """.trimIndent()
++
++    val builtIn: List<Lineup> = listOf(
++        Lineup("pl-polsatbox", "Polsat Box", "pl", "🇵🇱", "PB", 0xFF2F6FE4, parse(POLSAT_BOX)),
++        Lineup("pl-dtt", "Polska naziemna (DVB-T2)", "pl", "🇵🇱", "T2", 0xFFD9363E, parse(POLAND_DTT)),
++        Lineup("pl-all", "Wszystkie polskie kanały", "pl", "🇵🇱", "PL", 0xFF7A3FD1, emptyList(), wholeCountry = true),
++    )
++
++    private fun prefs(context: Context) = context.getSharedPreferences("tiviate_mod_lineups", Context.MODE_PRIVATE)
++
++    /** The line-ups pasted from the phone. */
++    fun customs(context: Context): List<Lineup> {
++        val arr = runCatching { JSONArray(prefs(context).getString("custom", "[]")) }.getOrDefault(JSONArray())
++        return (0 until arr.length()).mapNotNull { i ->
++            val o = arr.optJSONObject(i) ?: return@mapNotNull null
++            val country = o.optString("country").lowercase().take(2)
++            Lineup(
++                o.getString("id"), o.optString("name", "My line-up"), country, flagOf(country),
++                o.optString("name", "M").take(2).uppercase(), 0xFF2BC2A8, parse(o.optString("text")), custom = true,
++            )
++        }
++    }
++
++    fun saveCustom(context: Context, id: String?, name: String, country: String, text: String): String {
++        val arr = runCatching { JSONArray(prefs(context).getString("custom", "[]")) }.getOrDefault(JSONArray())
++        val out = JSONArray()
++        val newId = id?.takeIf { it.isNotBlank() } ?: "custom-${System.currentTimeMillis()}"
++        for (i in 0 until arr.length()) arr.optJSONObject(i)?.takeIf { it.optString("id") != newId }?.let { out.put(it) }
++        out.put(JSONObject().put("id", newId).put("name", name.ifBlank { "My line-up" }).put("country", country).put("text", text))
++        prefs(context).edit().putString("custom", out.toString()).apply()
++        changes.value++
++        return newId
++    }
++
++    fun deleteCustom(context: Context, id: String) {
++        val arr = runCatching { JSONArray(prefs(context).getString("custom", "[]")) }.getOrDefault(JSONArray())
++        val out = JSONArray()
++        for (i in 0 until arr.length()) arr.optJSONObject(i)?.takeIf { it.optString("id") != id }?.let { out.put(it) }
++        prefs(context).edit().putString("custom", out.toString()).apply()
++        changes.value++
++    }
++
++    fun all(context: Context): List<Lineup> = builtIn + customs(context)
++
++    fun flagOf(country: String): String {
++        val c = country.uppercase().let { if (it == "UK") "GB" else it }
++        if (c.length != 2 || !c.all { it in 'A'..'Z' }) return "📺"
++        return String(Character.toChars(0x1F1E6 + (c[0] - 'A'))) + String(Character.toChars(0x1F1E6 + (c[1] - 'A')))
++    }
++
++    /** The group a line-up became in [playlistId] (id and name), when it's turned on. */
++    fun groupOf(context: Context, playlistId: Long, lineupId: String): Pair<Long, String>? {
++        val p = prefs(context)
++        val id = p.getLong("g_${playlistId}_$lineupId", -1L).takeIf { it > 0 } ?: return null
++        return id to (p.getString("gn_${playlistId}_$lineupId", null) ?: return null)
++    }
++
++    /** The line-up's channel numbers in [playlistId]: number → channel key. */
++    fun numbersOf(context: Context, playlistId: Long, lineupId: String): Map<Int, String> {
++        val o = runCatching { JSONObject(prefs(context).getString("m_${playlistId}_$lineupId", "{}")) }.getOrDefault(JSONObject())
++        return o.keys().asSequence().mapNotNull { k -> k.toIntOrNull()?.let { it to o.getString(k) } }.toMap()
++    }
++
++    private fun key(name: String) = NameNormalizer.guideKey(name)
++
++    private fun countryOf(c: ChannelEntity): String? {
++        fun norm(x: String?) = when (x) { "gb" -> "uk"; "pol" -> "pl"; "irl" -> "ie"; else -> x }
++        return norm(NameNormalizer.country(c.name)) ?: norm(c.groupName?.let { NameNormalizer.country(it) })
++            ?: c.groupName?.lowercase()?.let { g ->
++                when {
++                    g.contains("poland") || g.contains("polska") || g.contains("polish") -> "pl"
++                    else -> null
++                }
++            }
++    }
++
++    /** Lays the chosen line-ups over the active playlist (again after a sync or a change in Settings). */
++    suspend fun apply(graph: app.tiviate.AppGraph) = withContext(Dispatchers.IO) {
++        val context = graph.appContext
++        val s = graph.settings.settings.first()
++        val pid = s.activePlaylistId ?: return@withContext
++        val p = prefs(context)
++        val edit = p.edit()
++        val org = graph.db.organise()
++        val chDao = graph.db.channels()
++        val existing = org.customGroups(pid).first().associateBy { it.id }
++        val wanted = if (s.lineupsOn) s.lineups.mapNotNull { id -> all(context).firstOrNull { it.id == id } } else emptyList()
++
++        // Line-ups turned off: their groups go.
++        for (l in all(context) + builtIn) {
++            if (wanted.any { it.id == l.id }) continue
++            val gid = p.getLong("g_${pid}_${l.id}", -1L)
++            if (gid > 0) {
++                if (gid in existing) { org.clearMembers(gid); org.deleteCustomGroup(gid) }
++                edit.remove("g_${pid}_${l.id}").remove("gn_${pid}_${l.id}").remove("m_${pid}_${l.id}")
++            }
++        }
++
++        // Channel numbers set before: back to the playlist's own.
++        val numbered = runCatching { JSONObject(p.getString("n_$pid", "{}")) }.getOrDefault(JSONObject())
++        val channels = chDao.allInPlaylist(pid).filter { !it.hidden }
++        val byId = channels.associateBy { it.id }
++        val newNumbered = JSONObject()
++
++        val index = HashMap<String, MutableList<ChannelEntity>>()
++        for (c in channels) index.getOrPut(key(c.name)) { ArrayList() } += c
++        val countries = channels.associate { it.id to countryOf(it) }
++
++        val numbersFrom: Lineup? = if (s.lineupNumbers) wanted.firstOrNull { !it.wholeCountry } else null
++        val setNumbers = HashMap<Long, Int>()
++        wanted.forEachIndexed { pos, l ->
++            val used = HashSet<Long>()
++            val list = ArrayList<Pair<Int, ChannelEntity>>()
++            if (!l.wholeCountry) {
++                for (e in l.entries) {
++                    val candidates = e.names.flatMap { index[key(it)].orEmpty() }.filter { it.id !in used }
++                    // This country's copy first, then an HD one, then the playlist's order.
++                    val pick = candidates.sortedWith(
++                        compareBy<ChannelEntity>(
++                            { if (l.country.isNotEmpty() && countries[it.id] != l.country) 1 else 0 },
++                            { if (Regex("(?i)\\b(f?hd|4k|uhd)\\b").containsMatchIn(it.name)) 0 else 1 },
++                            { it.sortIndex },
++                        ),
++                    ).firstOrNull() ?: continue
++                    used += pick.id
++                    list += e.number to pick
++                }
++            }
++            if (l.wholeCountry || s.lineupRest) {
++                for (c in channels.sortedBy { it.sortIndex }) {
++                    if (c.id in used || countries[c.id] != l.country) continue
++                    used += c.id
++                    list += 0 to c
++                }
++            }
++            val name = "${l.flag} ${l.name}"
++            val known = p.getLong("g_${pid}_${l.id}", -1L).takeIf { it in existing }
++            val gid: Long = if (known == null) {
++                org.insertCustomGroup(CustomGroupEntity(playlistId = pid, name = name, position = -100 + pos))
++            } else {
++                org.clearMembers(known)
++                existing[known]?.let { if (it.name != name || it.position != -100 + pos) org.updateCustomGroup(it.copy(name = name, position = -100 + pos)) }
++                known
++            }
++            org.addMembers(list.mapIndexed { i, (_, c) -> CustomGroupMemberEntity(gid, c.stableKey, i) })
++            val map = JSONObject()
++            for ((n, c) in list) if (n > 0 && !map.has(n.toString())) map.put(n.toString(), c.stableKey)
++            edit.putLong("g_${pid}_${l.id}", gid).putString("gn_${pid}_${l.id}", name).putString("m_${pid}_${l.id}", map.toString())
++            if (l == numbersFrom) for ((n, c) in list) if (n > 0 && c.id !in setNumbers) setNumbers[c.id] = n
++        }
++
++        // Numbers: give back the old ones no longer wanted, then set the line-up's (remembering what was there).
++        for (k in numbered.keys()) {
++            val id = k.toLongOrNull() ?: continue
++            if (id in setNumbers) { newNumbered.put(k, numbered.getJSONArray(k)); continue }
++            val was = numbered.getJSONArray(k)
++            if (id in byId) chDao.restoreNumber(id, was.getInt(0), was.optInt(1, -1).takeIf { it >= 0 })
++        }
++        for ((id, n) in setNumbers) {
++            val c = byId[id] ?: continue
++            if (!newNumbered.has(id.toString())) newNumbered.put(id.toString(), JSONArray().put(c.number).put(c.ownNumber ?: -1))
++            if (c.number != n) chDao.setOwnNumber(id, n)
++        }
++        edit.putString("n_$pid", newNumbered.toString()).apply()
++        applied.value++
++    }
++}
 diff --git a/app/src/main/java/app/tiviate/data/PhoneLink.kt b/app/src/main/java/app/tiviate/data/PhoneLink.kt
-index 6d92725..b2d3f8f 100644
+index 6d92725..4eff703 100644
 --- a/app/src/main/java/app/tiviate/data/PhoneLink.kt
 +++ b/app/src/main/java/app/tiviate/data/PhoneLink.kt
 @@ -28,7 +28,8 @@ class PhoneLink(
@@ -484,7 +806,7 @@ index 6d92725..b2d3f8f 100644
  <h2>${h(t("Backup"))}</h2><p>${h(t("Copy this TV's setup to another TV: download the backup here, then restore it there."))}</p>
  <button id="backup">${h(t("Download backup"))}</button> <label><button id="restorePick">${h(t("Restore a backup"))}</button><input id="restoreFile" type="file" accept=".json,application/json" class="hide"></label></div>
  </main><script>
-@@ -252,9 +345,103 @@ async function showChannels(group, box) {
+@@ -252,9 +345,124 @@ async function showChannels(group, box) {
      box.append(row);
    }
  }
@@ -536,9 +858,30 @@ index 6d92725..b2d3f8f 100644
 +      row.append(name, input, button(${js(t("Save"))}, async () => { await api('setting', { name: 'weatherTown', value: input.value }); panel(); }));
 +      prefs.append(row);
 +    }
++    toggle('lineupsOn', ${js(t("Use channel line-ups"))});
++    (s.lineups || []).forEach(l => {
++      const row = document.createElement('div'); row.className = 'row';
++      const name = document.createElement('span'); name.className = 'name'; name.textContent = l.name;
++      row.append(name, button(l.on ? ${js(t("On"))} : ${js(t("Off"))}, async () => { await api('lineupToggle', { id: l.id }); panel(); }));
++      if (l.custom) row.append(button(${js(t("Delete"))}, async () => { if (confirm(${js(t("Delete this line-up?"))})) { await api('lineupDelete', { id: l.id }); panel(); } }));
++      prefs.append(row);
++    });
++    toggle('lineupNumbers', ${js(t("Use the first line-up's channel numbers"))});
++    toggle('lineupRest', ${js(t("Add the country's other channels after a line-up"))});
++    {
++      const box = document.createElement('div'); box.className = 'row'; box.style.flexDirection = 'column'; box.style.alignItems = 'stretch';
++      const title = document.createElement('span'); title.className = 'name'; title.textContent = ${js(t("Add your own line-up: one channel per line, like 1 TVP1"))};
++      const nm = document.createElement('input'); nm.placeholder = ${js(t("Name, e.g. Canal+ Polska"))};
++      const co = document.createElement('input'); co.placeholder = ${js(t("Country code, e.g. pl, uk, ie"))};
++      const tx = document.createElement('textarea'); tx.rows = 8; tx.placeholder = '1 TVP1\n2 TVP2\n3 Polsat'; tx.style.width = '100%';
++      box.append(title, nm, co, tx, button(${js(t("Save line-up"))}, async () => { await api('lineupSave', { name: nm.value, country: co.value, text: tx.value }); panel(); }));
++      prefs.append(box);
++    }
++    choose('simpleChannels', ${js(t("Simple mode channels"))}, s.simpleChannelChoices);
++    toggle('simpleLock', ${js(t("Lock simple mode with the PIN"))});
++    toggle('simpleOnStart', ${js(t("Start in simple mode"))});
 +    choose('simpleSize', ${js(t("Simple mode size"))}, s.simpleSizes);
 +    choose('simpleBannerSec', ${js(t("Simple mode banner time"))}, s.bannerSeconds);
-+    choose('simpleVolume', ${js(t("Simple mode volume (Left / Right)"))}, s.volumeModes);
 +    choose('player', ${js(t("Player"))}, s.players);
 +    toggle('hideSports', ${js(t("Hide Sports in the side menu"))});
 +    toggle('hideLibrary', ${js(t("Hide Movies & Series in the side menu"))});
@@ -589,7 +932,7 @@ index 6d92725..b2d3f8f 100644
  }
  $('open').onclick = () => { code = $('code').value.trim(); open(); };
  $('backup').onclick = async () => {
-@@ -265,8 +452,18 @@ $('addGuide').onclick = async () => {
+@@ -265,8 +473,18 @@ $('addGuide').onclick = async () => {
    const url = $('guide').value.trim(); if (!url) return;
    const r = await api('addGuide', { url });
    say(r.ok ? ${js(t("Guide link added. It loads with the next guide update."))} : ${js(t("Only web links (http or https) can be added."))});
@@ -610,7 +953,7 @@ index 6d92725..b2d3f8f 100644
  $('restoreFile').onchange = async e => {
    const file = e.target.files[0]; if (!file) return;
 diff --git a/app/src/main/java/app/tiviate/data/PhoneOrganiser.kt b/app/src/main/java/app/tiviate/data/PhoneOrganiser.kt
-index 5a691a1..013ed20 100644
+index 5a691a1..f7931f7 100644
 --- a/app/src/main/java/app/tiviate/data/PhoneOrganiser.kt
 +++ b/app/src/main/java/app/tiviate/data/PhoneOrganiser.kt
 @@ -1,5 +1,7 @@
@@ -636,7 +979,7 @@ index 5a691a1..013ed20 100644
  ) {
      suspend fun answer(f: Map<String, String>): String = when (f["action"]) {
          "groups" -> JSONObject().put("groups", JSONArray().apply {
-@@ -53,9 +63,108 @@ class PhoneOrganiser(
+@@ -53,9 +63,143 @@ class PhoneOrganiser(
          "backup" -> backup()
          "restore" -> done { restore(need(f, "json")) }
          "addGuide" -> need(f, "url").trim().let { url -> if (url.startsWith("http://") || url.startsWith("https://")) done { addGuide(url) } else ERROR }
@@ -664,6 +1007,12 @@ index 5a691a1..013ed20 100644
 +                    "player" -> s.copy(player = app.tiviate.data.PlayerChoice.entries.firstOrNull { it.name == f["value"] } ?: s.player)
 +                    "simpleMode" -> s.copy(simpleMode = on)
 +                    "simpleSize" -> s.copy(simpleSize = app.tiviate.data.SimpleSize.entries.firstOrNull { it.name == f["value"] } ?: s.simpleSize)
++                    "lineupsOn" -> s.copy(lineupsOn = on)
++                    "lineupNumbers" -> s.copy(lineupNumbers = on)
++                    "lineupRest" -> s.copy(lineupRest = on)
++                    "simpleLock" -> s.copy(simpleLock = on)
++                    "simpleOnStart" -> s.copy(simpleOnStart = on)
++                    "simpleChannels" -> s.copy(simpleChannels = f["value"]?.takeIf { it == "FAVORITES" || it == "ALL" || it.startsWith("LINEUP:") } ?: s.simpleChannels)
 +                    "clockVpn" -> s.copy(clockVpn = on)
 +                    "clockWeather" -> s.copy(clockWeather = on)
 +                    "menuExpiry" -> s.copy(menuExpiry = on)
@@ -679,6 +1028,22 @@ index 5a691a1..013ed20 100644
 +            }
 +        }
 +        "clearPictures" -> done { clearPictures() }
++        // Tiviate Mod: channel line-ups from the phone.
++        "lineupToggle" -> done {
++            val id = need(f, "id")
++            settings?.update { s -> s.copy(lineups = if (id in s.lineups) s.lineups - id else s.lineups + id) }
++        }
++        "lineupSave" -> done {
++            val ctx = vpnContext ?: return@done
++            val id = app.tiviate.data.Lineups.saveCustom(ctx, f["id"], f["name"].orEmpty(), f["country"].orEmpty(), f["text"].orEmpty())
++            settings?.update { s -> if (id in s.lineups) s else s.copy(lineupsOn = true, lineups = s.lineups + id) }
++        }
++        "lineupDelete" -> done {
++            val ctx = vpnContext ?: return@done
++            val id = need(f, "id")
++            app.tiviate.data.Lineups.deleteCustom(ctx, id)
++            settings?.update { s -> s.copy(lineups = s.lineups - id, simpleChannels = if (s.simpleChannels == "LINEUP:$id") "FAVORITES" else s.simpleChannels) }
++        }
 +        "vpnSave" -> done {
 +            val ctx = vpnContext ?: return@done
 +            val p = app.tiviate.vpn.PiaVpn.prefs(ctx)
@@ -727,6 +1092,17 @@ index 5a691a1..013ed20 100644
 +            }
 +        }
 +        settings?.settings?.first()?.let { s ->
++            vpnContext?.let { ctx ->
++                val all = app.tiviate.data.Lineups.all(ctx)
++                out.put("lineups", org.json.JSONArray().apply {
++                    all.forEach { l -> put(JSONObject().put("id", l.id).put("name", "${l.flag} ${l.name}").put("on", l.id in s.lineups).put("custom", l.custom)) }
++                })
++                out.put("simpleChannelChoices", org.json.JSONArray().apply {
++                    put(JSONObject().put("name", "FAVORITES").put("label", "Favourites"))
++                    put(JSONObject().put("name", "ALL").put("label", "All channels"))
++                    s.lineups.forEach { id -> all.firstOrNull { it.id == id }?.let { l -> put(JSONObject().put("name", "LINEUP:${l.id}").put("label", "${l.flag} ${l.name}")) } }
++                })
++            }
 +            out.put("simpleSizes", org.json.JSONArray().apply { app.tiviate.data.SimpleSize.entries.forEach { put(JSONObject().put("name", it.name).put("label", it.label)) } })
 +            out.put("volumeModes", org.json.JSONArray().apply { app.tiviate.data.VolumeMode.entries.forEach { put(JSONObject().put("name", it.name).put("label", it.label)) } })
 +            out.put("bannerSeconds", org.json.JSONArray().apply { app.tiviate.data.SIMPLE_BANNER_SECONDS.forEach { put(JSONObject().put("name", it.toString()).put("label", "$it s")) } })
@@ -735,6 +1111,8 @@ index 5a691a1..013ed20 100644
 +                .put("matchRefreshRate", s.matchRefreshRate).put("buffer", s.bufferPreset.name)
 +                .put("player", s.player.name).put("simpleMode", s.simpleMode)
 +                .put("simpleSize", s.simpleSize.name).put("simpleBannerSec", s.simpleBannerSec).put("simpleVolume", s.simpleVolume.name)
++                .put("lineupsOn", s.lineupsOn).put("lineupNumbers", s.lineupNumbers).put("lineupRest", s.lineupRest)
++                .put("simpleLock", s.simpleLock).put("simpleOnStart", s.simpleOnStart).put("simpleChannels", s.simpleChannels)
 +                .put("clockVpn", s.clockVpn).put("clockWeather", s.clockWeather).put("weatherTown", s.weatherTown ?: "").put("menuExpiry", s.menuExpiry)
 +                .put("hideSports", s.hideSports).put("hideLibrary", s.hideLibrary).put("hideRecordings", s.hideRecordings))
 +            out.put("buffers", JSONArray().apply { BufferPreset.entries.forEach { b -> put(JSONObject().put("name", b.name).put("label", b.label)) } })
@@ -873,7 +1251,7 @@ index 5a84476..7dfcb2c 100644
          http: OkHttpClient, relay: String, kind: String, note: String, log: String, version: String, android: String, device: String,
      ): Int = withContext(Dispatchers.IO) {
 diff --git a/app/src/main/java/app/tiviate/data/Settings.kt b/app/src/main/java/app/tiviate/data/Settings.kt
-index 9d14c7a..4bb2f64 100644
+index 9d14c7a..93f858f 100644
 --- a/app/src/main/java/app/tiviate/data/Settings.kt
 +++ b/app/src/main/java/app/tiviate/data/Settings.kt
 @@ -46,6 +46,32 @@ enum class BufferPreset(override val english: String, val minMs: Int, val maxMs:
@@ -909,7 +1287,7 @@ index 9d14c7a..4bb2f64 100644
  }
  
  /** What a playlist opens on when you switch to it. */
-@@ -118,6 +144,26 @@ data class AppSettings(
+@@ -118,6 +144,36 @@ data class AppSettings(
      val activePlaylistId: Long? = null,
      val bufferPreset: BufferPreset = BufferPreset.MEDIUM,
      val preferSoftwareDecoder: Boolean = false,
@@ -927,6 +1305,16 @@ index 9d14c7a..4bb2f64 100644
 +    val clockVpn: Boolean = false,
 +    val clockWeather: Boolean = false,
 +    val weatherTown: String? = null,
++    /** Tiviate Mod: channel line-ups (see Lineups): on or off, which (in order), their numbers, the country's rest. */
++    val lineupsOn: Boolean = false,
++    val lineups: List<String> = emptyList(),
++    val lineupNumbers: Boolean = false,
++    val lineupRest: Boolean = false,
++    /** Tiviate Mod: simple mode's channels (FAVORITES, ALL or LINEUP:<id>) and whether leaving it needs the PIN. */
++    val simpleChannels: String = "FAVORITES",
++    val simpleLock: Boolean = false,
++    /** Tiviate Mod: every time Tiviate starts, it starts in simple mode. */
++    val simpleOnStart: Boolean = false,
 +    /** Tiviate Mod: the soonest account expiry in the side menu. */
 +    val menuExpiry: Boolean = true,
 +    /** Tiviate Mod: side menu entries the viewer doesn't use. */
@@ -936,7 +1324,7 @@ index 9d14c7a..4bb2f64 100644
      val tunneling: Boolean = false,
      /** Always play the best quality the TV supports; off = automatic (adapts to the connection). */
      val highestQuality: Boolean = true,
-@@ -281,7 +327,7 @@ data class AppSettings(
+@@ -281,7 +337,7 @@ data class AppSettings(
      /** udpxy-style proxy for udp:// and rtp:// channels ("192.168.1.1:4022"); null = play them directly. */
      val udpProxy: String? = null,
      /** Dolby / DTS go to the TV or receiver as they are when it can take them; off = Tiviate decodes them. */
@@ -945,7 +1333,7 @@ index 9d14c7a..4bb2f64 100644
      /** Channel logos: the guide's icon before the playlist's logo. */
      val guideLogosFirst: Boolean = false,
      /** "Logos folder": a picked folder (document tree link) whose pictures replace channel logos. */
-@@ -406,6 +452,19 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
+@@ -406,6 +462,26 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
              p.setOrRemove(ACTIVE_PLAYLIST, next.activePlaylistId)
              p[BUFFER] = next.bufferPreset.name
              p[SOFTWARE_DECODER] = next.preferSoftwareDecoder
@@ -959,13 +1347,20 @@ index 9d14c7a..4bb2f64 100644
 +            p[MOD_CLOCK_WEATHER] = next.clockWeather
 +            p.setOrRemove(MOD_WEATHER_TOWN, next.weatherTown)
 +            p[MOD_MENU_EXPIRY] = next.menuExpiry
++            p[MOD_LINEUPS_ON] = next.lineupsOn
++            p[MOD_LINEUPS] = next.lineups.joinToString(",")
++            p[MOD_LINEUP_NUMBERS] = next.lineupNumbers
++            p[MOD_LINEUP_REST] = next.lineupRest
++            p[MOD_SIMPLE_CHANNELS] = next.simpleChannels
++            p[MOD_SIMPLE_LOCK] = next.simpleLock
++            p[MOD_SIMPLE_START] = next.simpleOnStart
 +            p[MOD_HIDE_SPORTS] = next.hideSports
 +            p[MOD_HIDE_LIBRARY] = next.hideLibrary
 +            p[MOD_HIDE_RECORDINGS] = next.hideRecordings
              p[TUNNELING] = next.tunneling
              p[HIGHEST_QUALITY] = next.highestQuality
              p[MATCH_REFRESH] = next.matchRefreshRate
-@@ -551,6 +610,19 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
+@@ -551,6 +627,26 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
          activePlaylistId = p[ACTIVE_PLAYLIST],
          bufferPreset = BufferPreset.fromStored(p[BUFFER]),
          preferSoftwareDecoder = p[SOFTWARE_DECODER] ?: false,
@@ -979,13 +1374,20 @@ index 9d14c7a..4bb2f64 100644
 +        clockWeather = p[MOD_CLOCK_WEATHER] ?: false,
 +        weatherTown = p[MOD_WEATHER_TOWN],
 +        menuExpiry = p[MOD_MENU_EXPIRY] ?: true,
++        lineupsOn = p[MOD_LINEUPS_ON] ?: false,
++        lineups = p[MOD_LINEUPS]?.split(',')?.filter { it.isNotBlank() } ?: emptyList(),
++        lineupNumbers = p[MOD_LINEUP_NUMBERS] ?: false,
++        lineupRest = p[MOD_LINEUP_REST] ?: false,
++        simpleChannels = p[MOD_SIMPLE_CHANNELS] ?: "FAVORITES",
++        simpleLock = p[MOD_SIMPLE_LOCK] ?: false,
++        simpleOnStart = p[MOD_SIMPLE_START] ?: false,
 +        hideSports = p[MOD_HIDE_SPORTS] ?: false,
 +        hideLibrary = p[MOD_HIDE_LIBRARY] ?: false,
 +        hideRecordings = p[MOD_HIDE_RECORDINGS] ?: false,
          tunneling = p[TUNNELING] ?: false,
          highestQuality = p[HIGHEST_QUALITY] ?: true,
          matchRefreshRate = p[MATCH_REFRESH] ?: false,
-@@ -652,7 +724,7 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
+@@ -652,7 +748,7 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
          unlockMinutes = p[UNLOCK_MINUTES] ?: 0,
          pinLockout = p[PIN_LOCKOUT] ?: true,
          udpProxy = p[UDP_PROXY],
@@ -994,7 +1396,7 @@ index 9d14c7a..4bb2f64 100644
          guideLogosFirst = p[GUIDE_LOGOS_FIRST] ?: false,
          logoFolder = p[LOGO_FOLDER],
          programmeHistory = p[PROGRAMME_HISTORY]?.split('')?.filter { it.isNotBlank() }.orEmpty(),
-@@ -707,6 +779,19 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
+@@ -707,6 +803,26 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
          private val ACTIVE_PLAYLIST = longPreferencesKey("active_playlist")
          private val BUFFER = stringPreferencesKey("buffer_preset")
          private val SOFTWARE_DECODER = booleanPreferencesKey("prefer_software_decoder")
@@ -1008,6 +1410,13 @@ index 9d14c7a..4bb2f64 100644
 +        private val MOD_CLOCK_WEATHER = booleanPreferencesKey("mod_clock_weather")
 +        private val MOD_WEATHER_TOWN = stringPreferencesKey("mod_weather_town")
 +        private val MOD_MENU_EXPIRY = booleanPreferencesKey("mod_menu_expiry")
++        private val MOD_LINEUPS_ON = booleanPreferencesKey("mod_lineups_on")
++        private val MOD_LINEUPS = stringPreferencesKey("mod_lineups")
++        private val MOD_LINEUP_NUMBERS = booleanPreferencesKey("mod_lineup_numbers")
++        private val MOD_LINEUP_REST = booleanPreferencesKey("mod_lineup_rest")
++        private val MOD_SIMPLE_CHANNELS = stringPreferencesKey("mod_simple_channels")
++        private val MOD_SIMPLE_LOCK = booleanPreferencesKey("mod_simple_lock")
++        private val MOD_SIMPLE_START = booleanPreferencesKey("mod_simple_on_start")
 +        private val MOD_HIDE_SPORTS = booleanPreferencesKey("mod_hide_sports")
 +        private val MOD_HIDE_LIBRARY = booleanPreferencesKey("mod_hide_library")
 +        private val MOD_HIDE_RECORDINGS = booleanPreferencesKey("mod_hide_recordings")
@@ -1262,10 +1671,19 @@ index 0000000..69c3efb
 +    }
 +}
 diff --git a/app/src/main/java/app/tiviate/data/db/Daos.kt b/app/src/main/java/app/tiviate/data/db/Daos.kt
-index aabbf28..fe706c4 100644
+index aabbf28..4e49899 100644
 --- a/app/src/main/java/app/tiviate/data/db/Daos.kt
 +++ b/app/src/main/java/app/tiviate/data/db/Daos.kt
-@@ -401,13 +401,14 @@ interface EpgDao {
+@@ -164,6 +164,8 @@ interface ChannelDao {
+ 
+     @Query("UPDATE channel SET name = :name, renamed = :renamed WHERE id = :id") suspend fun setName(id: Long, name: String, renamed: Boolean)
+     @Query("UPDATE channel SET number = :number, ownNumber = :number WHERE id = :id") suspend fun setOwnNumber(id: Long, number: Int)
++    /** Tiviate Mod: a line-up's number taken off again: the channel's number and own number as they were. */
++    @Query("UPDATE channel SET number = :number, ownNumber = :ownNumber WHERE id = :id") suspend fun restoreNumber(id: Long, number: Int, ownNumber: Int?)
+     @Query("UPDATE channel SET hidden = :hidden WHERE playlistId = :playlistId AND id IN (:ids)") suspend fun setSeparatorsHidden(playlistId: Long, hidden: Boolean, ids: List<Long>)
+     /** Any channel of the playlist with this number, shown or not (a number is given once per playlist). */
+     @Query("SELECT * FROM channel WHERE playlistId = :playlistId AND number = :number LIMIT 1") suspend fun anyByNumber(playlistId: Long, number: Int): ChannelEntity?
+@@ -401,13 +403,14 @@ interface EpgDao {
      @Update suspend fun updateSource(s: EpgSourceEntity)
      @Query("DELETE FROM epg_source WHERE id = :id") suspend fun deleteSource(id: Long)
      @Query("UPDATE epg_source SET priority = :priority WHERE id = :id") suspend fun setSourcePriority(id: Long, priority: Int)
@@ -4994,10 +5412,20 @@ index 0000000..cfe362f
 +    @Override public String toString() { return width + "x" + height + " par " + pixelRatio; }
 +}
 diff --git a/app/src/main/java/app/tiviate/ui/AppRoot.kt b/app/src/main/java/app/tiviate/ui/AppRoot.kt
-index 2fae78c..ed2e7a2 100644
+index 2fae78c..64efa73 100644
 --- a/app/src/main/java/app/tiviate/ui/AppRoot.kt
 +++ b/app/src/main/java/app/tiviate/ui/AppRoot.kt
-@@ -87,11 +87,30 @@ fun AppRoot() {
+@@ -34,6 +34,9 @@ import app.tiviate.ui.welcome.SyncingScreen
+ import app.tiviate.ui.welcome.WelcomeScreen
+ import kotlinx.coroutines.flow.first
+ import kotlinx.coroutines.flow.map
++import kotlinx.coroutines.flow.combine
++import kotlinx.coroutines.flow.distinctUntilChanged
++import kotlinx.coroutines.flow.collectLatest
+ import kotlinx.coroutines.launch
+ 
+ /** The screens a kids profile reaches without the PIN. */
+@@ -87,11 +90,50 @@ fun AppRoot() {
          }
      }
  
@@ -5016,10 +5444,30 @@ index 2fae78c..ed2e7a2 100644
 +        }
 +    }
 +
++    // Tiviate Mod: "Start in simple mode": each start (and so each TV start, with "Start Tiviate when the TV turns on").
++    LaunchedEffect(Unit) {
++        if (graph.settings.settings.first().simpleOnStart) graph.settings.update { if (it.simpleMode) it else it.copy(simpleMode = true) }
++    }
++
 +    // Tiviate Mod: the weather beside the clock, kept fresh while it's turned on.
 +    LaunchedEffect(Unit) { graph.appScope.launch { app.tiviate.data.Weather.run(context.applicationContext, graph.http, graph.settings.settings) } }
 +    // Tiviate Mod: the accounts' expiry and state (side menu, and the player's backup accounts).
 +    LaunchedEffect(Unit) { graph.appScope.launch { app.tiviate.data.AccountExpiry.run(graph) } }
++    // Tiviate Mod: channel line-ups laid over the playlist, again after each change and each sync.
++    LaunchedEffect(Unit) {
++        graph.appScope.launch {
++            combine(
++                graph.settings.settings.map { listOf(it.lineupsOn, it.lineups, it.lineupNumbers, it.lineupRest, it.activePlaylistId) },
++                graph.playlists.playlists.map { list -> list.map { it.id to it.lastSyncAt } },
++                app.tiviate.data.Lineups.changes,
++            ) { a, b, c -> Triple(a, b, c) }
++                .distinctUntilChanged()
++                .collectLatest {
++                    kotlinx.coroutines.delay(800)
++                    runCatching { app.tiviate.data.Lineups.apply(graph) }
++                }
++        }
++    }
 +
 +    // Tiviate Mod: every time the app starts, is there a newer build on GitHub Releases?
      LaunchedEffect(Unit) {
@@ -5030,7 +5478,7 @@ index 2fae78c..ed2e7a2 100644
              graph.settings.update { it.copy(lastUpdateCheck = now) }
              val latest = app.tiviate.data.update.UpdateChecker.latest(graph.http)
              if (latest != null && app.tiviate.data.update.UpdateChecker.shouldOffer(latest.version, app.tiviate.BuildConfig.VERSION_NAME, s.skippedUpdate)) {
-@@ -161,6 +180,14 @@ fun AppRoot() {
+@@ -161,6 +203,14 @@ fun AppRoot() {
              }
              // Parental control: a locked channel waits for the PIN; locked Settings open only with it.
              val appSettings by graph.settings.settings.collectAsState(initial = app.tiviate.data.AppSettings())
@@ -5045,7 +5493,7 @@ index 2fae78c..ed2e7a2 100644
              val pinRequest by graph.player.pinRequest.collectAsState()
              val unlocked by graph.player.unlocked.collectAsState()
              // "Stay unlocked: Ask every time": back on the live screens, the PIN is needed again (Settings' own screens keep it).
-@@ -229,7 +256,11 @@ fun AppRoot() {
+@@ -229,7 +279,11 @@ fun AppRoot() {
                  Screen.Welcome -> WelcomeScreen()
                  is Screen.AddPlaylist -> AddPlaylistScreen(screen.type, screen.editId)
                  is Screen.Syncing -> SyncingScreen(screen.playlistId, screen.isEdit)
@@ -5083,6 +5531,35 @@ index 62d28c4..70d6483 100644
              ) {
                  // The handle: drag down to close.
                  Box(
+diff --git a/app/src/main/java/app/tiviate/ui/components/LineupBadge.kt b/app/src/main/java/app/tiviate/ui/components/LineupBadge.kt
+new file mode 100644
+index 0000000..6e805fa
+--- /dev/null
++++ b/app/src/main/java/app/tiviate/ui/components/LineupBadge.kt
+@@ -0,0 +1,23 @@
++package app.tiviate.ui.components
++
++import androidx.compose.foundation.background
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.size
++import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.runtime.Composable
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.text.TextStyle
++import androidx.compose.ui.text.font.FontWeight
++import androidx.compose.ui.unit.Dp
++import androidx.compose.ui.unit.sp
++import androidx.tv.material3.Text
++
++/** Tiviate Mod: a line-up's badge: its two letters on its own colour. */
++@Composable
++fun LineupBadge(lineup: app.tiviate.data.Lineups.Lineup, size: Dp, modifier: Modifier = Modifier) {
++    Box(modifier.size(size).background(Color(lineup.colour), RoundedCornerShape(size * 0.25f)), contentAlignment = Alignment.Center) {
++        Text(lineup.badge, style = TextStyle(color = Color.White, fontSize = (size.value * 0.36f).sp, fontWeight = FontWeight.Bold))
++    }
++}
 diff --git a/app/src/main/java/app/tiviate/ui/components/PhonePanel.kt b/app/src/main/java/app/tiviate/ui/components/PhonePanel.kt
 index 65cfbba..7415ada 100644
 --- a/app/src/main/java/app/tiviate/ui/components/PhonePanel.kt
@@ -5533,7 +6010,7 @@ index 42e3f2c..656a773 100644
  
  /**
 diff --git a/app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt b/app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt
-index 56d31d3..8c0ac71 100644
+index 56d31d3..e474d1e 100644
 --- a/app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt
 +++ b/app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt
 @@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.MoreHoriz
@@ -5560,28 +6037,39 @@ index 56d31d3..8c0ac71 100644
                  Section.REMOTE -> RemoteSection()
                  Section.RECORDING -> RecordingSection()
                  Section.PARENTAL -> ParentalSection()
-@@ -480,6 +483,20 @@ private fun GeneralSection() {
+@@ -480,6 +483,31 @@ private fun GeneralSection() {
      }
      SectionColumn {
          Heading(t("General"))
 +        // Tiviate Mod: simple mode for older viewers (TVs only).
 +        if (LocalFormFactor.current == FormFactor.TV) {
 +            ToggleRow(t("Simple mode"), settings.simpleMode, { update { it.copy(simpleMode = !it.simpleMode) } }, tag = "setting_simple_mode")
-+            Caption(t("Fullscreen TV only, for older viewers: Up and Down change the channel, Left and Right change the volume, OK shows what's on. To leave it, press Back five times in a row."))
++            Caption(t("Fullscreen TV only, for older viewers: Up and Down change the channel, OK shows what's on. To leave it, press Back five times in a row."))
 +            ValueRow(t("Simple mode size"), settings.simpleSize.label, "setting_simple_size") { update { it.copy(simpleSize = app.tiviate.data.SimpleSize.entries.after(it.simpleSize)) } }
 +            ValueRow(t("Simple mode banner"), tf("%d s", settings.simpleBannerSec), "setting_simple_banner") {
 +                update { it.copy(simpleBannerSec = app.tiviate.data.SIMPLE_BANNER_SECONDS.after(it.simpleBannerSec)) }
 +            }
 +            Caption(t("How long the channel's name stays on screen after changing channel or pressing OK. Both can also be changed from the phone, while simple mode is on."))
-+            ValueRow(t("Simple mode volume (Left / Right)"), settings.simpleVolume.label, "setting_simple_volume") {
-+                update { it.copy(simpleVolume = app.tiviate.data.VolumeMode.entries.after(it.simpleVolume)) }
++            // Tiviate Mod: which channels simple mode goes through, and the PIN to leave it.
++            val simpleChoices = listOf("FAVORITES", "ALL") + (if (settings.lineupsOn) settings.lineups.map { "LINEUP:$it" } else emptyList())
++            val ctxSimple = androidx.compose.ui.platform.LocalContext.current
++            fun simpleLabel(v: String) = when {
++                v == "ALL" -> t("All channels")
++                v.startsWith("LINEUP:") -> app.tiviate.data.Lineups.all(ctxSimple).firstOrNull { it.id == v.removePrefix("LINEUP:") }?.let { "${it.flag} ${it.name}" } ?: t("Line-up")
++                else -> t("Favorites (or all channels)")
 +            }
-+            Caption(t("Automatic: the box's volume when it has its own, else Tiviate's own volume. TV volume: sent to the TV over HDMI-CEC when the box's volume is fixed (needs CEC volume control on in the box's settings)."))
++            ValueRow(t("Simple mode channels"), simpleLabel(settings.simpleChannels), "setting_simple_channels") {
++                update { it.copy(simpleChannels = simpleChoices.after(it.simpleChannels)) }
++            }
++            ToggleRow(t("Start in simple mode"), settings.simpleOnStart, { update { it.copy(simpleOnStart = !it.simpleOnStart) } }, tag = "setting_simple_start")
++            Caption(t("Each time Tiviate opens, it's in simple mode (with \"Start Tiviate when the TV turns on\", from the moment the TV is on)."))
++            ToggleRow(t("Lock simple mode with the PIN"), settings.simpleLock, { update { it.copy(simpleLock = !it.simpleLock) } }, tag = "setting_simple_lock")
++            Caption(t("Leaving simple mode then needs the parental control PIN (set it in Parental control)."))
 +        }
          ValueRow(t("Language"), settings.language?.let { tag -> app.tiviate.ui.I18n.LANGUAGES.firstOrNull { it.first == tag }?.second } ?: t("TV's language"), "setting_language") { pickLanguage = true }
          ToggleRow(t("Open last channel fullscreen on start"), settings.startFullscreen, { update { it.copy(startFullscreen = !it.startFullscreen) } }, tag = "setting_start_fullscreen")
          // Phones upright (GitHub discussion #42): the last channel plays below the list; a TV always resumes it.
-@@ -801,7 +818,7 @@ private fun PlaylistsSection() {
+@@ -801,7 +829,7 @@ private fun PlaylistsSection() {
                  val organiser = remember(active) {
                      app.tiviate.data.PhoneOrganiser(
                          graph.channels, active,
@@ -5590,7 +6078,7 @@ index 56d31d3..8c0ac71 100644
                          restore = { json ->
                              require(org.json.JSONObject(json).optString("app") == "Tiviate") { "Not a Tiviate backup" }
                              graph.appScope.launch {
-@@ -810,6 +827,14 @@ private fun PlaylistsSection() {
+@@ -810,6 +838,14 @@ private fun PlaylistsSection() {
                              }
                          },
                          addGuide = { url -> graph.playlists.addEpgSource(url) },
@@ -5605,7 +6093,7 @@ index 56d31d3..8c0ac71 100644
                      )
                  }
                  app.tiviate.ui.components.PhonePanel(app.tiviate.data.PhoneLink.Form.ORGANISE, onReceive = {}, Modifier.fillMaxWidth(), onAsk = organiser::answer)
-@@ -955,13 +980,16 @@ private fun GuideSection() {
+@@ -955,13 +991,16 @@ private fun GuideSection() {
          }
          return
      }
@@ -5624,7 +6112,7 @@ index 56d31d3..8c0ac71 100644
                  Text(XtreamUrls.redact(s.url), maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize))
                  Caption(s.lastSyncAt?.let { tf("Updated %s", DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it))) } ?: t("Not updated yet"))
                  s.lastError?.let { Text(t(it), style = TextStyle(color = Tokens.Danger, fontSize = Tokens.CaptionSize)) } // known errors are translated
-@@ -979,8 +1007,16 @@ private fun GuideSection() {
+@@ -979,8 +1018,16 @@ private fun GuideSection() {
                  }
                  Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                      if (!renaming) ActionButton(t("Rename"), { renaming = true }, tag = "epg_rename_${s.id}")
@@ -5642,7 +6130,7 @@ index 56d31d3..8c0ac71 100644
                          ActionButton(t("Move up"), { scope.launch { graph.playlists.moveEpgSource(s.id, up = true) } }, tag = "epg_up_${s.id}")
                          ActionButton(t("Move down"), { scope.launch { graph.playlists.moveEpgSource(s.id, up = false) } }, tag = "epg_down_${s.id}")
                      }
-@@ -997,7 +1033,7 @@ private fun GuideSection() {
+@@ -997,7 +1044,7 @@ private fun GuideSection() {
                  if (!updating) graph.appScope.launch { runCatching { graph.playlists.refreshGuide(pid) } }
              }, primary = true, tag = "epg_refresh")
          }
@@ -5651,7 +6139,7 @@ index 56d31d3..8c0ac71 100644
          settings.activePlaylistId?.let { pid ->
              Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                  ActionButton(if (unguided == null) t("Channels without a guide") else t("Hide the list"), {
-@@ -1100,6 +1136,97 @@ private fun SportsSection() {
+@@ -1100,6 +1147,97 @@ private fun SportsSection() {
      }
  }
  
@@ -5749,7 +6237,7 @@ index 56d31d3..8c0ac71 100644
  @Composable
  private fun PlayerSection() {
      val graph = LocalGraph.current
-@@ -1116,6 +1243,8 @@ private fun PlayerSection() {
+@@ -1116,6 +1254,8 @@ private fun PlayerSection() {
              }
          }
          Caption(t("A bigger buffer helps if channels often pause to load; a smaller one changes channels faster on a good connection."))
@@ -5758,7 +6246,7 @@ index 56d31d3..8c0ac71 100644
          ToggleRow(t("Prefer software video decoder"), settings.preferSoftwareDecoder, { update { it.copy(preferSoftwareDecoder = !it.preferSoftwareDecoder) } }, tag = "setting_software")
          ToggleRow(t("Prefer software audio decoder"), settings.preferSoftwareAudio, { update { it.copy(preferSoftwareAudio = !it.preferSoftwareAudio) } }, tag = "setting_software_audio")
          Caption(t("Turn on if a channel plays without sound or the sound stutters."))
-@@ -1149,6 +1278,7 @@ private fun PlayerSection() {
+@@ -1149,6 +1289,7 @@ private fun PlayerSection() {
          ToggleRow(t("Multi-view: one big picture and three small"), settings.multiViewBig, { update { it.copy(multiViewBig = !it.multiViewBig) } }, tag = "setting_multiview_big")
          Caption(t("Off: four pictures of the same size."))
          ToggleRow(t("Play from another playlist when a channel can't play"), settings.failoverToOtherPlaylists, { update { it.copy(failoverToOtherPlaylists = !it.failoverToOtherPlaylists) } }, tag = "setting_failover")
@@ -5766,7 +6254,7 @@ index 56d31d3..8c0ac71 100644
          ToggleRow(t("Play a channel's repeats as its sources"), settings.repeatsAsSources, { update { it.copy(repeatsAsSources = !it.repeatsAsSources) } }, tag = "setting_repeats_as_sources")
          Caption(t("Multi-source lists (one channel listed with several links) show one row; the player's Sources option picks a link."))
          // Only with repeats as sources: the player looks up a channel's other links then.
-@@ -1274,6 +1404,23 @@ private fun AppearanceSection() {
+@@ -1274,6 +1415,49 @@ private fun AppearanceSection() {
          ValueRow(t("Clock size"), settings.clockSize.label, "setting_clock_size") { update { it.copy(clockSize = app.tiviate.data.ClockSize.entries.after(it.clockSize)) } }
          ToggleRow(t("Show the date"), settings.clockShowDate, { update { it.copy(clockShowDate = !it.clockShowDate) } }, tag = "setting_clock_date")
          ValueRow(t("Clock on the video"), settings.clockCorner.label, "setting_clock_corner") { update { it.copy(clockCorner = app.tiviate.data.ClockCorner.entries.after(it.clockCorner)) } }
@@ -5787,10 +6275,36 @@ index 56d31d3..8c0ac71 100644
 +            ActionButton(t("Save town"), { update { it.copy(weatherTown = town.trim().ifEmpty { null }) } })
 +            Caption(t("Empty: the weather is for where the box is (its location, or else its internet connection). A town typed here always wins."))
 +        }
++        // Tiviate Mod: channel line-ups.
++        Heading(t("Channel line-ups"))
++        ToggleRow(t("Use channel line-ups"), settings.lineupsOn, { update { it.copy(lineupsOn = !it.lineupsOn) } }, tag = "setting_lineups")
++        Caption(t("A real TV service's channel order laid over your playlist: each line-up you turn on becomes a group, in that order. Poland for now; paste others from your phone (Settings → Playlists → Organise from your phone)."))
++        if (settings.lineupsOn) {
++            val ctx = androidx.compose.ui.platform.LocalContext.current
++            val changed by app.tiviate.data.Lineups.changes.collectAsStateWithLifecycle()
++            val lineups = remember(changed) { app.tiviate.data.Lineups.all(ctx) }
++            lineups.forEach { l ->
++                val on = l.id in settings.lineups
++                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
++                    app.tiviate.ui.components.LineupBadge(l, 36.dp)
++                    Box(Modifier.weight(1f)) {
++                        ToggleRow("${l.flag} ${l.name}", on, { update { s -> s.copy(lineups = if (on) s.lineups - l.id else s.lineups + l.id) } }, tag = "lineup_${l.id}")
++                    }
++                    if (on && settings.lineups.indexOf(l.id) > 0) {
++                        ActionButton(t("Move up"), {
++                            update { s -> val i = s.lineups.indexOf(l.id); if (i > 0) s.copy(lineups = s.lineups.toMutableList().apply { removeAt(i); add(i - 1, l.id) }) else s }
++                        }, tag = "lineup_up_${l.id}")
++                    }
++                }
++            }
++            ToggleRow(t("Use the first line-up's channel numbers"), settings.lineupNumbers, { update { it.copy(lineupNumbers = !it.lineupNumbers) } }, tag = "setting_lineup_numbers")
++            Caption(t("Typing 1 then plays its channel 1. Turning this off gives the channels their old numbers back."))
++            ToggleRow(t("Add the country's other channels after a line-up"), settings.lineupRest, { update { it.copy(lineupRest = !it.lineupRest) } }, tag = "setting_lineup_rest")
++        }
          Heading(t("Groups list"))
          ToggleRow(t("Show \"All channels\""), settings.showAllChannels, { update { it.copy(showAllChannels = !it.showAllChannels) } }, tag = "setting_show_all")
          ToggleRow(t("Show \"Favorites\""), settings.showFavoritesGroup, { update { it.copy(showFavoritesGroup = !it.showFavoritesGroup) } }, tag = "setting_show_favorites")
-@@ -1288,6 +1435,12 @@ private fun AppearanceSection() {
+@@ -1288,6 +1472,12 @@ private fun AppearanceSection() {
              val nav = LocalNavigator.current
              ActionButton(t("Manage groups"), { nav.push(Screen.ManageGroups(pid)) }, tag = "setting_manage_groups")
          }
@@ -5803,7 +6317,7 @@ index 56d31d3..8c0ac71 100644
          Heading(t("Screens"))
          ToggleRow(t("TV guide over the full-screen video"), settings.guideOverlay, { update { it.copy(guideOverlay = !it.guideOverlay) } }, tag = "setting_guide_overlay")
          ToggleRow(t("Channel list with a small video window"), settings.listPreview, { update { it.copy(listPreview = !it.listPreview) } }, tag = "setting_list_preview")
-@@ -1352,7 +1505,8 @@ private fun OtherSection() {
+@@ -1352,7 +1542,8 @@ private fun OtherSection() {
  @Composable
  private fun AboutSection() {
      SectionColumn {
@@ -5813,7 +6327,7 @@ index 56d31d3..8c0ac71 100644
          Caption(t("A player for your own IPTV playlists. Tiviate doesn't provide any channels or content."))
          // Who made it.
          Row(
-@@ -1369,6 +1523,21 @@ private fun AboutSection() {
+@@ -1369,6 +1560,21 @@ private fun AboutSection() {
                  Caption(tf("Source code and updates: %s", PROJECT_URL))
              }
          }
@@ -5835,7 +6349,7 @@ index 56d31d3..8c0ac71 100644
          if (BuildConfig.SELF_UPDATE) UpdateRows()
          SupportRows()
          Text(t("Licence: GNU GPL v3.0"), style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize))
-@@ -1378,6 +1547,7 @@ private fun AboutSection() {
+@@ -1378,6 +1584,7 @@ private fun AboutSection() {
          ActionButton(t("Send logs"), { scope.launch { if (!app.tiviate.data.Logs.share(context)) logNote = t("No app on this device can receive the log.") } }, tag = "about_send_logs")
          Caption(logNote ?: t("Shares Tiviate's recent log as a text file for a bug report. Links are cut down to their server name and logins are taken out."))
          // Owner (4 Dec 2026): a report straight to the developer, also from a TV with no app to share to (GitHub #31).
@@ -5843,7 +6357,7 @@ index 56d31d3..8c0ac71 100644
          if (app.tiviate.data.Reports.available) {
              val graph = LocalGraph.current
              val settings by graph.settings.screenSettings.collectAsStateWithLifecycle(AppSettings())
-@@ -1446,6 +1616,9 @@ const val UPI_URI = "upi://pay?pa=$UPI_ID&pn=Amit%20Kumar&cu=INR"
+@@ -1446,6 +1653,9 @@ const val UPI_URI = "upi://pay?pa=$UPI_ID&pn=Amit%20Kumar&cu=INR"
  const val AUTHOR_NAME = "Amit Kumar"
  const val AUTHOR_GITHUB = "Amitk2108"
  const val PROJECT_URL = "github.com/Amitk2108/tiviate"
@@ -5853,7 +6367,7 @@ index 56d31d3..8c0ac71 100644
  
  
  @Composable
-@@ -1496,7 +1669,7 @@ internal fun restoreBackup(graph: app.tiviate.AppGraph, activity: android.app.Ac
+@@ -1496,7 +1706,7 @@ internal fun restoreBackup(graph: app.tiviate.AppGraph, activity: android.app.Ac
  /** A backup's data, settings and channels; then the guides and films in the background. */
  internal suspend fun restoreJson(graph: app.tiviate.AppGraph, json: String) {
      graph.player.stop()
@@ -5862,7 +6376,7 @@ index 56d31d3..8c0ac71 100644
      graph.playlists.loadGuidesAndLibraries()
  }
  
-@@ -1577,7 +1750,7 @@ private fun BackupRows() {
+@@ -1577,7 +1787,7 @@ private fun BackupRows() {
      var busy by remember { mutableStateOf(false) }
      var backups by remember { mutableStateOf(emptyList<app.tiviate.data.backup.BackupFile>()) }
      var confirm by remember { mutableStateOf<android.net.Uri?>(null) }
@@ -5871,7 +6385,7 @@ index 56d31d3..8c0ac71 100644
      LaunchedEffect(Unit) { backups = app.tiviate.data.backup.BackupFiles.list(context) }
  
      fun restore(uri: android.net.Uri) {
-@@ -1592,6 +1765,15 @@ private fun BackupRows() {
+@@ -1592,6 +1802,15 @@ private fun BackupRows() {
  
      Heading(t("Backup"))
      Caption(t("Backups include your playlist logins — keep the file private."))
@@ -5889,10 +6403,10 @@ index 56d31d3..8c0ac71 100644
              if (busy) return@ActionButton
 diff --git a/app/src/main/java/app/tiviate/ui/simple/SimpleTvScreen.kt b/app/src/main/java/app/tiviate/ui/simple/SimpleTvScreen.kt
 new file mode 100644
-index 0000000..5f55a2c
+index 0000000..53691a9
 --- /dev/null
 +++ b/app/src/main/java/app/tiviate/ui/simple/SimpleTvScreen.kt
-@@ -0,0 +1,275 @@
+@@ -0,0 +1,320 @@
 +package app.tiviate.ui.simple
 +
 +import android.content.Context
@@ -5980,9 +6494,48 @@ index 0000000..5f55a2c
 +        onStopOrDispose { }
 +    }
 +    // Only favourites when there are some; else every channel.
-+    LaunchedEffect(category, favorites.isEmpty()) {
-+        val want = if (favorites.isNotEmpty()) Category.Favorites else Category.All
++    // Its channels: a line-up (Settings → Line-ups), every channel, or the favourites (else every channel).
++    val lineupId = settings.simpleChannels.takeIf { it.startsWith("LINEUP:") && settings.lineupsOn }?.removePrefix("LINEUP:")
++    val laid by app.tiviate.data.Lineups.applied.collectAsStateWithLifecycle()
++    val playlistNow by vm.playlist.collectAsStateWithLifecycle()
++    var lineupGroup by remember { mutableStateOf<Pair<Long, String>?>(null) }
++    LaunchedEffect(category, favorites.isEmpty(), settings.simpleChannels, settings.lineupsOn, playlistNow?.id, laid) {
++        val pid = playlistNow?.id
++        val group = if (lineupId != null && pid != null) app.tiviate.data.Lineups.groupOf(context, pid, lineupId) else null
++        lineupGroup = group
++        val want = when {
++            group != null -> Category.Custom(group.first, group.second)
++            settings.simpleChannels == "ALL" -> Category.All
++            favorites.isNotEmpty() -> Category.Favorites
++            else -> Category.All
++        }
 +        if (category != want) vm.selectCategory(want, save = false)
++        // Locked to a line-up: a channel outside it gives way to the line-up's first.
++        if (group != null && pid != null) {
++            val members = graph.db.organise().memberKeys(group.first).toSet()
++            val now = graph.player.current.value
++            if (members.isNotEmpty() && (now == null || now.stableKey !in members)) graph.channels.first(pid, want)?.let { vm.tune(it) }
++        }
++    }
++    // Number keys in a line-up: its own numbers (Polsat Box's 1, 2, 3…), or the place in it; others do nothing.
++    var typed by remember { mutableStateOf("") }
++    var typedJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
++    fun lineupDigit(d: Int) {
++        typed = (typed + d).takeLast(4)
++        typedJob?.cancel()
++        typedJob = scope.launch {
++            delay(1_500)
++            val n = typed.toIntOrNull()
++            typed = ""
++            val pid = playlistNow?.id ?: return@launch
++            val group = lineupGroup ?: return@launch
++            val id = lineupId ?: return@launch
++            if (n == null) return@launch
++            val key = app.tiviate.data.Lineups.numbersOf(context, pid, id)[n]
++                ?: graph.channels.list(pid, Category.Custom(group.first, group.second)).getOrNull(n - 1)?.stableKey
++                ?: return@launch
++            graph.db.channels().byKey(pid, key)?.let { vm.tune(it) } // the banner follows the change
++        }
 +    }
 +
 +    // What shows: the channel banner (after a change or OK), the volume, the hint for leaving simple mode.
@@ -6040,7 +6593,9 @@ index 0000000..5f55a2c
 +            backs.size >= 5 -> {
 +                backs.clear()
 +                hint = null
-+                scope.launch { graph.settings.update { it.copy(simpleMode = false) } }
++                val leave = { scope.launch { graph.settings.update { it.copy(simpleMode = false) } }; Unit }
++                // "Lock simple mode": the PIN first (when one is set).
++                if (settings.simpleLock && settings.pinHash != null) graph.player.pinRequest.value = leave else leave()
 +            }
 +            backs.size >= 3 -> {
 +                hint = "Press Back ${5 - backs.size} more time${if (5 - backs.size == 1) "" else "s"} to leave simple mode"
@@ -6071,15 +6626,18 @@ index 0000000..5f55a2c
 +                    AndroidKeyEvent.KEYCODE_DPAD_DOWN, AndroidKeyEvent.KEYCODE_CHANNEL_DOWN, AndroidKeyEvent.KEYCODE_PAGE_DOWN -> {
 +                        if (native.repeatCount % 4 == 0) vm.zap(forward = settings.invertChannelKeys); true
 +                    }
-+                    AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> { changeVolume(up = true); true }
-+                    AndroidKeyEvent.KEYCODE_DPAD_LEFT -> { changeVolume(up = false); true }
++                    // Left/Right do nothing (the remote's own volume buttons still work as always).
++                    AndroidKeyEvent.KEYCODE_DPAD_RIGHT, AndroidKeyEvent.KEYCODE_DPAD_LEFT -> true
 +                    AndroidKeyEvent.KEYCODE_DPAD_CENTER, AndroidKeyEvent.KEYCODE_ENTER, AndroidKeyEvent.KEYCODE_NUMPAD_ENTER,
 +                    AndroidKeyEvent.KEYCODE_INFO, AndroidKeyEvent.KEYCODE_MENU, AndroidKeyEvent.KEYCODE_GUIDE -> {
 +                        // A channel that stopped: OK tries it again.
 +                        if (playback.issue != null) graph.player.retry()
 +                        showInfo(); true
 +                    }
-+                    in AndroidKeyEvent.KEYCODE_0..AndroidKeyEvent.KEYCODE_9 -> { vm.digit(key - AndroidKeyEvent.KEYCODE_0); true }
++                    in AndroidKeyEvent.KEYCODE_0..AndroidKeyEvent.KEYCODE_9 -> {
++                        if (lineupGroup != null) lineupDigit(key - AndroidKeyEvent.KEYCODE_0) else vm.digit(key - AndroidKeyEvent.KEYCODE_0)
++                        true
++                    }
 +                    // Play/pause would leave a frozen picture an older viewer may not understand: ignored.
 +                    AndroidKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, AndroidKeyEvent.KEYCODE_MEDIA_PAUSE, AndroidKeyEvent.KEYCODE_MEDIA_PLAY,
 +                    AndroidKeyEvent.KEYCODE_MEDIA_STOP -> true
@@ -6103,9 +6661,10 @@ index 0000000..5f55a2c
 +        }
 +
 +        // The channel typed with the number keys.
-+        if (numberText.isNotEmpty()) {
++        val shownNumber = typed.ifEmpty { numberText }
++        if (shownNumber.isNotEmpty()) {
 +            Box(Modifier.align(Alignment.TopEnd).padding(dp(40)).background(Color(0xCC000000), RoundedCornerShape(dp(20))).padding(horizontal = dp(36), vertical = dp(16))) {
-+                Text(numberText, style = TextStyle(color = Color.White, fontSize = sp(72), fontWeight = FontWeight.Bold))
++                Text(shownNumber, style = TextStyle(color = Color.White, fontSize = sp(72), fontWeight = FontWeight.Bold))
 +            }
 +        }
 +
@@ -6155,7 +6714,7 @@ index 0000000..5f55a2c
 +                    )
 +                }
 +                Text(
-+                    "▲ ▼ change channel     ◀ ▶ volume", modifier = Modifier.padding(top = dp(6)),
++                    "▲ ▼ change channel", modifier = Modifier.padding(top = dp(6)),
 +                    style = TextStyle(color = Color(0xFFB0BEC5), fontSize = sp(26)),
 +                )
 +            }
