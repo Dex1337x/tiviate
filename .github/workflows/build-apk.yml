@@ -50,7 +50,8 @@ jobs:
       - name: Build the APK (optimised release build)
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon :app:assembleRelease
+          # a rising version (0.7.7.<run number>) and update checks against this fork
+          ./gradlew --no-daemon :app:assembleRelease -PmodBuild=${{ github.run_number }} -PupdateRepo=${{ github.repository }}
 
       - name: Upload the APK
         uses: actions/upload-artifact@v5
@@ -59,15 +60,20 @@ jobs:
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
 
-      - name: Publish the APK at a fixed link
+      - name: Publish the APK (fixed link + update for the app)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          BASE=$(grep -oP 'versionName = "\K[0-9.]+' app/build.gradle.kts | head -1)
+          VERSION="$BASE.${{ github.run_number }}"
           cp app/build/outputs/apk/release/*.apk tiviate-mod.apk
-          gh release delete latest --yes --cleanup-tag 2>/dev/null || true
-          gh release create latest tiviate-mod.apk --title "Tiviate Mod (latest build)" \
+          # keep only the newest build: remove older releases and their tags
+          for tag in $(gh release list --limit 100 --json tagName --jq '.[].tagName'); do
+            gh release delete "$tag" --yes --cleanup-tag || true
+          done
+          gh release create "v$VERSION" tiviate-mod.apk --latest --title "Tiviate Mod $VERSION" \
             --notes "Built $(date -u '+%Y-%m-%d %H:%M UTC'). Install: https://github.com/${{ github.repository }}/releases/latest/download/tiviate-mod.apk"
-          echo "Download link: https://github.com/${{ github.repository }}/releases/latest/download/tiviate-mod.apk"
+          echo "Version $VERSION - download: https://github.com/${{ github.repository }}/releases/latest/download/tiviate-mod.apk"
 
       - name: Remove the key from the runner
         if: always()
