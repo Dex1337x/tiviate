@@ -1,0 +1,494 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index 370e314..9d4f202 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -48,8 +48,18 @@ android {
+     }
+ 
+     buildTypes {
++        debug {
++            // Modified build ("Tiviate Mod"): its own app, installed next to the official Tiviate with its own
++            // settings and data; the name and icon colour come from src/debug/res.
++            applicationIdSuffix = ".mod"
++            versionNameSuffix = "-mod"
++        }
+         release {
+-            signingConfig = signingConfigs.findByName("release")
++            // Tiviate Mod: the optimised (R8) build is the one to install: its own app next to the official one,
++            // signed with your key from keystore.properties, or the debug key when there is none.
++            applicationIdSuffix = ".mod"
++            versionNameSuffix = "-mod"
++            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+             isMinifyEnabled = true
+             isShrinkResources = true
+             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+diff --git a/app/src/debug/res/values/ic_launcher_background.xml b/app/src/debug/res/values/ic_launcher_background.xml
+new file mode 100644
+index 0000000..cf3b7e4
+--- /dev/null
++++ b/app/src/debug/res/values/ic_launcher_background.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Modified build: a purple icon background instead of the official navy. -->
++<resources>
++    <color name="ic_launcher_background">#5B1A8C</color>
++</resources>
+diff --git a/app/src/debug/res/values/strings.xml b/app/src/debug/res/values/strings.xml
+new file mode 100644
+index 0000000..c083521
+--- /dev/null
++++ b/app/src/debug/res/values/strings.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Modified build: its own name, so it is easy to tell apart from the official Tiviate. -->
++<resources>
++    <string name="app_name">Tiviate Mod</string>
++</resources>
+diff --git a/app/src/main/java/app/tiviate/data/PhoneLink.kt b/app/src/main/java/app/tiviate/data/PhoneLink.kt
+index 6d92725..b2b16e4 100644
+--- a/app/src/main/java/app/tiviate/data/PhoneLink.kt
++++ b/app/src/main/java/app/tiviate/data/PhoneLink.kt
+@@ -144,6 +144,9 @@ class PhoneLink(
+                 <div id="m3u" class="hide">${field(t("Playlist address"), "url", "url", "http://…/playlist.m3u")}</div>
+                 <div id="file" class="hide"><label for="m3ufile">${h(t("M3U file"))}</label><input id="m3ufile" type="file" accept=".m3u,.m3u8,.txt"></div>
+                 ${field(t("Name (optional)"), "name")}
++                ${field(t("TV guide link (optional)"), "epg", "url", "https://…/epg.xml.gz")}
++                <label class="check"><input type="checkbox" name="guideFirst" value="1" checked><span>${h(t("Put this guide first (above the provider's guide)"))}</span></label>
++                <label class="check"><input type="checkbox" name="guideLogos" value="1" checked><span>${h(t("Prefer the guide's channel logos"))}</span></label>
+             """
+             Form.KEYS -> field("TMDB", "tmdb") + field("OMDb", "omdb") + field("OpenSubtitles", "opensubtitles")
+             Form.ORGANISE -> ""
+@@ -161,6 +164,7 @@ input:focus{outline:2px solid #3fd0e0;border-color:transparent}#code{font-size:2
+ .tabs input{position:absolute;opacity:0;width:1px}.tabs label:has(input:checked){border-color:#3fd0e0;color:#3fd0e0}
+ button{margin-top:24px;width:100%;padding:15px;border:0;border-radius:12px;background:#3fd0e0;color:#08131f;font-size:17px;font-weight:600}
+ #status{margin-top:16px;min-height:24px;line-height:1.5}.hide{display:none}
++.check{display:flex;gap:10px;align-items:center;color:#e8eef7}.check input{width:auto;transform:scale(1.4)}
+ </style></head><body><main><h1>Tiviate</h1><p>${h(intro)}</p>
+ <form id="f">${field(t("Code shown on the TV"), "code", "text")}$fields
+ <button type="submit">${h(t("Send to the TV"))}</button><div id="status" role="status"></div></form></main>
+@@ -205,13 +209,19 @@ input{box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid #2a
+ button{padding:9px 12px;border:1px solid #2a3a52;border-radius:9px;background:#121c2e;color:#e8eef7;font-size:14px}
+ button.main{background:#3fd0e0;color:#08131f;border:0;font-weight:600;padding:12px 18px}
+ .row{display:flex;align-items:center;gap:6px;padding:10px 0;border-bottom:1px solid #1c2940;flex-wrap:wrap}.row .name{flex:1;min-width:140px}
++select{padding:9px;border-radius:9px;border:1px solid #2a3a52;background:#121c2e;color:#e8eef7;font-size:14px}
+ .off .name{color:#6b7c93;text-decoration:line-through}.count{color:#9fb0c6;font-size:13px}.channels{margin:0 0 6px 14px}.hide{display:none}#status{min-height:22px;color:#3fd0e0}
+ </style></head><body><main><h1>Tiviate</h1><p>${h(t("Organise this TV's channels and groups from your phone, or copy its setup to another TV."))}</p>
+ <div id="login"><input id="code" inputmode="numeric" maxlength="4" placeholder="${h(t("Code shown on the TV"))}"> <button class="main" id="open">${h(t("Open"))}</button></div>
+ <div id="status" role="status"></div>
+-<div id="app" class="hide"><h2>${h(t("Groups"))}</h2><div id="groups"></div>
+-<h2>${h(t("TV guide"))}</h2><p>${h(t("Add a guide (XMLTV) link to the TV."))}</p>
+-<input id="guide" type="url" placeholder="https://…/guide.xml.gz" style="width:100%"> <button id="addGuide">${h(t("Add"))}</button>
++<div id="app" class="hide">
++<h2>${h(t("Account"))}</h2><div id="account" class="count"></div>
++<h2>${h(t("TV guides"))}</h2><p>${h(t("Turn guides on or off and put them in order: when two guides have the same channel, the higher one wins."))}</p>
++<div id="guides"></div>
++<input id="guide" type="url" placeholder="https://…/guide.xml.gz" style="width:100%"> <button id="addGuide">${h(t("Add"))}</button> <button id="updateGuide">${h(t("Update guide now"))}</button>
++<h2>${h(t("Playback and logos"))}</h2><div id="prefs"></div>
++<button id="clearPics">${h(t("Clear picture cache"))}</button>
++<h2>${h(t("Groups"))}</h2><div id="groups"></div>
+ <h2>${h(t("Backup"))}</h2><p>${h(t("Copy this TV's setup to another TV: download the backup here, then restore it there."))}</p>
+ <button id="backup">${h(t("Download backup"))}</button> <label><button id="restorePick">${h(t("Restore a backup"))}</button><input id="restoreFile" type="file" accept=".json,application/json" class="hide"></label></div>
+ </main><script>
+@@ -252,9 +262,48 @@ async function showChannels(group, box) {
+     box.append(row);
+   }
+ }
++async function panel() {
++  const s = await api('status');
++  const acc = $('account'); acc.textContent = '';
++  if (s.account) {
++    const exp = s.account.expires ? new Date(s.account.expires).toLocaleDateString() : '-';
++    acc.textContent = (s.account.status || '') + ' · ' + ${js(t("Expires"))} + ' ' + exp + ' · ' + ${js(t("Connections"))} + ' ' + s.account.active + '/' + s.account.max;
++  } else acc.textContent = ${js(t("No account details for this playlist."))};
++  const box = $('guides'); box.textContent = '';
++  (s.guides || []).forEach((g, i) => {
++    const row = document.createElement('div'); row.className = 'row' + (g.on ? '' : ' off');
++    const name = document.createElement('span'); name.className = 'name';
++    name.textContent = (i + 1) + '. ' + g.name + (g.own ? ' ' + ${js(t("(from playlist)"))} : '') + (g.error ? ' ⚠ ' + g.error : '');
++    row.append(name,
++      button(g.on ? ${js(t("Turn off"))} : ${js(t("Turn on"))}, async () => { await api('guideOn', { id: g.id, on: g.on ? '0' : '1' }); panel(); }),
++      button('▲', async () => { await api('guideMove', { id: g.id, by: '-1' }); panel(); }),
++      button('▼', async () => { await api('guideMove', { id: g.id, by: '1' }); panel(); }),
++      button(${js(t("First"))}, async () => { await api('guideTop', { id: g.id }); panel(); }));
++    if (!g.own) row.append(button(${js(t("Remove"))}, async () => { if (confirm(${js(t("Remove this guide?"))})) { await api('guideRemove', { id: g.id }); panel(); } }));
++    box.append(row);
++  });
++  const prefs = $('prefs'); prefs.textContent = '';
++  if (s.settings) {
++    const toggle = (key, label) => {
++      const row = document.createElement('div'); row.className = 'row';
++      const name = document.createElement('span'); name.className = 'name'; name.textContent = label;
++      row.append(name, button(s.settings[key] ? ${js(t("On"))} : ${js(t("Off"))}, async () => { await api('setting', { name: key, value: s.settings[key] ? '0' : '1' }); panel(); }));
++      prefs.append(row);
++    };
++    toggle('guideLogosFirst', ${js(t("Prefer the guide's channel logos"))});
++    toggle('matchRefreshRate', ${js(t("Match the TV's refresh rate to the channel"))});
++    toggle('tunneling', ${js(t("Tunneled playback"))});
++    const row = document.createElement('div'); row.className = 'row';
++    const name = document.createElement('span'); name.className = 'name'; name.textContent = ${js(t("Buffer size"))};
++    const sel = document.createElement('select');
++    (s.buffers || []).forEach(b => { const o = document.createElement('option'); o.value = b.name; o.textContent = b.label; o.selected = b.name === s.settings.buffer; sel.append(o); });
++    sel.onchange = async () => { await api('setting', { name: 'buffer', value: sel.value }); say(${js(t("Saved. It applies to the next channel you open."))}); };
++    row.append(name, sel); prefs.append(row);
++  }
++}
+ async function open() {
+   if (!code) code = $('code').value.trim();
+-  try { await groups(); $('login').classList.add('hide'); $('app').classList.remove('hide'); say(''); } catch (x) { if (x !== 0) say(${js(t("Couldn't reach the TV. Is the phone on the same Wi-Fi?"))}); code = ''; }
++  try { await groups(); panel(); $('login').classList.add('hide'); $('app').classList.remove('hide'); say(''); } catch (x) { if (x !== 0) say(${js(t("Couldn't reach the TV. Is the phone on the same Wi-Fi?"))}); code = ''; }
+ }
+ $('open').onclick = () => { code = $('code').value.trim(); open(); };
+ $('backup').onclick = async () => {
+@@ -265,8 +314,10 @@ $('addGuide').onclick = async () => {
+   const url = $('guide').value.trim(); if (!url) return;
+   const r = await api('addGuide', { url });
+   say(r.ok ? ${js(t("Guide link added. It loads with the next guide update."))} : ${js(t("Only web links (http or https) can be added."))});
+-  if (r.ok) $('guide').value = '';
++  if (r.ok) { $('guide').value = ''; panel(); }
+ };
++$('updateGuide').onclick = async () => { await api('guideUpdate'); say(${js(t("Updating the guide on the TV…"))}); };
++$('clearPics').onclick = async () => { await api('clearPictures'); say(${js(t("Picture cache cleared. Logos load again."))}); };
+ $('restorePick').onclick = () => $('restoreFile').click();
+ $('restoreFile').onchange = async e => {
+   const file = e.target.files[0]; if (!file) return;
+diff --git a/app/src/main/java/app/tiviate/data/PhoneOrganiser.kt b/app/src/main/java/app/tiviate/data/PhoneOrganiser.kt
+index 5a691a1..f2e5e6e 100644
+--- a/app/src/main/java/app/tiviate/data/PhoneOrganiser.kt
++++ b/app/src/main/java/app/tiviate/data/PhoneOrganiser.kt
+@@ -1,5 +1,7 @@
+ package app.tiviate.data
+ 
++import app.tiviate.core.xtream.XtreamUrls
++import app.tiviate.data.db.EpgOrigin
+ import kotlinx.coroutines.flow.first
+ import org.json.JSONArray
+ import org.json.JSONObject
+@@ -17,6 +19,11 @@ class PhoneOrganiser(
+     private val restore: suspend (String) -> Unit,
+     /** A guide (XMLTV) link typed on the phone (an imd-tv idea). */
+     private val addGuide: suspend (String) -> Unit = {},
++    /** Tiviate Mod: the account, the guides (on/off, order, update) and settings from the phone. */
++    private val playlists: PlaylistRepository? = null,
++    private val settings: SettingsStore? = null,
++    private val inBackground: (suspend () -> Unit) -> Unit = {},
++    private val clearPictures: () -> Unit = {},
+ ) {
+     suspend fun answer(f: Map<String, String>): String = when (f["action"]) {
+         "groups" -> JSONObject().put("groups", JSONArray().apply {
+@@ -53,9 +60,59 @@ class PhoneOrganiser(
+         "backup" -> backup()
+         "restore" -> done { restore(need(f, "json")) }
+         "addGuide" -> need(f, "url").trim().let { url -> if (url.startsWith("http://") || url.startsWith("https://")) done { addGuide(url) } else ERROR }
++        "status" -> status()
++        "guideOn" -> done {
++            val repo = playlists ?: return@done
++            repo.setEpgSourceEnabled(need(f, "id").toLong(), f["on"] == "1")
++            inBackground { repo.refreshGuide(playlistId) }
++        }
++        "guideMove" -> done { playlists?.moveEpgSource(need(f, "id").toLong(), up = f["by"] == "-1") }
++        "guideTop" -> done { playlists?.moveEpgSourceToTop(need(f, "id").toLong()) }
++        "guideRemove" -> done {
++            val repo = playlists ?: return@done
++            val id = need(f, "id").toLong()
++            if (repo.epgSources.first().any { it.id == id && it.origin == EpgOrigin.MANUAL }) repo.deleteEpgSource(id)
++        }
++        "guideUpdate" -> done { playlists?.let { repo -> inBackground { repo.refreshGuide(playlistId) } } }
++        "setting" -> done {
++            val on = f["value"] == "1"
++            settings?.update { s ->
++                when (need(f, "name")) {
++                    "guideLogosFirst" -> s.copy(guideLogosFirst = on)
++                    "tunneling" -> s.copy(tunneling = on)
++                    "matchRefreshRate" -> s.copy(matchRefreshRate = on)
++                    "buffer" -> s.copy(bufferPreset = BufferPreset.fromStored(f["value"]))
++                    else -> s
++                }
++            }
++        }
++        "clearPictures" -> done { clearPictures() }
+         else -> ERROR
+     }
+ 
++    /** Tiviate Mod: what the phone's control panel shows. */
++    private suspend fun status(): String {
++        val out = JSONObject()
++        playlists?.let { repo ->
++            repo.xtreamAccount(playlistId)?.let { a ->
++                out.put("account", JSONObject().put("status", a.status ?: "").put("expires", a.expiresAtMs ?: 0L)
++                    .put("max", a.maxConnections ?: 0).put("active", a.activeConnections ?: 0))
++            }
++            out.put("guides", JSONArray().apply {
++                repo.epgSources.first().filter { it.origin == EpgOrigin.MANUAL || it.playlistId == playlistId }.forEach { s ->
++                    put(JSONObject().put("id", s.id).put("name", s.name).put("url", XtreamUrls.redact(s.url)).put("on", s.enabled)
++                        .put("own", s.origin == EpgOrigin.AUTO).put("updated", s.lastSyncAt ?: 0L).put("error", s.lastError ?: ""))
++                }
++            })
++        }
++        settings?.settings?.first()?.let { s ->
++            out.put("settings", JSONObject().put("guideLogosFirst", s.guideLogosFirst).put("tunneling", s.tunneling)
++                .put("matchRefreshRate", s.matchRefreshRate).put("buffer", s.bufferPreset.name))
++            out.put("buffers", JSONArray().apply { BufferPreset.entries.forEach { b -> put(JSONObject().put("name", b.name).put("label", b.label)) } })
++        }
++        return out.toString()
++    }
++
+     private inline fun done(block: () -> Unit): String {
+         block()
+         return """{"ok":true}"""
+diff --git a/app/src/main/java/app/tiviate/data/PlaylistRepository.kt b/app/src/main/java/app/tiviate/data/PlaylistRepository.kt
+index 6f050a6..aadcdb7 100644
+--- a/app/src/main/java/app/tiviate/data/PlaylistRepository.kt
++++ b/app/src/main/java/app/tiviate/data/PlaylistRepository.kt
+@@ -224,7 +224,8 @@ class PlaylistRepository(
+     suspend fun addEpgSource(url: String): Long {
+         val clean = url.trim()
+         val name = clean.substringAfter("://").substringBefore('/').ifBlank { "Guide" }
+-        val priority = (db.epg().observeSources().first().filter { it.origin == EpgOrigin.MANUAL }.maxOfOrNull { it.priority } ?: -1) + 1
++        // Tiviate Mod: below every guide in the list, the playlist's own too (it can be moved up later).
++        val priority = (db.epg().observeSources().first().maxOfOrNull { it.priority } ?: -1) + 1
+         return db.epg().insertSource(EpgSourceEntity(url = clean, name = name, origin = EpgOrigin.MANUAL, priority = priority))
+     }
+ 
+@@ -233,14 +234,23 @@ class PlaylistRepository(
+         db.epg().source(id)?.let { db.epg().updateSource(it.copy(name = clean)) }
+     }
+ 
+-    /** Moves an added guide link one place up or down: when two links have the same channel, the higher one wins. */
++    /**
++     * Moves a guide one place up or down: when two guides have the same channel, the higher one wins.
++     * Tiviate Mod: any guide, the playlist's own too.
++     */
+     suspend fun moveEpgSource(id: Long, up: Boolean) {
+-        val manual = db.epg().observeSources().first().filter { it.origin == EpgOrigin.MANUAL }.toMutableList()
+-        val i = manual.indexOfFirst { it.id == id }
++        val all = db.epg().observeSources().first().toMutableList()
++        val i = all.indexOfFirst { it.id == id }
+         val j = if (up) i - 1 else i + 1
+-        if (i < 0 || j !in manual.indices) return
+-        java.util.Collections.swap(manual, i, j)
+-        db.withTransaction { manual.forEachIndexed { k, s -> db.epg().setSourcePriority(s.id, k) } }
++        if (i < 0 || j !in all.indices) return
++        java.util.Collections.swap(all, i, j)
++        db.withTransaction { all.forEachIndexed { k, s -> db.epg().setSourcePriority(s.id, k) } }
++    }
++
++    /** Tiviate Mod: puts a guide at the top of the list. */
++    suspend fun moveEpgSourceToTop(id: Long) {
++        val all = db.epg().observeSources().first().sortedBy { if (it.id == id) 0 else 1 }
++        db.withTransaction { all.forEachIndexed { k, s -> db.epg().setSourcePriority(s.id, k) } }
+     }
+ 
+     /** "Clear guide data": every programme goes and the guide loads again from scratch. */
+@@ -251,6 +261,20 @@ class PlaylistRepository(
+         epgSyncer.syncForPlaylist(playlistId)
+     }
+ 
++    /**
++     * Turns a guide source off or on, the playlist's own (AUTO) one too: a viewer with a better guide can stop the
++     * provider's guide taking channels. Off drops its programmes and channels; the next guide update relinks.
++     */
++    suspend fun setEpgSourceEnabled(id: Long, on: Boolean) {
++        db.withTransaction {
++            db.epg().setSourceEnabled(id, on)
++            if (!on) {
++                db.epg().deleteProgrammes(id)
++                db.epg().deleteChannels(id)
++            }
++        }
++    }
++
+     suspend fun deleteEpgSource(id: Long) {
+         db.withTransaction {
+             db.epg().deleteProgrammes(id)
+diff --git a/app/src/main/java/app/tiviate/data/db/Daos.kt b/app/src/main/java/app/tiviate/data/db/Daos.kt
+index aabbf28..fe706c4 100644
+--- a/app/src/main/java/app/tiviate/data/db/Daos.kt
++++ b/app/src/main/java/app/tiviate/data/db/Daos.kt
+@@ -401,13 +401,14 @@ interface EpgDao {
+     @Update suspend fun updateSource(s: EpgSourceEntity)
+     @Query("DELETE FROM epg_source WHERE id = :id") suspend fun deleteSource(id: Long)
+     @Query("UPDATE epg_source SET priority = :priority WHERE id = :id") suspend fun setSourcePriority(id: Long, priority: Int)
++    @Query("UPDATE epg_source SET enabled = :on WHERE id = :id") suspend fun setSourceEnabled(id: Long, on: Boolean)
+     @Query("SELECT * FROM epg_source WHERE id = :id") suspend fun source(id: Long): EpgSourceEntity?
+-    @Query("SELECT * FROM epg_source ORDER BY origin, priority, id") fun observeSources(): Flow<List<EpgSourceEntity>>
++    @Query("SELECT * FROM epg_source ORDER BY priority, CASE origin WHEN 'AUTO' THEN 0 ELSE 1 END, id") fun observeSources(): Flow<List<EpgSourceEntity>>
+ 
+     /** The playlist's AUTO source plus every MANUAL source, in priority order. */
+     @Query(
+         """SELECT * FROM epg_source WHERE enabled = 1 AND ((origin = 'AUTO' AND playlistId = :playlistId) OR origin = 'MANUAL')
+-           ORDER BY CASE origin WHEN 'AUTO' THEN 0 ELSE 1 END, priority, id""",
++           ORDER BY priority, CASE origin WHEN 'AUTO' THEN 0 ELSE 1 END, id""",
+     )
+     suspend fun sourcesFor(playlistId: Long): List<EpgSourceEntity>
+ 
+diff --git a/app/src/main/java/app/tiviate/player/Media3Engine.kt b/app/src/main/java/app/tiviate/player/Media3Engine.kt
+index 86fb574..4a8efc2 100644
+--- a/app/src/main/java/app/tiviate/player/Media3Engine.kt
++++ b/app/src/main/java/app/tiviate/player/Media3Engine.kt
+@@ -289,9 +289,12 @@ class Media3Engine(
+         if (s.preferSoftwareDecoder) renderers.setMediaCodecSelector(SOFTWARE_FIRST)
+ 
+         val preset = s.bufferPreset
++        // Tiviate Mod: the buffer is also capped in bytes by the device's memory. Time-only buffering could keep
++        // minutes of a high-bitrate stream in RAM and run a 2 GB box (Chromecast with Google TV) out of memory.
+         val loadControl = DefaultLoadControl.Builder()
+             .setBufferDurationsMs(preset.minMs, preset.maxMs, preset.startMs, preset.restartMs)
+-            .setPrioritizeTimeOverSizeThresholds(true)
++            .setTargetBufferBytes(bufferByteCap(context))
++            .setPrioritizeTimeOverSizeThresholds(false)
+             .build()
+         val trackSelector = DefaultTrackSelector(context).apply {
+             setParameters(buildUponParameters().setTunnelingEnabled(s.tunneling && !s.videoTextureView)) // tunnelling needs a SurfaceView
+@@ -739,3 +742,20 @@ internal fun autoSubtitles(audioLanguage: String?, enabled: Boolean, forAll: Boo
+ /** Which subtitle track: English first, then one without a language; none otherwise. */
+ internal fun pickSubtitle(languages: List<String?>): Int? =
+     languages.indexOfFirst(::isEnglish).takeIf { it >= 0 } ?: languages.indexOfFirst { it == null || it == "und" }.takeIf { it >= 0 }
++
++/**
++ * Tiviate Mod: the most video the player may hold in memory: low-RAM devices 32 MB, 2 GB boxes 48 MB,
++ * 3-4 GB (Google TV Streamer) 96 MB, more 160 MB. Still 30+ seconds of HD on any of them.
++ */
++internal fun bufferByteCap(context: Context): Int {
++    val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager ?: return 48 * 1024 * 1024
++    val info = android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
++    val totalMb = info.totalMem / (1024L * 1024L)
++    val mb = when {
++        am.isLowRamDevice -> 32
++        totalMb <= 2_300L -> 48
++        totalMb <= 4_300L -> 96
++        else -> 160
++    }
++    return mb * 1024 * 1024
++}
+diff --git a/app/src/main/java/app/tiviate/ui/images/Images.kt b/app/src/main/java/app/tiviate/ui/images/Images.kt
+index 1997715..c58cce4 100644
+--- a/app/src/main/java/app/tiviate/ui/images/Images.kt
++++ b/app/src/main/java/app/tiviate/ui/images/Images.kt
+@@ -34,14 +34,22 @@ fun buildImageLoader(context: Context, http: OkHttpClient): ImageLoader {
+             add(OkHttpNetworkFetcherFactory(callFactory = { imageHttp }))
+             add(SvgDecoder.Factory())
+         }
+-        .memoryCache { MemoryCache.Builder().maxSizePercent(context, 0.25).build() }
++        // Tiviate Mod: smaller picture caches on boxes with little memory or storage (Chromecast with Google TV).
++        .memoryCache { MemoryCache.Builder().maxSizePercent(context, if (smallDevice(context)) 0.12 else 0.25).build() }
+         .diskCache {
+             DiskCache.Builder()
+                 .directory(context.cacheDir.resolve("images").toOkioPath())
+-                .maxSizeBytes(250L * 1024 * 1024)
++                .maxSizeBytes(if (smallDevice(context)) 100L * 1024 * 1024 else 250L * 1024 * 1024)
+                 .build()
+         }
+         .crossfade(false)
+         .apply { if (app.tiviate.BuildConfig.DEBUG) logger(coil3.util.DebugLogger()) }
+         .build()
+ }
++
++/** Tiviate Mod: a low-RAM device or one with 2.3 GB of memory or less. */
++internal fun smallDevice(context: Context): Boolean {
++    val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager ?: return true
++    val info = android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
++    return am.isLowRamDevice || info.totalMem <= 2_300L * 1024 * 1024
++}
+diff --git a/app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt b/app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt
+index 56d31d3..fe7e964 100644
+--- a/app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt
++++ b/app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt
+@@ -810,6 +810,12 @@ private fun PlaylistsSection() {
+                             }
+                         },
+                         addGuide = { url -> graph.playlists.addEpgSource(url) },
++                        playlists = graph.playlists,
++                        settings = graph.settings,
++                        inBackground = { block -> graph.appScope.launch { runCatching { block() } } },
++                        clearPictures = {
++                            activity?.let { coil3.SingletonImageLoader.get(it).let { l -> l.memoryCache?.clear(); l.diskCache?.clear() } }
++                        },
+                     )
+                 }
+                 app.tiviate.ui.components.PhonePanel(app.tiviate.data.PhoneLink.Form.ORGANISE, onReceive = {}, Modifier.fillMaxWidth(), onAsk = organiser::answer)
+@@ -955,13 +961,16 @@ private fun GuideSection() {
+         }
+         return
+     }
+-    val manualSources = sources.count { it.origin == EpgOrigin.MANUAL }
+     SectionColumn {
+         Heading(t("TV guide sources"))
+         Caption(t("The guide from your playlist is added automatically. Add more XMLTV links (plain, .gz or .xz) to fill gaps."))
++        Caption("Turn any guide off or on, and move them up or down: when two guides have the same channel, the higher one wins.")
+         sources.forEach { s ->
+             Column(Modifier.fillMaxWidth().background(Tokens.Surface, Tokens.Shape).padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+-                Text(s.name + if (s.origin == EpgOrigin.AUTO) "  (from playlist)" else "", style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize, fontWeight = FontWeight.Medium))
++                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
++                    Text(s.name + if (s.origin == EpgOrigin.AUTO) "  (from playlist)" else "", style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize, fontWeight = FontWeight.Medium))
++                    if (!s.enabled) Text(t("Off"), style = TextStyle(color = Tokens.Text, fontSize = Tokens.CaptionSize, fontWeight = FontWeight.Bold), modifier = Modifier.background(Tokens.TextSecondary.copy(alpha = 0.35f), Tokens.PillShape).padding(horizontal = 10.dp, vertical = 2.dp).testTag("epg_off_${s.id}"))
++                }
+                 Text(XtreamUrls.redact(s.url), maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize))
+                 Caption(s.lastSyncAt?.let { tf("Updated %s", DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it))) } ?: t("Not updated yet"))
+                 s.lastError?.let { Text(t(it), style = TextStyle(color = Tokens.Danger, fontSize = Tokens.CaptionSize)) } // known errors are translated
+@@ -979,8 +988,16 @@ private fun GuideSection() {
+                 }
+                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                     if (!renaming) ActionButton(t("Rename"), { renaming = true }, tag = "epg_rename_${s.id}")
++                    // Any source can be turned off, the playlist's own guide too; the guide then updates without it.
++                    ActionButton(if (s.enabled) t("Turn off") else t("Turn on"), {
++                        scope.launch {
++                            graph.playlists.setEpgSourceEnabled(s.id, !s.enabled)
++                            val pid = settings.activePlaylistId
++                            if (pid != null && !updating) graph.appScope.launch { runCatching { graph.playlists.refreshGuide(pid) } }
++                        }
++                    }, tag = "epg_toggle_${s.id}")
+                     if (s.origin == EpgOrigin.MANUAL) ActionButton(t("Remove"), { scope.launch { graph.playlists.deleteEpgSource(s.id) } })
+-                    if (s.origin == EpgOrigin.MANUAL && manualSources > 1) {
++                    if (sources.size > 1) {
+                         ActionButton(t("Move up"), { scope.launch { graph.playlists.moveEpgSource(s.id, up = true) } }, tag = "epg_up_${s.id}")
+                         ActionButton(t("Move down"), { scope.launch { graph.playlists.moveEpgSource(s.id, up = false) } }, tag = "epg_down_${s.id}")
+                     }
+@@ -997,7 +1014,7 @@ private fun GuideSection() {
+                 if (!updating) graph.appScope.launch { runCatching { graph.playlists.refreshGuide(pid) } }
+             }, primary = true, tag = "epg_refresh")
+         }
+-        if (manualSources > 1) Caption(t("When two guide links have the same channel, the higher one wins (from the next guide update)."))
++        if (sources.size > 1) Caption(t("When two guide links have the same channel, the higher one wins (from the next guide update)."))
+         settings.activePlaylistId?.let { pid ->
+             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                 ActionButton(if (unguided == null) t("Channels without a guide") else t("Hide the list"), {
+diff --git a/app/src/main/java/app/tiviate/ui/welcome/AddPlaylistScreen.kt b/app/src/main/java/app/tiviate/ui/welcome/AddPlaylistScreen.kt
+index 9012a21..1898dfa 100644
+--- a/app/src/main/java/app/tiviate/ui/welcome/AddPlaylistScreen.kt
++++ b/app/src/main/java/app/tiviate/ui/welcome/AddPlaylistScreen.kt
+@@ -150,6 +150,13 @@ fun AddPlaylistScreen(type: PlaylistType, editId: Long? = null) {
+             }
+             else -> return
+         }
++        // Tiviate Mod: the guide link and options sent with the playlist.
++        val guide = f["epg"].orEmpty().trim()
++        if (guide.startsWith("http://") || guide.startsWith("https://")) {
++            val guideId = repo.addEpgSource(guide)
++            if (f["guideFirst"] == "1") repo.moveEpgSourceToTop(guideId)
++        }
++        if (f["guideLogos"] == "1") graph.settings.update { it.copy(guideLogosFirst = true) }
+         nav.push(Screen.Syncing(id))
+     }
+     val phoneHelp = editId == null && LocalFormFactor.current == FormFactor.TV
+diff --git a/app/src/release/res/values/ic_launcher_background.xml b/app/src/release/res/values/ic_launcher_background.xml
+new file mode 100644
+index 0000000..cf3b7e4
+--- /dev/null
++++ b/app/src/release/res/values/ic_launcher_background.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Modified build: a purple icon background instead of the official navy. -->
++<resources>
++    <color name="ic_launcher_background">#5B1A8C</color>
++</resources>
+diff --git a/app/src/release/res/values/strings.xml b/app/src/release/res/values/strings.xml
+new file mode 100644
+index 0000000..c083521
+--- /dev/null
++++ b/app/src/release/res/values/strings.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Modified build: its own name, so it is easy to tell apart from the official Tiviate. -->
++<resources>
++    <string name="app_name">Tiviate Mod</string>
++</resources>
