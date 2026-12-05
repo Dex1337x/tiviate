@@ -14,6 +14,8 @@ qt_add_executable(tiviate-desktop
     src/libvlcplayer.h
     src/vodbrowser.cpp
     src/vodbrowser.h
+    src/savedplaylistmanager.cpp
+    src/savedplaylistmanager.h
 )
 target_link_libraries(tiviate-desktop PRIVATE
     Qt6::Widgets Qt6::Multimedia Qt6::MultimediaWidgets Qt6::Network
