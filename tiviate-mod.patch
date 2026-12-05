@@ -3786,6 +3786,8 @@ index 86fb574..445103a 100644
 +    private var liteStillSince = 0L
 +    /** VLC couldn't start on this device (its native code is missing): Media3 plays. */
 +    private var vlcBroken = false
++    /** Links VLC failed: retry these with Media3, without disabling VLC for other channels. */
++    private val vlcUnsupported = HashSet<String>()
 +    private var freezes = 0
 +    private var lastRendered = -1
 +    private var renderedAtMs = 0L
@@ -3871,7 +3873,9 @@ index 86fb574..445103a 100644
 +                startCurrent()
 +                return
 +            }
-+            reconnector.onIssue(PlaybackIssue.NO_CONNECTION, "VLC couldn't play this stream")
++            // VLC failed this link: retry the same link with Media3 before reporting a provider failure.
++            vlcUnsupported += r.url
++            startCurrent(keepPlace = true)
 +        }
 +        override fun onVideoSize(width: Int, height: Int) {
 +            _state.update { it.copy(videoWidth = width, videoHeight = height) }
@@ -3943,7 +3947,7 @@ index 86fb574..445103a 100644
 +        if (r?.drm != null) return Out.MEDIA3 // only Media3 plays DRM
 +        return when (settings.player) {
 +            app.tiviate.data.PlayerChoice.MEDIA3 -> Out.MEDIA3
-+            app.tiviate.data.PlayerChoice.VLC -> if (vlcBroken) Out.MEDIA3 else Out.VLC
++            app.tiviate.data.PlayerChoice.VLC -> if (vlcBroken || (r != null && r.url in vlcUnsupported)) Out.MEDIA3 else Out.VLC
 +            app.tiviate.data.PlayerChoice.LITE -> when {
 +                r != null && liteEligible(r) && r.url !in liteUnsupported -> Out.LITE
 +                !vlcBroken -> Out.VLC
