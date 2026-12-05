@@ -149,7 +149,7 @@ def main() -> None:
     replace_all('test/update_installer_test.dart',
                 "'iptvs.exe'", "'tiviate.exe'")
     replace_all('test/update_installer_test.dart',
-                r'C:\\Apps\\IPTVS Player', r'C:\\Apps\\Tiviate')
+                r'C:\Apps\IPTVS Player', r'C:\Apps\Tiviate')
 
     print("Applied Tiviate desktop branding and signed-updater integration.")
 
