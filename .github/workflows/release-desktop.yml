@@ -76,10 +76,18 @@ jobs:
         shell: pwsh
         run: |
           Compress-Archive -Path desktop_flutter/upstream/build/windows/x64/runner/Release/* -DestinationPath "tiviate-${{ needs.version.outputs.version }}-windows-x64.zip"
+      - name: Build Windows installer
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          choco install innosetup --no-progress -y
+          iscc /DAppVersion=${{ needs.version.outputs.version }} desktop_flutter/installer/windows/tiviate.iss
       - uses: actions/upload-artifact@v4
         with:
           name: tiviate-windows-x64
-          path: tiviate-${{ needs.version.outputs.version }}-windows-x64.zip
+          path: |
+            tiviate-${{ needs.version.outputs.version }}-windows-x64.zip
+            dist/Tiviate-Setup-${{ needs.version.outputs.version }}-x64.exe
           if-no-files-found: error
 
   linux:
