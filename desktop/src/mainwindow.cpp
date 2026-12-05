@@ -913,6 +913,7 @@ void MainWindow::importStalker() {
                     stalkerEndpoint_ = endpoint;
                     stalkerToken_ = token;
                     loadPlaylist(loaded, "Stalker · " + QUrl(portal).host());
+                    SavedPlaylistManager::remember("stalker", "Stalker · " + QUrl(portal).host(), portal);
                     status_->setText(QString("Loaded %1 Stalker channels. Stream links are requested when you play a channel.").arg(loaded.size()));
                 });
             });
