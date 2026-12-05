@@ -991,8 +991,11 @@ void MainWindow::loadEpgFromUrl(const QString &address) {
     if (!url.isValid() || url.host().isEmpty()) return;
     epgUrl_ = address;
     QSettings settings;
-    settings.setValue("desktop/epgUrl", epgUrl_);
-    if (!url.isValid() || url.host().isEmpty()) return;
+    const QUrlQuery epgQuery(url);
+    const bool containsCredentials = epgQuery.hasQueryItem("password") ||
+        epgQuery.hasQueryItem("token") || epgQuery.hasQueryItem("api_key");
+    if (containsCredentials) settings.remove("desktop/epgUrl");
+    else settings.setValue("desktop/epgUrl", epgUrl_);
     QNetworkRequest request(url);
     request.setHeader(QNetworkRequest::UserAgentHeader, "Tiviate Desktop");
     request.setRawHeader("Accept-Encoding", "gzip, deflate");
