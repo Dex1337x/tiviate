@@ -2,6 +2,7 @@
 
 #include <QByteArray>
 #include <QCoreApplication>
+#include <QStringList>
 
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -77,7 +78,7 @@ void LibVlcPlayer::setVideoWidget(QWidget *widget) {
 #ifdef Q_OS_WIN
     if (playerSetHwnd_) playerSetHwnd_(player_, reinterpret_cast<void *>(id));
 #elif defined(Q_OS_LINUX)
-    if (playerSetXwindow_) playerSetXwindow_(player_, static_cast<unsigned long>(id));
+    if (playerSetXwindow_) playerSetXwindow_(player_, static_cast<unsigned int>(id));
 #endif
 }
 
