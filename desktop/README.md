@@ -1,40 +1,26 @@
-# Tiviate Desktop
+# Tiviate Desktop Preview
 
-Cross-platform desktop port for the existing Tiviate Android project.
+This is an early, experimental desktop port. It currently provides a desktop window, local M3U/M3U8 import, channel listing, and basic stream playback through Qt Multimedia.
 
-## Status
+## Download
 
-Early development. The Android application remains the stable product and is not changed by this desktop branch.
+The GitHub Actions workflow publishes Windows x64 installer + portable ZIP and a Linux x86_64 Flatpak bundle as a **pre-release** named Desktop Preview.
 
-## Targets
+## Current limitations
 
-- Windows 7–11: installer and portable ZIP (x64 initially)
-- Linux: Flatpak (x86_64 initially)
+- This preview is not feature-equivalent to Android.
+- Playback currently uses Qt Multimedia, not the planned embedded libVLC backend. This is a temporary functional baseline so the first build can be exercised; the backend will be replaced behind the desktop playback boundary.
+- Xtream Codes, Stalker, XMLTV/EPG, favourites, search, settings, and Android-compatible backup/restore are not implemented yet.
+- Windows preview targets Windows 10/11. Windows 7/8.1 compatibility needs a separate legacy toolchain and clean-machine testing; do not assume this Qt 6 build supports them.
+- Use test playlists first. IPTV streams and provider-specific formats vary.
 
-Windows 7 support is a hard compatibility constraint. The chosen compiler, Qt and media runtime versions must be pinned and tested on Windows 7 before claiming support. A single executable cannot be assumed to run on every Windows release without compatible runtime dependencies.
+## Build
 
-## First implementation milestones
+Requires Qt 6.5+ with Widgets, Multimedia, and MultimediaWidgets, plus CMake 3.21+.
 
-1. Desktop shell and navigation.
-2. M3U/M3U8 local and URL import.
-3. Channel list, groups and favourites.
-4. Playback engine and playback controls.
-5. Xtream/Stalker provider support, reusing compatible core logic where practical.
-6. XMLTV EPG and VOD/catch-up/recording/multi-view capabilities.
-7. Import/export compatible with the Android backup format.
-8. Windows installer, portable package and Linux Flatpak.
-9. Automated release builds and compatibility testing.
+```sh
+cmake -S desktop -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release
+```
 
-## Architecture direction
-
-The repository's `core` module is Kotlin/JVM with a Java 17 toolchain and contains reusable M3U, XMLTV, Xtream, Stalker, matching and catch-up logic. The desktop implementation should evaluate reusing this module via a JVM desktop UI before duplicating parsers and provider logic. The media player is platform-specific and needs a desktop playback backend.
-
-The initial UI/player prototype may use Qt and LibVLC if Windows 7 compatibility proves better, but this decision must be validated with a working build on the target operating systems.
-
-## Compatibility and safety rules
-
-- Do not change the existing Android app or its release workflow as part of desktop development.
-- Preserve the Android backup JSON schema; add versioned migration only when required.
-- Never commit playlist URLs, provider credentials, signing keys or personal backups.
-- Preserve upstream licence, NOTICE and attribution requirements.
-- Do not advertise a feature or OS as supported until it has been built and tested.
+Android sources and the Android release workflow are kept separate.
