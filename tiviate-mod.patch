@@ -7500,7 +7500,7 @@ index fb2c6dd..989d024 100644
  import kotlinx.coroutines.launch
  
  /** The screens a kids profile reaches without the PIN. */
-@@ -87,11 +90,60 @@ fun AppRoot() {
+@@ -87,11 +90,59 @@ fun AppRoot() {
          }
      }
  
@@ -7562,7 +7562,6 @@ index fb2c6dd..989d024 100644
              graph.settings.update { it.copy(lastUpdateCheck = now) }
              val latest = app.tiviate.data.update.UpdateChecker.latest(graph.http)
              if (latest != null && app.tiviate.data.update.UpdateChecker.shouldOffer(latest.version, app.tiviate.BuildConfig.VERSION_NAME, s.skippedUpdate)) {
-+                app.tiviate.data.update.UpdateSession.updateDetected = true
 @@ -163,6 +214,14 @@ fun AppRoot() {
              }
              // Parental control: a locked channel waits for the PIN; locked Settings open only with it.
@@ -7591,6 +7590,10 @@ index fb2c6dd..989d024 100644
                  Screen.Guide -> if (phoneLayout) app.tiviate.ui.phone.PhoneGuide() else GuideScreen()
                  Screen.Search -> SearchScreen()
                  Screen.Sports -> SearchScreen(sports = true)
+@@ -98,2 +146,3 @@ fun AppRoot() {
+                 app.tiviate.ui.components.UpdatePrompt.release = latest
++                app.tiviate.data.update.UpdateSession.updateDetected = true
+             }
 diff --git a/app/src/main/java/app/tiviate/ui/components/BottomSheet.kt b/app/src/main/java/app/tiviate/ui/components/BottomSheet.kt
 index 62d28c4..70d6483 100644
 --- a/app/src/main/java/app/tiviate/ui/components/BottomSheet.kt
@@ -10912,6 +10915,32 @@ index 0000000..0000000
 +                .build()
 +        )
 +    }
++}
+diff --git a/app/src/main/java/app/tiviate/MainActivity.kt b/app/src/main/java/app/tiviate/MainActivity.kt
+index df8501c..0000000 100644
+--- a/app/src/main/java/app/tiviate/MainActivity.kt
++++ b/app/src/main/java/app/tiviate/MainActivity.kt
+@@ -118,7 +118,8 @@ class TiviateActivity : ComponentActivity() {
+     /** Picture-in-picture (16:9); Android 8+. */
+     fun enterPip(): Boolean {
++        if (app.tiviate.data.update.UpdateSession.updateDetected) return false
+         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+         return runCatching {
+             enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build())
+         }.getOrDefault(false)
+     }
+
+diff --git a/app/src/main/java/app/tiviate/data/update/UpdateSession.kt b/app/src/main/java/app/tiviate/data/update/UpdateSession.kt
+new file mode 100644
+index 0000000..0000000
+--- /dev/null
++++ b/app/src/main/java/app/tiviate/data/update/UpdateSession.kt
+@@ -0,0 +1,6 @@
++package app.tiviate.data.update
++
++/** In-memory session guard; a fresh app process makes PiP available again. */
++object UpdateSession {
++    @Volatile var updateDetected: Boolean = false
 +}
 diff --git a/app/src/main/java/app/tiviate/MainActivity.kt b/app/src/main/java/app/tiviate/MainActivity.kt
 index df8501c..0000000 100644
