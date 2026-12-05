@@ -8440,7 +8440,7 @@ index 56d31d3..86960a8 100644
          settings.activePlaylistId?.let { pid ->
              Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                  ActionButton(if (unguided == null) t("Channels without a guide") else t("Hide the list"), {
-@@ -1100,6 +1147,97 @@ private fun SportsSection() {
+@@ -1100,6 +1147,118 @@ private fun SportsSection() {
      }
  }
  
@@ -8532,6 +8532,27 @@ index 56d31d3..86960a8 100644
 +            ActionButton("Save", { save() }, tag = "vpn_save")
 +        }
 +        Caption("Server: pick a country, then a city when it has several; Auto uses the fastest one. You can also set all of this from your phone: Settings → Playlists → Organise from your phone.")
++        val savedPlaylists by graph.playlists.playlists.collectAsStateWithLifecycle(emptyList())
++        var checking by remember { mutableStateOf(false) }
++        var report by remember { mutableStateOf<app.tiviate.vpn.ConnectionDiagnostics.Report?>(null) }
++        ActionButton(if (checking) "Checking…" else "Test connection", {
++            if (!checking) {
++                checking = true
++                graph.appScope.launch {
++                    report = app.tiviate.vpn.ConnectionDiagnostics.run(context, graph.http, savedPlaylists, status.state == app.tiviate.vpn.PiaVpn.State.ON)
++                    checking = false
++                }
++            }
++        }, primary = true, tag = "vpn_test_connection")
++        Caption("Checks the VPN, internet access, download speed, and every saved playlist link. The speed test downloads about 5 MB.")
++        report?.let { result ->
++            Text("VPN: " + if (result.vpnConnected) "Connected" else "Off")
++            Text("Internet: " + if (result.internetConnected) "Reachable" else "Not reachable")
++            Text(result.downloadMbps?.let { "Download: " + String.format(java.util.Locale.ROOT, "%.1f Mbps", it) } ?: "Speed test: " + (result.speedError ?: "Unavailable"))
++            result.playlists.forEach { item ->
++                Text(item.name + ": " + (if (item.ok) "OK" else "Failed") + " · " + item.detail, modifier = Modifier.testTag("vpn_test_playlist_${item.id}"))
++            }
++        }
 +    }
 +}
 +
@@ -9185,6 +9206,120 @@ index d57f65c..77212d3 100644
          Spacer(Modifier.height(16.dp))
          Text(t("Welcome to Tiviate"), style = TextStyle(color = Tokens.Text, fontSize = Tokens.TitleSize, fontWeight = FontWeight.SemiBold))
          Spacer(Modifier.height(8.dp))
+diff --git a/app/src/main/java/app/tiviate/vpn/ConnectionDiagnostics.kt b/app/src/main/java/app/tiviate/vpn/ConnectionDiagnostics.kt
+new file mode 100644
+index 0000000..0000000
+--- /dev/null
++++ b/app/src/main/java/app/tiviate/vpn/ConnectionDiagnostics.kt
+@@ -0,0 +1,108 @@
++package app.tiviate.vpn
++
++import android.content.Context
++import android.net.Uri
++import app.tiviate.data.db.PlaylistEntity
++import app.tiviate.data.db.PlaylistType
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.async
++import kotlinx.coroutines.awaitAll
++import kotlinx.coroutines.coroutineScope
++import kotlinx.coroutines.withContext
++import okhttp3.OkHttpClient
++import okhttp3.Request
++import org.json.JSONObject
++import java.io.ByteArrayOutputStream
++import java.util.concurrent.TimeUnit
++
++/** Network checks made by Settings → VPN. Requests use the app client, so an active VPN is included. */
++object ConnectionDiagnostics {
++    data class PlaylistResult(val id: Long, val name: String, val ok: Boolean, val detail: String)
++    data class Report(val vpnConnected: Boolean, val internetConnected: Boolean, val downloadMbps: Double?, val speedError: String?, val playlists: List<PlaylistResult>)
++
++    suspend fun run(context: Context, http: OkHttpClient, playlists: List<PlaylistEntity>, vpnConnected: Boolean): Report =
++        withContext(Dispatchers.IO) {
++            val client = http.newBuilder().connectTimeout(8, TimeUnit.SECONDS).readTimeout(12, TimeUnit.SECONDS).callTimeout(20, TimeUnit.SECONDS).build()
++            val internet = internet(client)
++            val checks = playlists.chunked(4).flatMap { batch ->
++                coroutineScope { batch.map { playlist -> async(Dispatchers.IO) { checkPlaylist(context, client, playlist) } }.awaitAll() }
++            }
++            val speed = if (internet) runCatching { speedMbps(client) } else Result.failure(IllegalStateException("Internet check failed"))
++            Report(vpnConnected, internet, speed.getOrNull(), speed.exceptionOrNull()?.message, checks)
++        }
++
++    private fun internet(http: OkHttpClient): Boolean = runCatching {
++        http.newCall(Request.Builder().url("https://connectivitycheck.gstatic.com/generate_204").get().build()).execute().use { it.code == 204 }
++    }.getOrDefault(false)
++
++    private fun speedMbps(http: OkHttpClient): Double {
++        val request = Request.Builder().url("https://speed.cloudflare.com/__down?bytes=5000000").header("Cache-Control", "no-cache").get().build()
++        val started = System.nanoTime()
++        val bytes = http.newCall(request).execute().use { response ->
++            check(response.isSuccessful) { "Speed test: HTTP ${response.code}" }
++            val stream = response.body?.byteStream() ?: error("No speed-test response")
++            stream.use { input ->
++                val buffer = ByteArray(32 * 1024)
++                var total = 0L
++                while (total < 5_000_000L) {
++                    val n = input.read(buffer, 0, minOf(buffer.size.toLong(), 5_000_000L - total).toInt())
++                    if (n < 0) break
++                    total += n
++                }
++                total
++            }
++        }
++        check(bytes > 0) { "Speed test returned no data" }
++        val seconds = ((System.nanoTime() - started).coerceAtLeast(1L)) / 1_000_000_000.0
++        return bytes * 8.0 / seconds / 1_000_000.0
++    }
++
++    private fun checkPlaylist(context: Context, http: OkHttpClient, playlist: PlaylistEntity): PlaylistResult = try {
++        when (playlist.type) {
++            PlaylistType.M3U_FILE -> {
++                val uri = Uri.parse(playlist.url ?: error("No file selected"))
++                context.contentResolver.openInputStream(uri)?.use { it.read() } ?: error("File couldn't be opened")
++                PlaylistResult(playlist.id, playlist.name, true, "File is accessible")
++            }
++            PlaylistType.XTREAM -> {
++                val server = playlist.xtreamServer?.trimEnd('/') ?: error("No server address")
++                val user = Uri.encode(playlist.xtreamUser.orEmpty())
++                val pass = Uri.encode(playlist.xtreamPass.orEmpty())
++                val request = Request.Builder().url("$server/player_api.php?username=$user&password=$pass")
++                    .apply { playlist.userAgent?.let { header("User-Agent", it) } }.get().build()
++                http.newCall(request).execute().use { response ->
++                    check(response.isSuccessful) { "HTTP ${response.code}" }
++                    val prefix = response.body?.byteStream()?.use(::readPrefix) ?: error("Empty response")
++                    val account = JSONObject(prefix.toString(Charsets.UTF_8)).optJSONObject("user_info")
++                    check(account?.optInt("auth", 1) != 0) { "Login rejected" }
++                    val state = account?.optString("status").orEmpty()
++                    check(state.isBlank() || state.equals("Active", ignoreCase = true)) { "Account $state" }
++                    PlaylistResult(playlist.id, playlist.name, true, "Server and login OK")
++                }
++            }
++            PlaylistType.M3U_URL, PlaylistType.STALKER -> {
++                val url = playlist.url?.takeIf { it.isNotBlank() } ?: error("No server address")
++                val request = Request.Builder().url(url).apply { playlist.userAgent?.let { header("User-Agent", it) } }
++                    .header("Range", "bytes=0-1023").get().build()
++                http.newCall(request).execute().use { response ->
++                    check(response.isSuccessful) { "HTTP ${response.code}" }
++                    response.body?.byteStream()?.use { it.read() }
++                    PlaylistResult(playlist.id, playlist.name, true, if (playlist.type == PlaylistType.STALKER) "Portal responded" else "Playlist link responded")
++                }
++            }
++        }
++    } catch (e: Exception) {
++        PlaylistResult(playlist.id, playlist.name, false, e.message?.take(100) ?: e.javaClass.simpleName)
++    }
++
++    private fun readPrefix(input: java.io.InputStream): ByteArray {
++        val out = ByteArrayOutputStream()
++        val buffer = ByteArray(4096)
++        while (out.size() < 32 * 1024) {
++            val n = input.read(buffer, 0, minOf(buffer.size, 32 * 1024 - out.size()))
++            if (n < 0) break
++            out.write(buffer, 0, n)
++        }
++        return out.toByteArray()
++    }
++}
 diff --git a/app/src/main/java/app/tiviate/vpn/PiaVpn.kt b/app/src/main/java/app/tiviate/vpn/PiaVpn.kt
 new file mode 100644
 index 0000000..b6c0540
