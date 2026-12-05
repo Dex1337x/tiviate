@@ -3744,7 +3744,7 @@ index 86fb574..445103a 100644
  import app.tiviate.data.AppSettings
  import java.util.Locale
  import kotlinx.coroutines.flow.MutableStateFlow
-@@ -95,6 +94,48 @@ class Media3Engine(
+@@ -95,6 +94,49 @@ class Media3Engine(
      private var unbufferable: String? = null
      private val bufferScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
  
@@ -3786,6 +3786,8 @@ index 86fb574..445103a 100644
 +    private var liteStillSince = 0L
 +    /** VLC couldn't start on this device (its native code is missing): Media3 plays. */
 +    private var vlcBroken = false
++    /** A VLC failure is remembered per link so the next attempt uses Media3. */
++    private val vlcUnsupported = HashSet<String>()
 +    private var freezes = 0
 +    private var lastRendered = -1
 +    private var renderedAtMs = 0L
@@ -3840,7 +3842,7 @@ index 86fb574..445103a 100644
                          request = it.copy(played = true, film = film)
                      }
                  }
-@@ -237,9 +290,217 @@ class Media3Engine(
+@@ -237,9 +290,218 @@ class Media3Engine(
      }
  
      // Declared after the listener/runnables above: Kotlin initialises properties in order.
@@ -3871,7 +3873,8 @@ index 86fb574..445103a 100644
 +                startCurrent()
 +                return
 +            }
-+            reconnector.onIssue(PlaybackIssue.NO_CONNECTION, "VLC couldn't play this stream")
++            vlcUnsupported += r.url
++            startCurrent(keepPlace = true)
 +        }
 +        override fun onVideoSize(width: Int, height: Int) {
 +            _state.update { it.copy(videoWidth = width, videoHeight = height) }
@@ -3943,7 +3946,7 @@ index 86fb574..445103a 100644
 +        if (r?.drm != null) return Out.MEDIA3 // only Media3 plays DRM
 +        return when (settings.player) {
 +            app.tiviate.data.PlayerChoice.MEDIA3 -> Out.MEDIA3
-+            app.tiviate.data.PlayerChoice.VLC -> if (vlcBroken) Out.MEDIA3 else Out.VLC
++            app.tiviate.data.PlayerChoice.VLC -> if (vlcBroken || (r != null && r.url in vlcUnsupported)) Out.MEDIA3 else Out.VLC
 +            app.tiviate.data.PlayerChoice.LITE -> when {
 +                r != null && liteEligible(r) && r.url !in liteUnsupported -> Out.LITE
 +                !vlcBroken -> Out.VLC
