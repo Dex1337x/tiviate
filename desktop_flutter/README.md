@@ -1,4 +1,4 @@
-# Tiviate Desktop — new playback foundation
+# Viviate Desktop — new playback foundation
 
 The replacement desktop client is being built from the cross-platform Flutter + libmpv
 codebase in [GCHOfficial/iptvs](https://github.com/GCHOfficial/iptvs), pinned as a
@@ -29,13 +29,13 @@ If already cloned:
 git submodule update --init --recursive
 ```
 
-The upstream is GPL-3.0. Its copyright and licence notices are retained. Tiviate
+The upstream is GPL-3.0. Its copyright and licence notices are retained. Viviate
 changes will be maintained as a separate desktop integration layer and the upstream
 revision is pinned so updates are deliberate and reviewable.
 
 ## Status
 
 This is the migration foundation, not a release build. The next steps are to apply
-Tiviate branding, review desktop-only settings and provider behaviour, run the
+Viviate branding, review desktop-only settings and provider behaviour, run the
 Windows/Linux CI builds, and test playback against representative authorised streams.
 No Android code is changed and no release is published by this workflow.
