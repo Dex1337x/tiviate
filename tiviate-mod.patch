@@ -7948,7 +7948,7 @@ index 1997715..c58cce4 100644
 +    return am.isLowRamDevice || info.totalMem <= 2_300L * 1024 * 1024
 +}
 diff --git a/app/src/main/java/app/tiviate/ui/player/ChannelPanel.kt b/app/src/main/java/app/tiviate/ui/player/ChannelPanel.kt
-index bd06f95..f6c3d22 100644
+index bd06f95..f817330 100644
 --- a/app/src/main/java/app/tiviate/ui/player/ChannelPanel.kt
 +++ b/app/src/main/java/app/tiviate/ui/player/ChannelPanel.kt
 @@ -22,6 +22,7 @@ import androidx.compose.runtime.LaunchedEffect
@@ -7959,7 +7959,7 @@ index bd06f95..f6c3d22 100644
  import androidx.compose.runtime.remember
  import androidx.compose.runtime.rememberCoroutineScope
  import androidx.compose.runtime.setValue
-@@ -168,7 +169,33 @@ fun ChannelPanel(
+@@ -168,8 +169,45 @@ fun ChannelPanel(
      // Holding Up/Down steps on its own (faster the longer it is held): the remote's own repeats
      // arrive unevenly and every one restarts the focus scroll, which reads as stuttering.
      val holdScope = rememberCoroutineScope()
@@ -7967,15 +7967,18 @@ index bd06f95..f6c3d22 100644
 +    // Vivate: at the top or bottom of the list, a fresh press goes round to the other end.
 +    var focusedIndex by remember { mutableIntStateOf(-1) }
 +    var freshPress by remember { mutableStateOf(false) }
++    // Vivate: whether a channel row holds the focus; fast zapping could leave it on a row that scrolled away.
++    var rowHasFocus by remember { mutableStateOf(false) }
 +    val wrapScope = rememberCoroutineScope()
 +    fun wrapTo(index: Int) {
 +        wrapScope.launch {
-+            listState.scrollToItem((index - 3).coerceAtLeast(0))
-+            repeat(20) {
++            if (listState.layoutInfo.visibleItemsInfo.none { it.index == index }) listState.scrollToItem((index - 3).coerceAtLeast(0))
++            repeat(30) {
 +                val id = channels.peek(index)?.id
 +                val handle = id?.let { rowHandles[it] }
-+                if (handle != null && runCatching { handle.requestFocus() }.isSuccess) return@launch
++                if (handle != null) runCatching { handle.requestFocus() }
 +                delay(16)
++                if (rowHasFocus && focusedIndex == index) return@launch
 +            }
 +        }
 +    }
@@ -7987,14 +7990,23 @@ index bd06f95..f6c3d22 100644
 +            when {
 +                wrap && delta < 0 && focusedIndex == 0 -> wrapTo(last)
 +                wrap && delta > 0 && focusedIndex == last -> wrapTo(0)
-+                else -> focusManager.moveFocus(if (delta < 0) FocusDirection.Up else FocusDirection.Down)
++                // The next row may not be laid out yet: focus it by index instead of losing the highlight.
++                else -> if (!focusManager.moveFocus(if (delta < 0) FocusDirection.Up else FocusDirection.Down) && focusedIndex >= 0)
++                    wrapTo((focusedIndex + delta).coerceIn(0, last.coerceAtLeast(0)))
 +            }
 +        }
 +    }
  
++    // Vivate: the highlight went missing (row scrolled off or disposed mid-zap): give it back to that row.
++    LaunchedEffect(rowHasFocus, categoriesFocused) {
++        if (rowHasFocus || categoriesFocused || focusedIndex < 0) return@LaunchedEffect
++        delay(250)
++        if (!rowHasFocus && !categoriesFocused && channels.itemCount > 0) wrapTo(focusedIndex.coerceAtMost(channels.itemCount - 1))
++    }
      LaunchedEffect(listState, channels) {
          snapshotFlow { listState.layoutInfo.visibleItemsInfo.map { it.index } }
-@@ -222,7 +249,7 @@ fun ChannelPanel(
+             .debounce(120)
+@@ -222,7 +260,7 @@ fun ChannelPanel(
                                  Key.DirectionLeft -> { onOpenRail(); true }
                                  Key.DirectionUp, Key.DirectionDown -> {
                                      val delta = if (e.key == Key.DirectionUp) -1 else 1
@@ -8003,16 +8015,16 @@ index bd06f95..f6c3d22 100644
                                      true
                                  }
                                  // A page at a time: CH±, Pg± and RW/FF move the focus by one screen of rows.
-@@ -251,7 +278,7 @@ fun ChannelPanel(
+@@ -251,7 +289,7 @@ fun ChannelPanel(
                          number = if (numberFromOne) index + 1 else null,
                          modifier = (if (isTarget) Modifier.focusRequester(rowFocus) else Modifier)
                              .then(if (channel != null) Modifier.focusRequester(rowHandles.getOrPut(channel.id) { FocusRequester() }) else Modifier)
 -                            .onFocusChanged { if (it.isFocused && channel != null) focused = channel },
-+                            .onFocusChanged { if (it.isFocused) { focusedIndex = index; if (channel != null) focused = channel } },
++                            .onFocusChanged { if (it.isFocused) { focusedIndex = index; rowHasFocus = true; if (channel != null) focused = channel } else if (index == focusedIndex) rowHasFocus = false },
                          onClick = { channel?.let(onTune) },
                          onLongClick = { channel?.let(onRowMenu) },
                      )
-@@ -382,6 +409,9 @@ private fun CategoriesRail(
+@@ -382,6 +420,9 @@ private fun CategoriesRail(
      val openedOn = remember { selected }
      val selectedIndex = entries.indexOfFirst { it is RailEntry.Pick && it.category == openedOn }.coerceAtLeast(0)
      val state = rememberLazyListState(initialFirstVisibleItemIndex = (selectedIndex - 3).coerceAtLeast(0))
@@ -8022,7 +8034,7 @@ index bd06f95..f6c3d22 100644
      // Left keeps going (Reddit, Tokyotree): channel list, groups, then the other playlists at the end of the rail.
      val playlistsAt = entries.indexOfFirst { it is RailEntry.SwitchPlaylist }
      val playlistFocus = remember { FocusRequester() }
-@@ -404,6 +434,13 @@ private fun CategoriesRail(
+@@ -404,6 +445,13 @@ private fun CategoriesRail(
              .onPreviewKeyEvent { e ->
                  when {
                      e.type != KeyEventType.KeyDown -> false
@@ -8036,7 +8048,7 @@ index bd06f95..f6c3d22 100644
                      e.key == Key.DirectionRight -> { browse.flush(); onClose(); true }
                      // A fresh press only: the held Left that opened the rail mustn't run on into the playlists.
                      e.key == Key.DirectionLeft && playlistsAt >= 0 && e.nativeKeyEvent.repeatCount == 0 -> {
-@@ -428,6 +465,9 @@ private fun CategoriesRail(
+@@ -428,6 +476,9 @@ private fun CategoriesRail(
                  onLongClick = (entry as? RailEntry.Pick)?.let { p -> { onHold(p.category) } },
                  modifier = (if (i == selectedIndex) Modifier.focusRequester(first) else Modifier)
                      .then(if (i == playlistsAt) Modifier.focusRequester(playlistFocus) else Modifier)
