@@ -4,6 +4,7 @@
 #include <QMediaPlayer>
 #include <QAudioOutput>
 #include <QNetworkAccessManager>
+#include <QHash>
 
 class QListWidget;
 class QLabel;
@@ -16,6 +17,9 @@ public:
     explicit MainWindow(QWidget *parent = nullptr);
 private:
     void importPlaylist();
+    void importXtream();
+    void fetchXtreamLive(const QString &server, const QString &username, const QString &password,
+                         const QStringList &formats, const QHash<QString, QString> &categories);
     void loadPlaylist(const QVector<Channel> &channels, const QString &name);
     void playSelected(int row);
     void filterGroup(int row);

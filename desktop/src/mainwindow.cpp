@@ -5,6 +5,10 @@
 #include <QInputDialog>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QUrlQuery>
 #include <QHeaderView>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -185,10 +189,15 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     clock_->setText(QDateTime::currentDateTime().toString("ddd, d MMM  •  HH:mm"));
 }
 void MainWindow::importPlaylist() {
-    const QStringList sources = {"Local M3U/M3U8 file", "M3U/M3U8 URL"};
+    const QStringList sources = {"Local M3U/M3U8 file", "M3U/M3U8 URL", "Xtream Codes"};
     bool accepted = false;
     const QString source = QInputDialog::getItem(this, "Add playlist", "Playlist source:", sources, 0, false, &accepted);
     if (!accepted) return;
+
+    if (source == sources[2]) {
+        importXtream();
+        return;
+    }
 
     if (source == sources[0]) {
         const QString path = QFileDialog::getOpenFileName(this, "Add playlist", QString(),
@@ -239,6 +248,152 @@ void MainWindow::importPlaylist() {
             return;
         }
         loadPlaylist(loaded, url.host());
+    });
+}
+
+
+void MainWindow::importXtream() {
+    bool accepted = false;
+    QString rawServer = QInputDialog::getText(this, "Xtream Codes", "Server URL (host and optional port):",
+                                               QLineEdit::Normal, "http://", &accepted);
+    if (!accepted || rawServer.trimmed().isEmpty()) return;
+    QString normalized = rawServer.trimmed();
+    if (!normalized.contains("://")) normalized.prepend("http://");
+    QUrl parsedServer(normalized);
+    if (!parsedServer.isValid() || parsedServer.host().isEmpty() ||
+        (parsedServer.scheme() != "http" && parsedServer.scheme() != "https")) {
+        QMessageBox::warning(this, "Invalid server", "Enter a valid HTTP or HTTPS server address.");
+        return;
+    }
+    const QString server = parsedServer.scheme() + "://" + parsedServer.authority();
+    const QString username = QInputDialog::getText(this, "Xtream Codes", "Username:", QLineEdit::Normal, QString(), &accepted);
+    if (!accepted || username.trimmed().isEmpty()) return;
+    const QString password = QInputDialog::getText(this, "Xtream Codes", "Password:", QLineEdit::Password, QString(), &accepted);
+    if (!accepted || password.isEmpty()) return;
+
+    QUrl api(server + "/player_api.php");
+    QUrlQuery query;
+    query.addQueryItem("username", username);
+    query.addQueryItem("password", password);
+    api.setQuery(query);
+    QNetworkRequest request(api);
+    request.setHeader(QNetworkRequest::UserAgentHeader, "Tiviate Desktop");
+    request.setTransferTimeout(30000);
+    status_->setText("Checking Xtream account…");
+    auto *reply = network_->get(request);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, server, username, password]() {
+        const auto networkError = reply->error();
+        const QByteArray payload = reply->readAll();
+        const QString errorText = reply->errorString();
+        reply->deleteLater();
+        if (networkError != QNetworkReply::NoError) {
+            status_->setText("Xtream account check failed.");
+            QMessageBox::critical(this, "Xtream connection failed", errorText);
+            return;
+        }
+        QJsonParseError jsonError;
+        const QJsonDocument doc = QJsonDocument::fromJson(payload, &jsonError);
+        if (jsonError.error != QJsonParseError::NoError || !doc.isObject()) {
+            QMessageBox::critical(this, "Xtream response error", "The server did not return a valid Xtream account response.");
+            return;
+        }
+        const QJsonObject userInfo = doc.object().value("user_info").toObject();
+        const QJsonValue authValue = userInfo.value("auth");
+        const bool authorized = authValue.toVariant().toString() == "1" || authValue.toBool();
+        const QString accountStatus = userInfo.value("status").toString();
+        if (!authorized || accountStatus.compare("Disabled", Qt::CaseInsensitive) == 0 ||
+            accountStatus.compare("Expired", Qt::CaseInsensitive) == 0) {
+            QMessageBox::warning(this, "Xtream login rejected", "The provider did not authorize these credentials.");
+            return;
+        }
+        QStringList formats;
+        for (const auto &value : userInfo.value("allowed_output_formats").toArray())
+            formats << value.toString().toLower();
+        status_->setText("Xtream login accepted. Loading live categories…");
+
+        QUrl categoriesUrl(server + "/player_api.php");
+        QUrlQuery categoriesQuery;
+        categoriesQuery.addQueryItem("username", username);
+        categoriesQuery.addQueryItem("password", password);
+        categoriesQuery.addQueryItem("action", "get_live_categories");
+        categoriesUrl.setQuery(categoriesQuery);
+        QNetworkRequest categoriesRequest(categoriesUrl);
+        categoriesRequest.setHeader(QNetworkRequest::UserAgentHeader, "Tiviate Desktop");
+        categoriesRequest.setTransferTimeout(30000);
+        auto *categoriesReply = network_->get(categoriesRequest);
+        connect(categoriesReply, &QNetworkReply::finished, this,
+                [this, categoriesReply, server, username, password, formats]() {
+            QHash<QString, QString> categories;
+            if (categoriesReply->error() == QNetworkReply::NoError) {
+                const auto categoryDoc = QJsonDocument::fromJson(categoriesReply->readAll());
+                if (categoryDoc.isArray()) {
+                    for (const auto &item : categoryDoc.array()) {
+                        const auto object = item.toObject();
+                        const QString id = object.value("category_id").toVariant().toString();
+                        const QString name = object.value("category_name").toString();
+                        if (!id.isEmpty() && !name.isEmpty()) categories.insert(id, name);
+                    }
+                }
+            }
+            categoriesReply->deleteLater();
+            fetchXtreamLive(server, username, password, formats, categories);
+        });
+    });
+}
+
+void MainWindow::fetchXtreamLive(const QString &server, const QString &username, const QString &password,
+                                 const QStringList &formats, const QHash<QString, QString> &categories) {
+    QUrl streamsUrl(server + "/player_api.php");
+    QUrlQuery query;
+    query.addQueryItem("username", username);
+    query.addQueryItem("password", password);
+    query.addQueryItem("action", "get_live_streams");
+    streamsUrl.setQuery(query);
+    QNetworkRequest request(streamsUrl);
+    request.setHeader(QNetworkRequest::UserAgentHeader, "Tiviate Desktop");
+    request.setTransferTimeout(60000);
+    status_->setText("Loading Xtream live channels…");
+    auto *reply = network_->get(request);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, server, username, password, formats, categories]() {
+        const auto networkError = reply->error();
+        const QByteArray payload = reply->readAll();
+        const QString errorText = reply->errorString();
+        reply->deleteLater();
+        if (networkError != QNetworkReply::NoError) {
+            status_->setText("Could not load Xtream channels.");
+            QMessageBox::critical(this, "Xtream channel error", errorText);
+            return;
+        }
+        QJsonParseError jsonError;
+        const QJsonDocument doc = QJsonDocument::fromJson(payload, &jsonError);
+        if (jsonError.error != QJsonParseError::NoError || !doc.isArray()) {
+            QMessageBox::critical(this, "Xtream response error", "The provider returned an invalid live-channel list.");
+            return;
+        }
+        QString extension = formats.contains("m3u8") ? "m3u8" : "ts";
+        if (!formats.isEmpty() && !formats.contains(extension)) extension = formats.first();
+        const QString encodedUser = QString::fromLatin1(QUrl::toPercentEncoding(username));
+        const QString encodedPassword = QString::fromLatin1(QUrl::toPercentEncoding(password));
+        QVector<Channel> loaded;
+        loaded.reserve(doc.array().size());
+        for (const auto &value : doc.array()) {
+            const QJsonObject item = value.toObject();
+            const qint64 id = item.value("stream_id").toVariant().toLongLong();
+            if (id <= 0) continue;
+            Channel channel;
+            channel.name = item.value("name").toString(QString("Channel %1").arg(id));
+            channel.group = categories.value(item.value("category_id").toVariant().toString(), "Uncategorised");
+            channel.logo = item.value("stream_icon").toString();
+            channel.url = QString("%1/live/%2/%3/%4.%5").arg(server, encodedUser, encodedPassword)
+                          .arg(id).arg(extension);
+            loaded.push_back(channel);
+        }
+        if (loaded.isEmpty()) {
+            QMessageBox::warning(this, "No live channels", "The Xtream account did not return any valid live channels.");
+            return;
+        }
+        loadPlaylist(loaded, "Xtream · " + server);
+        status_->setText(QString("Loaded %1 live channels from Xtream.").arg(loaded.size()));
     });
 }
 
