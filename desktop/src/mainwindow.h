@@ -3,6 +3,7 @@
 #include "libvlcplayer.h"
 #include "savedplaylistmanager.h"
 #include <QMainWindow>
+#include <QJsonObject>
 #include <QMediaPlayer>
 #include <QAudioOutput>
 #include <QNetworkAccessManager>
