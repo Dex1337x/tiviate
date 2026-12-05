@@ -408,8 +408,8 @@ def main() -> None:
     )
     replace(
         "test/update_installer_test.dart",
-        "contains(\"'iptvs_update.log'\"),",
-        "contains(\"'tiviate_update.log'\"),",
+        "contains(\"'iptvs_update.log'\"));",
+        "contains(\"'tiviate_update.log'\"));",
     )
 
     print("Applied Tiviate desktop branding and signed-updater integration.")
