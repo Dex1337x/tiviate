@@ -60,6 +60,8 @@ private:
     QMediaPlayer *player_{};
     QAudioOutput *audio_{};
     LibVlcPlayer *vlc_{};
+    bool vlcActive_{false};
+    bool vlcPaused_{false};
     QString xtreamServer_;
     QString xtreamUsername_;
     QString xtreamPassword_;
