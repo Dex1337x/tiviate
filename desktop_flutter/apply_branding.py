@@ -129,6 +129,21 @@ def main() -> None:
     replace_all('lib/data/update_installer.dart', '.iptvs-update-', '.tiviate-update-')
     replace_all('lib/data/update_installer.dart', 'iptvs-updater', 'tiviate-updater')
 
+    # Inno Setup creates its uninstaller inside the install directory. The
+    # Windows updater swaps that directory as a unit, so carry the uninstaller
+    # into the staged update or Windows' installed-app entry would become stale.
+    replace(
+        "lib/data/update_installer.dart",
+        r"  Move-Item -LiteralPath \\$installDir -Destination \\$backupDir",
+        r"""  foreach (\$installerFile in @('unins000.exe', 'unins000.dat')) {
+    \$installedUninstaller = Join-Path \$installDir \$installerFile
+    if (Test-Path -LiteralPath \$installedUninstaller -PathType Leaf) {
+      Copy-Item -LiteralPath \$installedUninstaller -Destination \$stageDir -Force
+    }
+  }
+  Move-Item -LiteralPath \\$installDir -Destination \\$backupDir""",
+    )
+
     # Keep upstream updater tests aligned with the Tiviate release namespace.
     replace_all('test/update_service_test.dart', 'GCHOfficial/iptvs', 'Dex1337x/tiviate')
     replace_all('test/update_service_test.dart', "'v$version'", "'desktop-v$version'")
@@ -154,6 +169,23 @@ def main() -> None:
     replace_all('test/update_installer_test.dart',
                 r'C:\Apps\IPTVS Player', r'C:\Apps\Tiviate')
 
+
+    replace(
+        "test/update_installer_test.dart",
+        "    test('records a transcript so a failed helper is diagnosable', () {",
+        """    test('preserves the Inno Setup uninstaller during an update', () {
+      expect(
+        script,
+        contains(r"foreach ($installerFile in @('unins000.exe', 'unins000.dat'))"),
+      );
+      expect(
+        script,
+        contains(r'Copy-Item -LiteralPath $installedUninstaller -Destination $stageDir -Force'),
+      );
+    });
+
+    test('records a transcript so a failed helper is diagnosable', () {""",
+    )
 
     # Provider/playlist EPG can be disabled per source without disabling
     # user-added XMLTV top-up guides. This preference lives in SourceConfig's
