@@ -115,7 +115,7 @@ jobs:
             desktop_flutter/upstream/build/linux/x64/release/bundle \\
             dist/Tiviate-1.0.${{ github.run_number }}-linux-amd64.deb
           sudo apt-get install -y ./dist/Tiviate-1.0.${{ github.run_number }}-linux-amd64.deb
-          dpkg-query -W -f='${Status}\\n' tiviate | grep -q 'install ok installed'
+          dpkg-query -W -f='${Status}' tiviate | grep -q 'install ok installed'
           test -x /usr/bin/tiviate
           sudo apt-get remove -y tiviate
       - name: Build and install-test Flatpak
