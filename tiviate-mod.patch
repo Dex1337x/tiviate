@@ -7759,7 +7759,7 @@ index 0000000..9c82813
 +    }
 +}
 diff --git a/app/src/main/java/app/tiviate/ui/guide/GuideScreen.kt b/app/src/main/java/app/tiviate/ui/guide/GuideScreen.kt
-index cdbd7fd..082f4df 100644
+index cdbd7fd..e8aa322 100644
 --- a/app/src/main/java/app/tiviate/ui/guide/GuideScreen.kt
 +++ b/app/src/main/java/app/tiviate/ui/guide/GuideScreen.kt
 @@ -310,7 +310,14 @@ fun GuideScreen() {
@@ -7790,6 +7790,25 @@ index cdbd7fd..082f4df 100644
              AndroidKeyEvent.KEYCODE_CHANNEL_UP, AndroidKeyEvent.KEYCODE_PAGE_UP ->
                  visibleRows().let { n -> state.moveRow(-n, rows, rowProgrammes((state.row - n).coerceAtLeast(0))) }
              AndroidKeyEvent.KEYCODE_CHANNEL_DOWN, AndroidKeyEvent.KEYCODE_PAGE_DOWN ->
+@@ -503,11 +513,14 @@ fun GuideScreen() {
+                 }
+             }
+             val focusedChannel = withTick(tick) { if (listView) listChannel else channelAt(state.row) }
+-            withTick(tick) {
+-                val listed = listProgrammes.getOrNull(listIndex)?.takeIf { listView }
+-                FocusDetails(listed?.let { FocusBlock(it.startMs, it.stopMs, it) } ?: state.focused.takeIf { !listView }, focusedChannel?.name, now, Modifier.weight(1f))
++            // Vivate: the clock (with VPN and weather) sits on top, the programme details use the full width below it.
++            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
++                Clock(TextStyle(color = Tokens.Text, fontSize = Tokens.HeadingSize, fontWeight = FontWeight.Medium), Modifier.align(Alignment.End))
++                withTick(tick) {
++                    val listed = listProgrammes.getOrNull(listIndex)?.takeIf { listView }
++                    FocusDetails(listed?.let { FocusBlock(it.startMs, it.stopMs, it) } ?: state.focused.takeIf { !listView }, focusedChannel?.name, now, Modifier.weight(1f).fillMaxWidth())
++                }
+             }
+-            Clock(TextStyle(color = Tokens.Text, fontSize = Tokens.HeadingSize, fontWeight = FontWeight.Medium))
+         }
+ 
+         BoxWithConstraints(
 diff --git a/app/src/main/java/app/tiviate/ui/guide/GuideSideNav.kt b/app/src/main/java/app/tiviate/ui/guide/GuideSideNav.kt
 index eab4f2b..6ed0bc2 100644
 --- a/app/src/main/java/app/tiviate/ui/guide/GuideSideNav.kt
