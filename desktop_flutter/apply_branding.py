@@ -129,79 +129,20 @@ def main() -> None:
     replace_all('lib/data/update_installer.dart', '.iptvs-update-', '.tiviate-update-')
     replace_all('lib/data/update_installer.dart', 'iptvs-updater', 'tiviate-updater')
 
-    # Inno Setup creates its uninstaller inside the install directory. The
-    # Windows updater swaps that directory as a unit, so carry the uninstaller
-    # into the staged update or Windows' installed-app entry would become stale.
+    # Preserve the Inno Setup uninstaller generated inside the Windows install
+    # directory. The updater replaces the directory as a unit, so copy these
+    # files into the staged update before swapping it into place.
     replace(
         "lib/data/update_installer.dart",
-        r"  Move-Item -LiteralPath \\\\$installDir -Destination \\\\$backupDir",
-        r"""  foreach (\\$installerFile in @('unins000.exe', 'unins000.dat')) {
-    \\$installedUninstaller = Join-Path \\$installDir \\$installerFile
-    if (Test-Path -LiteralPath \\$installedUninstaller -PathType Leaf) {
-      Copy-Item -LiteralPath \\$installedUninstaller -Destination \\$stageDir -Force
-    }
-  }
-  Move-Item -LiteralPath \\\\$installDir -Destination \\\\$backupDir""",
-    )
-
-    # Inno Setup creates its uninstaller inside the install directory. The
-    # Windows updater swaps that directory as a unit, so carry the uninstaller
-    # into the staged update or Windows' installed-app entry would become stale.
-    replace(
-        "lib/data/update_installer.dart",
-        r"  Move-Item -LiteralPath \\$installDir -Destination \\$backupDir",
+        "  Move-Item -LiteralPath ",
         r"""  foreach (\$installerFile in @('unins000.exe', 'unins000.dat')) {
     \$installedUninstaller = Join-Path \$installDir \$installerFile
     if (Test-Path -LiteralPath \$installedUninstaller -PathType Leaf) {
       Copy-Item -LiteralPath \$installedUninstaller -Destination \$stageDir -Force
     }
   }
-  Move-Item -LiteralPath \\$installDir -Destination \\$backupDir""",
+  Move-Item -LiteralPath """,
     )
-
-    # Keep upstream updater tests aligned with the Tiviate release namespace.
-    replace_all('test/update_service_test.dart', 'GCHOfficial/iptvs', 'Dex1337x/tiviate')
-    replace_all('test/update_service_test.dart', "'v$version'", "'desktop-v$version'")
-    replace_all('test/update_service_test.dart', "'iptvs $version'", "'Tiviate $version'")
-    for old_tag, new_tag in (
-        ("v1.2.3", "desktop-v1.2.3"),
-        ("v1.2.4", "desktop-v1.2.4"),
-        ("v1.3.0", "desktop-v1.3.0"),
-    ):
-        # The test fixture contains quoted tag-name values only. Keep the
-        # test rewrite limited to those exact values; don't search for regexes
-        # that are not present in the test file.
-        replace_all('test/update_service_test.dart', f"'{old_tag}'", f"'{new_tag}'")
-    replace_all('test/update_manifest_test.dart',
-                'iptvs-1.4.2-linux-x86_64.AppImage',
-                'tiviate-1.4.2-linux-x86_64.AppImage')
-    replace_all('test/update_installer_test.dart',
-                'iptvs_update.log', 'tiviate_update.log')
-    replace_all('test/update_installer_test.dart',
-                'iptvs_update.ps1', 'tiviate_update.ps1')
-    replace_all('test/update_installer_test.dart',
-                "'iptvs.exe'", "'tiviate.exe'")
-    replace_all('test/update_installer_test.dart',
-                r'C:\Apps\IPTVS Player', r'C:\Apps\Tiviate')
-
-
-    replace(
-        "test/update_installer_test.dart",
-        "    test('records a transcript so a failed helper is diagnosable', () {",
-        """    test('preserves the Inno Setup uninstaller during an update', () {
-      expect(
-        script,
-        contains(r"foreach ($installerFile in @('unins000.exe', 'unins000.dat'))"),
-      );
-      expect(
-        script,
-        contains(r'Copy-Item -LiteralPath $installedUninstaller -Destination $stageDir -Force'),
-      );
-    });
-
-    test('records a transcript so a failed helper is diagnosable', () {""",
-    )
-
     replace(
         "test/update_installer_test.dart",
         "    test('records a transcript so a failed helper is diagnosable', () {",
