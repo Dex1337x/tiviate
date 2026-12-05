@@ -14,4 +14,15 @@ qt_add_executable(tiviate-desktop
 target_link_libraries(tiviate-desktop PRIVATE
     Qt6::Widgets Qt6::Multimedia Qt6::MultimediaWidgets Qt6::Network
 )
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(tiviate-m3u-tests
+        tests/m3uplaylist_test.cpp
+        src/m3uplaylist.cpp
+        src/m3uplaylist.h
+    )
+    target_link_libraries(tiviate-m3u-tests PRIVATE Qt6::Core)
+    add_test(NAME m3u-playlist-parser COMMAND tiviate-m3u-tests)
+endif()
+
 install(TARGETS tiviate-desktop RUNTIME DESTINATION bin)
