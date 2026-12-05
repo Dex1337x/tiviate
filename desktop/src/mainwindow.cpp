@@ -238,7 +238,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     player_->setAudioOutput(audio_);
     if (!vlc_ || !vlc_->available()) player_->setVideoOutput(video_);
     audio_->setVolume(1.0);
-    connect(playPause,&QPushButton::clicked,this,[this]{
+    connect(playPause,&QPushButton::clicked,this,[this, playPause]{
         if (vlc_ && vlc_->available()) {
             if (vlcPaused_) { vlc_->resume(); vlcPaused_ = false; playPause->setText("Ⅱ  Pause"); }
             else if (vlcActive_) { vlc_->pause(); vlcPaused_ = true; playPause->setText("▶  Play"); }
@@ -625,7 +625,7 @@ void MainWindow::importPlaylist() {
     }
     request.setTransferTimeout(30000);
     auto *reply = network_->get(request);
-    connect(reply, &QNetworkReply::finished, this, [this, reply, url]() {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, url, username]() {
         const auto error = reply->error();
         const QString errorText = reply->errorString();
         const QByteArray payload = reply->readAll();
