@@ -22,7 +22,7 @@ jobs:
           host: windows
           target: desktop
           arch: win64_msvc2022_64
-          modules: qtmultimedia;qtgamepad
+          modules: 'qtmultimedia qtgamepad'
           cache: true
       - uses: ilammy/msvc-dev-cmd@v1
       - name: Configure
