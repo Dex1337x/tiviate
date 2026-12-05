@@ -345,6 +345,86 @@ MainWindow::~MainWindow() {
     vlc_ = nullptr;
 }
 
+
+void MainWindow::showVodBrowser() {
+    if (xtreamServer_.isEmpty() || xtreamUsername_.isEmpty() || xtreamPassword_.isEmpty()) {
+        QMessageBox::information(this, "Movies & Series",
+            "Connect an Xtream Codes playlist first. VOD is provided by the Xtream account.");
+        return;
+    }
+    VodBrowser browser(xtreamServer_, xtreamUsername_, xtreamPassword_,
+        [this](const QString &stream) {
+            player_->stop();
+            if (vlc_ && vlc_->available()) {
+                vlcActive_ = vlc_->play(stream);
+                vlcPaused_ = false;
+                status_->setText(vlcActive_ ? "Opening VOD with libVLC."
+                                            : "libVLC playback failed: " + vlc_->errorString());
+            } else {
+                player_->setSource(QUrl(stream));
+                player_->play();
+                status_->setText("Opening VOD stream…");
+            }
+        }, this);
+    browser.exec();
+}
+
+void MainWindow::showFullEpg() {
+    const int row = guide_->currentRow();
+    if (row < 0 || row >= channels_.size()) {
+        QMessageBox::information(this, "Full EPG", "Select a channel in the guide first.");
+        return;
+    }
+    const Channel channel = channels_.at(row);
+    QVector<EpgProgramme> programmes = epgPrograms_.value(channel.epgId);
+    if (programmes.isEmpty()) {
+        for (auto it = epgChannelAliases_.cbegin(); it != epgChannelAliases_.cend(); ++it) {
+            const bool match = std::any_of(it.value().cbegin(), it.value().cend(),
+                [&channel](const QString &alias) { return alias.compare(channel.name, Qt::CaseInsensitive) == 0; });
+            if (match) { programmes = epgPrograms_.value(it.key()); break; }
+        }
+    }
+    if (programmes.isEmpty()) {
+        QMessageBox::information(this, "Full EPG",
+            "No programmes matched this channel. Check the playlist's tvg-id or the XMLTV channel display names.");
+        return;
+    }
+    QDialog dialog(this);
+    dialog.setWindowTitle("TV schedule · " + channel.name);
+    dialog.resize(850, 620);
+    auto *layout = new QVBoxLayout(&dialog);
+    auto *table = new QTableWidget(0, 4, &dialog);
+    table->setHorizontalHeaderLabels({"DATE", "TIME", "PROGRAMME", "CATEGORY"});
+    table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+    table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+    table->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
+    table->horizontalHeader()->setSectionResizeMode(3, QHeaderView::ResizeToContents);
+    table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    for (const auto &programme : programmes) {
+        const int index = table->rowCount();
+        table->insertRow(index);
+        const QDateTime start = QDateTime::fromMSecsSinceEpoch(programme.startUtcMs).toLocalTime();
+        const QDateTime stop = QDateTime::fromMSecsSinceEpoch(programme.stopUtcMs).toLocalTime();
+        table->setItem(index, 0, new QTableWidgetItem(start.toString("ddd d MMM")));
+        table->setItem(index, 1, new QTableWidgetItem(start.toString("HH:mm") + " – " + stop.toString("HH:mm")));
+        auto *title = new QTableWidgetItem(programme.title);
+        QString detail = programme.title;
+        if (!programme.subtitle.isEmpty()) detail += "\\n" + programme.subtitle;
+        if (!programme.description.isEmpty()) detail += "\\n\\n" + programme.description;
+        title->setToolTip(detail);
+        table->setItem(index, 2, title);
+        table->setItem(index, 3, new QTableWidgetItem(programme.category));
+    }
+    layout->addWidget(table, 1);
+    auto *hint = new QLabel("Hover over a programme for its description and subtitle.", &dialog);
+    layout->addWidget(hint);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    layout->addWidget(buttons);
+    dialog.exec();
+}
+
 void MainWindow::importPlaylist() {
     const QStringList sources = {"Local M3U/M3U8 file", "M3U/M3U8 URL", "Xtream Codes", "Stalker / Ministra portal"};
     bool accepted = false;
