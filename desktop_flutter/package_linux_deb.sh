@@ -86,7 +86,22 @@ if [[ ${#elf_files[@]} -eq 0 ]]; then
   exit 1
 fi
 
-shlibs_output="$(dpkg-shlibdeps -O -e "${elf_files[@]}" -l"$root/opt/tiviate/bin/lib" 2>&1)" || {
+# dpkg-shlibdeps requires a debian/control file in its working directory,
+# even when -O is used to print the generated dependency substitution.
+mkdir -p "$work/debian"
+cat > "$work/debian/control" <<'CONTROL'
+Source: tiviate
+Section: video
+Priority: optional
+Maintainer: Tiviate Desktop Maintainers <noreply@users.noreply.github.com>
+Standards-Version: 4.6.2
+
+Package: tiviate
+Architecture: amd64
+Description: Tiviate IPTV player for Linux
+CONTROL
+
+shlibs_output="$(cd "$work" && dpkg-shlibdeps -O -e "${elf_files[@]}" -l"$root/opt/tiviate/bin/lib" 2>&1)" || {
   echo "$shlibs_output" >&2
   exit 1
 }
