@@ -365,6 +365,53 @@ def main() -> None:
     )
 
 
+    # Keep release discovery and manifest fixtures aligned with desktop-only tags/assets.
+    replace(
+        "test/update_service_test.dart",
+        "tagName: 'v$version',",
+        "tagName: 'desktop-v$version',",
+    )
+    replace(
+        "test/update_service_test.dart",
+        "'tag_name': 'v1.2.4'",
+        "'tag_name': 'desktop-v1.2.4'",
+    )
+    replace(
+        "test/update_service_test.dart",
+        "'tag_name': 'v1.2.3'",
+        "'tag_name': 'desktop-v1.2.3'",
+    )
+    replace(
+        "test/update_service_test.dart",
+        "'tag_name': 'v1.3.0'",
+        "'tag_name': 'desktop-v1.3.0'",
+    )
+    replace(
+        "test/update_service_test.dart",
+        "'tag_name': 'not-semver'",
+        "'tag_name': 'not-semver'",
+    )
+    replace(
+        "test/update_service_test.dart",
+        "'v1.3.0',",
+        "'desktop-v1.3.0',",
+    )
+    replace(
+        "test/update_manifest_test.dart",
+        "filename: 'iptvs-1.4.2-linux-x86_64.AppImage',",
+        "filename: 'tiviate-1.4.2-linux-x86_64.AppImage',",
+    )
+    replace(
+        "test/update_manifest_test.dart",
+        "'iptvs-1.4.2-linux-x86_64.AppImage',",
+        "'tiviate-1.4.2-linux-x86_64.AppImage',",
+    )
+    replace(
+        "test/update_installer_test.dart",
+        "contains(\"'iptvs_update.log'\"),",
+        "contains(\"'tiviate_update.log'\"),",
+    )
+
     print("Applied Tiviate desktop branding and signed-updater integration.")
 
 
