@@ -139,7 +139,8 @@ def main() -> None:
         ("v1.3.0", "desktop-v1.3.0"),
     ):
         replace_all('test/update_service_test.dart', f"'{old_tag}'", f"'{new_tag}'")
-        replace_all('test/update_service_test.dart', f"/{old_tag}/", f"/{new_tag}/")
+        if old_tag == "v1.2.3":
+            replace_all('test/update_service_test.dart', f"/{old_tag}/", f"/{new_tag}/")
     replace_all('test/update_manifest_test.dart',
                 'iptvs-1.4.2-linux-x86_64.AppImage',
                 'tiviate-1.4.2-linux-x86_64.AppImage')
