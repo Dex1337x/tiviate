@@ -56,3 +56,21 @@ If any mandatory dependency fails this gate, report the limitation clearly and d
 ## Next engineering step
 
 Create a minimal Qt/libVLC playback spike and run the Windows 7 x64 compatibility gate before building the full desktop UI. Keep all work on `desktop-port`; do not trigger or modify the Android release workflow.
+
+
+## Confirmed Android player code to use as the behavioural reference
+
+Inspection of the Android source confirms the player architecture already has a useful separation:
+
+- `app/src/main/java/app/tiviate/player/PlaybackEngine.kt` defines a `PlaybackEngine` interface rather than exposing Media3 directly to the player logic. It covers play requests, headers and user-agent, channel identity, DRM/manifest hints, alternative URLs, subtitles, pause/retry/stop, audio/text/video track selection, statistics, seek information and playback speed.
+- `Media3Engine.kt` is the current Android implementation. It contains IPTV-specific behaviour such as reconnect/watchdog handling, alternate TS/HLS URL attempts, live-stream handling, audio/subtitle preferences and live buffering.
+- `ExternalPlayer.kt` currently hands a stream to an Android-installed external player through an Android intent (for example VLC or MX Player). That is an Android hand-off, not a desktop VLC integration.
+- `ui/player/PlayerScreen.kt`, `VideoSurface.kt` and `OptionsPanel.kt` contain the player interaction and controls, but depend on Android/Jetpack Compose and Android views, so they are a behavioural reference rather than drop-in desktop UI.
+
+### Desktop implementation direction
+
+Implement a desktop `PlaybackEngine` equivalent backed by libVLC. Port the engine contract and user-visible behaviours, not the Android-specific implementation. Keep the Qt desktop player controls aligned with the existing Tiviate player: channel navigation, pause, retry/reconnect status, subtitles, audio/video track selection, stats, seek/scrub for VOD and catch-up, playback speed, and stream headers/user-agent.
+
+Use VLC as the embedded desktop playback engine rather than requiring users to install VLC separately. Keep an optional external-player hand-off as a later convenience, not the main playback path. Preserve the existing Android implementation unchanged.
+
+The current Android player includes DRM-aware request fields and DASH support. Treat protected DRM playback as a separately tested capability: libVLC cannot be assumed to reproduce Android Media3/DRM behaviour simply because both can play HLS or MPEG-TS.
