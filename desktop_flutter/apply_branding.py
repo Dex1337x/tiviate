@@ -154,6 +154,217 @@ def main() -> None:
     replace_all('test/update_installer_test.dart',
                 r'C:\Apps\IPTVS Player', r'C:\Apps\Tiviate')
 
+
+    # Provider/playlist EPG can be disabled per source without disabling
+    # user-added XMLTV top-up guides. The preference lives in SourceConfig's
+    # existing settings blob, so it remains backward-compatible and syncable.
+    replace(
+        "lib/sources/source_config.dart",
+        "  /// Extra XMLTV guide URLs, one per line in \`fields['epgUrls']\`.",
+        """  /// Whether to ingest the provider/playlist-owned guide. Defaults to true
+  /// for old configs; user-added XMLTV guides are independent of this switch.
+  bool get useBuiltInEpg => settings['useBuiltInEpg'] != false;
+
+  /// Extra XMLTV guide URLs, one per line in \`fields['epgUrls']\`.""",
+    )
+    replace(
+        "lib/sources/source_config.dart",
+        "          extraEpgUrls: extraEpgUrls,",
+        "          extraEpgUrls: extraEpgUrls,\\n          useBuiltInEpg: useBuiltInEpg,",
+        1,
+    )
+    # The first extraEpgUrls occurrence above is Stalker. Apply the same
+    # constructor argument to Xtream and M3U separately.
+    replace(
+        "lib/sources/source_config.dart",
+        "          extraEpgUrls: extraEpgUrls,\\n          playlistExpiryHint:",
+        "          extraEpgUrls: extraEpgUrls,\\n          useBuiltInEpg: useBuiltInEpg,\\n          playlistExpiryHint:",
+    )
+    replace(
+        "lib/sources/source_config.dart",
+        "          epgUrl: _opt('epgUrl'),\\n          extraEpgUrls: extraEpgUrls,",
+        "          epgUrl: _opt('epgUrl'),\\n          extraEpgUrls: extraEpgUrls,\\n          useBuiltInEpg: useBuiltInEpg,",
+    )
+
+    replace(
+        "lib/sources/m3u_source.dart",
+        "  final String? epgUrl;\\n",
+        "  final String? epgUrl;\\n\\n  /// Whether the playlist's own EPG URL/header is used. Extra guides remain active.\\n  final bool useBuiltInEpg;\\n",
+    )
+    replace(
+        "lib/sources/m3u_source.dart",
+        "    this.epgUrl,\\n    this.extraEpgUrls = const [],",
+        "    this.epgUrl,\\n    this.extraEpgUrls = const [],\\n    this.useBuiltInEpg = true,",
+    )
+    replace(
+        "lib/sources/m3u_source.dart",
+        "    final primary = epgUrl ?? _headerEpgUrl;",
+        "    final primary = useBuiltInEpg ? (epgUrl ?? _headerEpgUrl) : null;",
+    )
+    replace(
+        "lib/sources/m3u_source.dart",
+        "    final names = epgNameIndexFor(channels, extraCount: urls.length - 1);",
+        "    final names = epgNameIndexFor(\\n      channels,\\n      extraCount: urls.length - (hasPrimary ? 1 : 0),\\n    );",
+    )
+
+    replace(
+        "lib/sources/xtream_source.dart",
+        "  final List<String> extraEpgUrls;\\n",
+        "  final List<String> extraEpgUrls;\\n\\n  /// Whether the panel's own xmltv.php guide is used. Extra guides remain active.\\n  final bool useBuiltInEpg;\\n",
+    )
+    replace(
+        "lib/sources/xtream_source.dart",
+        "    this.extraEpgUrls = const [],\\n    this.catchupTimezone,",
+        "    this.extraEpgUrls = const [],\\n    this.useBuiltInEpg = true,\\n    this.catchupTimezone,",
+    )
+    replace(
+        "lib/sources/xtream_source.dart",
+        "    final urls = <String>[\\n      _xmltvUri.toString(),",
+        "    final urls = <String>[\\n      if (useBuiltInEpg) _xmltvUri.toString(),",
+    )
+    replace(
+        "lib/sources/xtream_source.dart",
+        "    final names = epgNameIndexFor(channels, extraCount: urls.length - 1);",
+        "    final names = epgNameIndexFor(\\n      channels,\\n      extraCount: urls.length - (useBuiltInEpg ? 1 : 0),\\n    );",
+    )
+    replace(
+        "lib/sources/xtream_source.dart",
+        "          nameToChannelIds: i == 0 ? const {} : names,",
+        "          nameToChannelIds: useBuiltInEpg && i == 0 ? const {} : names,",
+    )
+
+    replace(
+        "lib/sources/stalker_source.dart",
+        "  final List<String> extraEpgUrls;\\n",
+        "  final List<String> extraEpgUrls;\\n\\n  /// Whether the portal's own guide is used. Extra XMLTV guides remain active.\\n  final bool useBuiltInEpg;\\n",
+    )
+    replace(
+        "lib/sources/stalker_source.dart",
+        "    this.extraEpgUrls = const [],\\n    this.profile = MagProfile.mag250,",
+        "    this.extraEpgUrls = const [],\\n    this.useBuiltInEpg = true,\\n    this.profile = MagProfile.mag250,",
+    )
+    replace(
+        "lib/sources/stalker_source.dart",
+        "    final feeds = <EpgGuideFeed>[\\n      EpgGuideFeed(\\n        open: () async* {\\n          yield await _portalEpg();\\n        },\\n      ),\\n    ];",
+        "    final feeds = <EpgGuideFeed>[\\n      if (useBuiltInEpg)\\n        EpgGuideFeed(\\n          open: () async* {\\n            yield await _portalEpg();\\n          },\\n        ),\\n    ];",
+    )
+    replace(
+        "lib/sources/stalker_source.dart",
+        "    for (final url in extraEpgUrls.take(kMaxEpgGuides - 1)) {",
+        "    for (final url in extraEpgUrls.take(\\n      kMaxEpgGuides - (useBuiltInEpg ? 1 : 0),\\n    )) {",
+    )
+    replace(
+        "lib/sources/stalker_source.dart",
+        "    if (feeds.length <= 1) return null;",
+        "    if (feeds.isEmpty) return null;\\n    if (useBuiltInEpg && feeds.length == 1) return null;",
+    )
+
+    # Expose and persist the preference in per-source settings.
+    replace(
+        "lib/screens/source_settings_screen.dart",
+        "  void _addEpgGuide() {",
+        """  bool get _useBuiltInEpg => _config.useBuiltInEpg;
+  bool get _hasBuiltInGuide =>
+      _builtInGuideLabel != null && _useBuiltInEpg;
+
+  Future<void> _setUseBuiltInEpg(bool enabled) async {
+    final settings = <String, dynamic>{..._config.settings};
+    if (enabled) {
+      settings.remove('useBuiltInEpg');
+    } else {
+      settings['useBuiltInEpg'] = false;
+    }
+    await _save(_config.copyWith(settings: settings));
+    await widget.db.invalidateEpg(_config.id);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          enabled
+              ? 'Provider/playlist guide enabled — applied on next reload'
+              : 'Provider/playlist guide disabled — extra guides remain enabled',
+        ),
+      ),
+    );
+  }
+
+  void _addEpgGuide() {""",
+    )
+    replace(
+        "lib/screens/source_settings_screen.dart",
+        "                            if (_builtInGuideLabel != null)\\n                              Padding(",
+        """                            if (_builtInGuideLabel != null)
+                              SwitchListTile.adaptive(
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                ),
+                                title: const Text('Use playlist/provider EPG'),
+                                subtitle: const Text(
+                                  'Turn this off to ignore the playlist or provider guide. '
+                                  'Your extra XMLTV guides will continue to work.',
+                                ),
+                                value: _useBuiltInEpg,
+                                onChanged: _setUseBuiltInEpg,
+                              ),
+                            if (_hasBuiltInGuide)
+                              Padding(""",
+    )
+    replace_all(
+        "lib/screens/source_settings_screen.dart",
+        "_builtInGuideLabel == null ? 1 : 2",
+        "_hasBuiltInGuide ? 2 : 1",
+    )
+    replace_all(
+        "lib/screens/source_settings_screen.dart",
+        "_builtInGuideLabel == null\\n                                                    ? 0\\n                                                    : 1",
+        "_hasBuiltInGuide ? 1 : 0",
+    )
+
+    # Cover default, persisted-off and per-provider construction semantics.
+    replace(
+        "test/source_config_test.dart",
+        "    test('build applies persisted catch-up overrides', () {",
+        """    test('provider EPG defaults on and can be disabled persistently', () {
+      expect(base.useBuiltInEpg, isTrue);
+      final disabled = base.copyWith(
+        settings: const {'useBuiltInEpg': false},
+      );
+      expect(disabled.useBuiltInEpg, isFalse);
+      expect(
+        SourceConfig.fromJson(disabled.toJson()).useBuiltInEpg,
+        isFalse,
+      );
+      expect((disabled.build() as XtreamSource).useBuiltInEpg, isFalse);
+      expect((base.build() as XtreamSource).useBuiltInEpg, isTrue);
+    });
+
+    test('the built-in EPG preference reaches M3U and Stalker sources', () {
+      final m3u = SourceConfig(
+        id: 'm3u',
+        kind: SourceKind.m3u,
+        label: 'M3U',
+        fields: const {'playlistUrl': 'https://example.invalid/list.m3u'},
+        settings: const {'useBuiltInEpg': false},
+      ).build();
+      expect((m3u as dynamic).useBuiltInEpg, isFalse);
+
+      final stalker = SourceConfig(
+        id: 'stalker',
+        kind: SourceKind.stalker,
+        label: 'Stalker',
+        fields: const {
+          'portal': 'https://example.invalid/c/',
+          'mac': '00:1A:79:00:00:00',
+        },
+        settings: const {'useBuiltInEpg': false},
+      ).build();
+      expect((stalker as dynamic).useBuiltInEpg, isFalse);
+    });
+
+    test('build applies persisted catch-up overrides', () {""",
+    )
+
+
     print("Applied Tiviate desktop branding and signed-updater integration.")
 
 
