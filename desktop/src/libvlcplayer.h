@@ -42,7 +42,7 @@ private:
     using PlayerSetVolume = int (*)(void *, int);
     using PlayerSetMute = void (*)(void *, int);
     using PlayerSetHwnd = void (*)(void *, void *);
-    using PlayerSetXwindow = void (*)(void *, unsigned long);
+    using PlayerSetXwindow = void (*)(void *, unsigned int);
 
     InstanceNew instanceNew_{};
     InstanceRelease instanceRelease_{};
