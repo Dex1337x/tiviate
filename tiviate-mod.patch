@@ -8375,11 +8375,13 @@ diff --git a/app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt b/app/s
 index 56d31d3..86960a8 100644
 --- a/app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt
 +++ b/app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt
-@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.MoreHoriz
+@@ -36,6 +36,9 @@ import androidx.compose.material.icons.rounded.MoreHoriz
  import androidx.compose.material.icons.rounded.SettingsRemote
  import androidx.compose.material.icons.rounded.SportsSoccer
  import androidx.compose.material.icons.rounded.PlayCircle
 +import androidx.compose.material.icons.rounded.VpnKey
++import androidx.compose.foundation.horizontalScroll
++import androidx.compose.foundation.focusable
  import androidx.compose.material.icons.rounded.PlayArrow
  import androidx.compose.material.icons.rounded.Palette
  import androidx.compose.material.icons.rounded.CalendarMonth
@@ -8619,13 +8621,13 @@ index 56d31d3..86960a8 100644
 +        report?.let { result ->
 +            // TV screens are short: keep every result in one sideways-scrolling strip.
 +            Row(
-+                androidx.compose.foundation.horizontalScroll(Modifier.fillMaxWidth(), rememberScrollState()),
++                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
 +                horizontalArrangement = Arrangement.spacedBy(10.dp),
 +                verticalAlignment = Alignment.CenterVertically,
 +            ) {
 +                @Composable fun ResultTile(title: String, detail: String, tag: String? = null) {
 +                    Column(
-+                        Modifier.width(190.dp).background(Tokens.Surface, Tokens.SmallShape).padding(12.dp).let { androidx.compose.foundation.focusable(it) }.let { base ->
++                        Modifier.width(190.dp).background(Tokens.Surface, Tokens.SmallShape).padding(12.dp).focusable().let { base ->
 +                            if (tag == null) base else base.testTag(tag)
 +                        },
 +                        verticalArrangement = Arrangement.spacedBy(4.dp),
