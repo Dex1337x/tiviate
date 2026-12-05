@@ -8065,9 +8065,6 @@ diff --git a/app/src/main/java/app/tiviate/ui/player/PlayerScreen.kt b/app/src/m
 index c0ae88f..b1454a5 100644
 --- a/app/src/main/java/app/tiviate/ui/player/PlayerScreen.kt
 +++ b/app/src/main/java/app/tiviate/ui/player/PlayerScreen.kt
-@@ -518,1 +518,1 @@ fun PlayerScreen() {
--                        above = { SeekBar(engine, interactive = false, span = catchup?.let { it.startMs to it.stopMs }) },
-+                        below = { SeekBar(engine, interactive = false, span = catchup?.let { it.startMs to it.stopMs }) },
 @@ -526,10 +526,10 @@ fun PlayerScreen() {
                      category = category,
                      current = current,
@@ -10670,14 +10667,20 @@ diff --git a/app/src/main/java/app/tiviate/ui/player/ZapBanner.kt b/app/src/main
 index 567f72c..0000000 100644
 --- a/app/src/main/java/app/tiviate/ui/player/ZapBanner.kt
 +++ b/app/src/main/java/app/tiviate/ui/player/ZapBanner.kt
-@@ -47,3 +47,2 @@ fun ZapBanner(
+@@ -44,7 +44,6 @@ fun ZapBanner(
+     requestInfo: (String) -> Unit,
+     modifier: Modifier = Modifier,
+     source: String? = null,
 -    /** The seek bar, drawn right above the channel info inside the fade: above the whole banner it floated over the
 -     *  fade's empty top, mid-screen on a phone held sideways (owner, 3 Dec). */
--    above: @Composable () -> Unit = {},
-+    /** Optional rewind bar shown below the channel and programme information. */
-+    below: @Composable () -> Unit = {},
-@@ -60,3 +60,3 @@ fun ZapBanner(
++    /** The rewind bar, shown below the channel and programme information. */
+     above: @Composable () -> Unit = {},
+ ) {
+@@ -59,6 +58,6 @@ fun ZapBanner(
+             .testTag("zap_banner"),
+     ) {
          Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
 -            above()
              ChannelInfo(channel, info, playback, showNumber, now, source)
-+            below()
++            above()
+         }
