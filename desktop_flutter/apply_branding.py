@@ -129,6 +129,28 @@ def main() -> None:
     replace_all('lib/data/update_installer.dart', '.iptvs-update-', '.tiviate-update-')
     replace_all('lib/data/update_installer.dart', 'iptvs-updater', 'tiviate-updater')
 
+    # Keep upstream updater tests aligned with the Tiviate release namespace.
+    replace_all('test/update_service_test.dart', 'GCHOfficial/iptvs', 'Dex1337x/tiviate')
+    replace_all('test/update_service_test.dart', "'v$version'", "'desktop-v$version'")
+    replace_all('test/update_service_test.dart', "'iptvs $version'", "'Tiviate $version'")
+    for old_tag, new_tag in (
+        ("v1.2.3", "desktop-v1.2.3"),
+        ("v1.2.4", "desktop-v1.2.4"),
+        ("v1.3.0", "desktop-v1.3.0"),
+    ):
+        replace_all('test/update_service_test.dart', old_tag, new_tag)
+    replace_all('test/update_manifest_test.dart',
+                'iptvs-1.4.2-linux-x86_64.AppImage',
+                'tiviate-1.4.2-linux-x86_64.AppImage')
+    replace_all('test/update_installer_test.dart',
+                'iptvs_update.log', 'tiviate_update.log')
+    replace_all('test/update_installer_test.dart',
+                'iptvs_update.ps1', 'tiviate_update.ps1')
+    replace_all('test/update_installer_test.dart',
+                "'iptvs.exe'", "'tiviate.exe'")
+    replace_all('test/update_installer_test.dart',
+                r'C:\\Apps\\IPTVS Player', r'C:\\Apps\\Tiviate')
+
     print("Applied Tiviate desktop branding and signed-updater integration.")
 
 
