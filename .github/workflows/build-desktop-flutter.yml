@@ -69,11 +69,18 @@ jobs:
         working-directory: ${{ env.APP_DIR }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: flutter build windows --release --build-number ${{ github.run_number }} --dart-define=DISTRIBUTION_CHANNEL=development
+        run: flutter build windows --release --build-name 1.0 --build-number ${{ github.run_number }} --dart-define=DISTRIBUTION_CHANNEL=development
+      - name: Build Windows installer
+        shell: pwsh
+        run: |
+          choco install innosetup --no-progress -y
+          New-Item -ItemType Directory -Force dist | Out-Null
+          & "${env:ProgramFiles(x86)}\\Inno Setup 6\\ISCC.exe" /DAppVersion=1.0.${{ github.run_number }} desktop_flutter/installer/windows/tiviate.iss
       - uses: actions/upload-artifact@v4
         with:
-          name: tiviate-desktop-windows-x64
-          path: ${{ env.APP_DIR }}/build/windows/x64/runner/Release/
+          name: tiviate-desktop-windows-installer-x64
+          path: dist/Tiviate-Setup-1.0.${{ github.run_number }}-x64.exe
+          if-no-files-found: error
 
   linux:
     runs-on: ubuntu-24.04
@@ -89,7 +96,7 @@ jobs:
           channel: stable
           cache: true
       - name: Install Linux desktop dependencies
-        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libmpv-dev mpv libsecret-1-dev libepoxy-dev libcurl4-openssl-dev
+        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config dpkg-dev file libgtk-3-dev libmpv-dev mpv libsecret-1-dev libepoxy-dev libcurl4-openssl-dev
       - name: Enable Linux desktop
         run: flutter config --enable-linux-desktop
       - name: Resolve packages
@@ -98,7 +105,17 @@ jobs:
       - name: Build Linux x64
         working-directory: ${{ env.APP_DIR }}
         run: flutter build linux --release --build-number ${{ github.run_number }} --dart-define=DISTRIBUTION_CHANNEL=development
+      - name: Build Debian/Ubuntu installer
+        run: |
+          bash desktop_flutter/package_linux_deb.sh 1.0.${{ github.run_number }} \\
+            desktop_flutter/upstream/build/linux/x64/release/bundle \\
+            dist/Tiviate-1.0.${{ github.run_number }}-linux-amd64.deb
+          sudo apt-get install -y ./dist/Tiviate-1.0.${{ github.run_number }}-linux-amd64.deb
+          dpkg-query -W -f='${Status}\\n' tiviate | grep -q 'install ok installed'
+          test -x /usr/bin/tiviate
+          sudo apt-get remove -y tiviate
       - uses: actions/upload-artifact@v4
         with:
-          name: tiviate-desktop-linux-x64
-          path: ${{ env.APP_DIR }}/build/linux/x64/release/bundle/
+          name: tiviate-desktop-linux-deb-amd64
+          path: dist/Tiviate-1.0.${{ github.run_number }}-linux-amd64.deb
+          if-no-files-found: error
