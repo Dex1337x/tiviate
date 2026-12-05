@@ -8274,6 +8274,19 @@ index 567f72c..0106ad9 100644
  import androidx.compose.runtime.Composable
  import androidx.compose.runtime.LaunchedEffect
  import androidx.compose.ui.Alignment
+@@ -47,3 +47,2 @@ fun ZapBanner(
+-    /** The seek bar, drawn right above the channel info inside the fade: above the whole banner it floated over the
+-     *  fade's empty top, mid-screen on a phone held sideways (owner, 3 Dec). */
+-    above: @Composable () -> Unit = {},
++    /** The rewind bar, shown below the channel and programme information. */
++    above: @Composable () -> Unit = {},
+@@ -60,6 +59,6 @@ fun ZapBanner(
+             .testTag("zap_banner"),
+     ) {
+         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+-            above()
+             ChannelInfo(channel, info, playback, showNumber, now, source)
++            above()
 @@ -84,8 +85,9 @@ fun ChannelInfo(channel: ChannelEntity, info: NowNext?, playback: PlaybackState,
                      Text(current.title, style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize, fontWeight = FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
                  }
@@ -10662,25 +10675,3 @@ index 0000000..0d2a7ad
 +<resources>
 +    <string name="app_name">Vivate</string>
 +</resources>
-
-diff --git a/app/src/main/java/app/tiviate/ui/player/ZapBanner.kt b/app/src/main/java/app/tiviate/ui/player/ZapBanner.kt
-index 567f72c..0000000 100644
---- a/app/src/main/java/app/tiviate/ui/player/ZapBanner.kt
-+++ b/app/src/main/java/app/tiviate/ui/player/ZapBanner.kt
-@@ -44,7 +44,6 @@ fun ZapBanner(
-     requestInfo: (String) -> Unit,
-     modifier: Modifier = Modifier,
-     source: String? = null,
--    /** The seek bar, drawn right above the channel info inside the fade: above the whole banner it floated over the
--     *  fade's empty top, mid-screen on a phone held sideways (owner, 3 Dec). */
-+    /** The rewind bar, shown below the channel and programme information. */
-     above: @Composable () -> Unit = {},
- ) {
-@@ -59,6 +58,6 @@ fun ZapBanner(
-             .testTag("zap_banner"),
-     ) {
-         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
--            above()
-             ChannelInfo(channel, info, playback, showNumber, now, source)
-+            above()
-         }
