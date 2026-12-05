@@ -8077,7 +8077,7 @@ index c0ae88f..b1454a5 100644
 +                    }
 +                }
 +            },
-+@@ -526,10 +526,10 @@ fun PlayerScreen() {
+@@ -526,10 +526,10 @@ fun PlayerScreen() {
                      category = category,
                      current = current,
                      categoriesFocused = o.categoriesFocused,
