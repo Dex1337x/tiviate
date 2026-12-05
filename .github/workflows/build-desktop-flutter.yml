@@ -1,0 +1,98 @@
+name: Tiviate Desktop (Flutter + libmpv)
+
+on:
+  push:
+    branches: [desktop-flutter-mpv]
+    paths:
+      - '.gitmodules'
+      - 'desktop_flutter/**'
+      - '.github/workflows/build-desktop-flutter.yml'
+  pull_request:
+    paths:
+      - '.gitmodules'
+      - 'desktop_flutter/**'
+      - '.github/workflows/build-desktop-flutter.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: '3.50.1'
+  APP_DIR: desktop_flutter/upstream
+
+jobs:
+  analyze-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Install native test dependencies
+        run: sudo apt-get update && sudo apt-get install -y libsqlite3-0 libmpv-dev lua5.1
+      - name: Resolve packages
+        working-directory: ${{ env.APP_DIR }}
+        run: flutter pub get
+      - name: Analyze
+        working-directory: ${{ env.APP_DIR }}
+        run: flutter analyze
+      - name: Unit tests
+        working-directory: ${{ env.APP_DIR }}
+        run: flutter test
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Enable Windows desktop
+        run: flutter config --enable-windows-desktop
+      - name: Resolve packages
+        working-directory: ${{ env.APP_DIR }}
+        run: flutter pub get
+      - name: Build Windows x64
+        working-directory: ${{ env.APP_DIR }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: flutter build windows --release --build-number ${{ github.run_number }} --dart-define=DISTRIBUTION_CHANNEL=development
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tiviate-desktop-windows-x64
+          path: ${{ env.APP_DIR }}/build/windows/x64/runner/Release/
+
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Install Linux desktop dependencies
+        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libmpv-dev mpv libsecret-1-dev libepoxy-dev libcurl4-openssl-dev
+      - name: Enable Linux desktop
+        run: flutter config --enable-linux-desktop
+      - name: Resolve packages
+        working-directory: ${{ env.APP_DIR }}
+        run: flutter pub get
+      - name: Build Linux x64
+        working-directory: ${{ env.APP_DIR }}
+        run: flutter build linux --release --build-number ${{ github.run_number }} --dart-define=DISTRIBUTION_CHANNEL=development
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tiviate-desktop-linux-x64
+          path: ${{ env.APP_DIR }}/build/linux/x64/release/bundle/

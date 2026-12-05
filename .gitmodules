@@ -1,0 +1,3 @@
+[submodule "desktop_flutter/upstream"]
+	path = desktop_flutter/upstream
+	url = https://github.com/GCHOfficial/iptvs.git
