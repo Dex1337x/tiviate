@@ -138,9 +138,10 @@ def main() -> None:
         ("v1.2.4", "desktop-v1.2.4"),
         ("v1.3.0", "desktop-v1.3.0"),
     ):
+        # The test fixture contains quoted tag-name values only. Keep the
+        # test rewrite limited to those exact values; don't search for regexes
+        # that are not present in the test file.
         replace_all('test/update_service_test.dart', f"'{old_tag}'", f"'{new_tag}'")
-        if old_tag == "v1.2.3":
-            replace_all('test/update_service_test.dart', f"/{old_tag}/", f"/{new_tag}/")
     replace_all('test/update_manifest_test.dart',
                 'iptvs-1.4.2-linux-x86_64.AppImage',
                 'tiviate-1.4.2-linux-x86_64.AppImage')
