@@ -111,18 +111,14 @@ jobs:
         run: flutter build linux --release --build-number ${{ github.run_number }} --dart-define=DISTRIBUTION_CHANNEL=development
       - name: Build Debian/Ubuntu installer
         run: |
-          bash desktop_flutter/package_linux_deb.sh 1.0.${{ github.run_number }} \\
-            desktop_flutter/upstream/build/linux/x64/release/bundle \\
-            dist/Tiviate-1.0.${{ github.run_number }}-linux-amd64.deb
+          bash desktop_flutter/package_linux_deb.sh 1.0.${{ github.run_number }} desktop_flutter/upstream/build/linux/x64/release/bundle dist/Tiviate-1.0.${{ github.run_number }}-linux-amd64.deb
           sudo apt-get install -y ./dist/Tiviate-1.0.${{ github.run_number }}-linux-amd64.deb
           dpkg-query -W -f='${Status}' tiviate | grep -q 'install ok installed'
           test -x /usr/bin/tiviate
           sudo apt-get remove -y tiviate
       - name: Build and install-test Flatpak
         run: |
-          bash desktop_flutter/package_linux_flatpak.sh 1.0.${{ github.run_number }} \\
-            desktop_flutter/upstream/build/linux/x64/release/bundle \\
-            dist/Tiviate-1.0.${{ github.run_number }}-linux-x86_64.flatpak
+          bash desktop_flutter/package_linux_flatpak.sh 1.0.${{ github.run_number }} desktop_flutter/upstream/build/linux/x64/release/bundle dist/Tiviate-1.0.${{ github.run_number }}-linux-x86_64.flatpak
       - uses: actions/upload-artifact@v4
         with:
           name: tiviate-desktop-linux-deb-amd64
