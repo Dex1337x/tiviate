@@ -29,6 +29,8 @@ jobs:
         run: cmake -S desktop -B build -A x64 -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR"
       - name: Build
         run: cmake --build build --config Release
+      - name: Run desktop tests
+        run: ctest --test-dir build -C Release --output-on-failure
       - name: Deploy Qt
         shell: pwsh
         run: |
