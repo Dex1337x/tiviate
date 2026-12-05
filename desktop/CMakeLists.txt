@@ -33,6 +33,7 @@ if(BUILD_TESTING)
         src/m3uplaylist.h
     )
     target_link_libraries(tiviate-m3u-tests PRIVATE Qt6::Core)
+    target_include_directories(tiviate-m3u-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
     add_test(NAME m3u-playlist-parser COMMAND tiviate-m3u-tests)
 endif()
 
