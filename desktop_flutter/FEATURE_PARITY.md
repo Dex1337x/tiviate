@@ -103,6 +103,15 @@ player-options experience:
 - Recording, multi-view, downloads and live rewind are candidates for later
   desktop work, subject to reliable resource handling and platform support.
 
+## Desktop auto-updater
+
+- Check for signed desktop releases at startup, with a six-hour throttle and a manual check action.
+- Show version and release notes before installing; never silently replace a running app.
+- Verify the Ed25519-signed release manifest and SHA-256/size of the downloaded artifact.
+- Windows portable ZIP: stage, wait for app exit, replace files and relaunch.
+- Linux AppImage: stage beside the current image, replace atomically, relaunch and roll back if startup fails.
+- Publish desktop-only `desktop-vX.Y.Z` releases with Windows x64 ZIP and Linux x86-64 AppImage assets.
+
 ## Network and VPN
 
 The Android feature list in this repository does **not** document a bundled VPN
