@@ -60,7 +60,7 @@ does not touch Android sources.
 
 ## Automatic desktop updates
 
-Windows portable builds and Linux AppImages include a signed in-app updater. It checks for new desktop releases at startup (at most once every six hours), verifies the signed manifest and downloaded SHA-256, then offers a one-click install and restart. Linux in-app installation requires the AppImage format; other Linux packaging falls back to the release page. See [UPDATES.md](UPDATES.md) for the release and signing setup.
+Windows portable builds and Linux AppImages include a signed in-app updater. It checks for new desktop releases at startup (at most once every six hours), verifies the signed manifest and downloaded SHA-256, then offers a one-click install and restart. Linux in-app installation requires the AppImage format; other Linux packaging falls back to the release page. The signing identity can be generated locally with `provision_update_signing.py`; see [UPDATES.md](UPDATES.md) for secure provisioning and release instructions.
 
 ## Why this foundation
 
