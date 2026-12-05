@@ -10942,29 +10942,3 @@ index 0000000..0000000
 +object UpdateSession {
 +    @Volatile var updateDetected: Boolean = false
 +}
-diff --git a/app/src/main/java/app/tiviate/MainActivity.kt b/app/src/main/java/app/tiviate/MainActivity.kt
-index df8501c..0000000 100644
---- a/app/src/main/java/app/tiviate/MainActivity.kt
-+++ b/app/src/main/java/app/tiviate/MainActivity.kt
-@@ -118,7 +118,8 @@ class TiviateActivity : ComponentActivity() {
-     /** Picture-in-picture (16:9); Android 8+. */
-     fun enterPip(): Boolean {
-+        if (app.tiviate.data.update.UpdateSession.updateDetected) return false
-         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
-         return runCatching {
-             enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build())
-         }.getOrDefault(false)
-     }
-
-diff --git a/app/src/main/java/app/tiviate/data/update/UpdateSession.kt b/app/src/main/java/app/tiviate/data/update/UpdateSession.kt
-new file mode 100644
-index 0000000..0000000
---- /dev/null
-+++ b/app/src/main/java/app/tiviate/data/update/UpdateSession.kt
-@@ -0,0 +1,6 @@
-+package app.tiviate.data.update
-+
-+/** In-memory session guard; a fresh app process makes PiP available again. */
-+object UpdateSession {
-+    @Volatile var updateDetected: Boolean = false
-+}
