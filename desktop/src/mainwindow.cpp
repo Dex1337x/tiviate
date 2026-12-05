@@ -792,11 +792,11 @@ void MainWindow::playResolvedStalker(const QString &command, int row) {
         if (ok) {
             const auto doc = QJsonDocument::fromJson(payload);
             QString returnedCommand = doc.object().value("js").toObject().value("cmd").toString();
-            const auto matches = QRegularExpression("(https?|rtsp|rtmp)://[^\\s]+").globalMatch(returnedCommand);
+            auto matches = QRegularExpression("(https?|rtsp|rtmp)://[^\\s]+").globalMatch(returnedCommand);
             while (matches.hasNext()) stream = matches.next().captured(0);
         }
         if (stream.isEmpty()) {
-            const auto matches = QRegularExpression("(https?|rtsp|rtmp)://[^\\s]+").globalMatch(command);
+            auto matches = QRegularExpression("(https?|rtsp|rtmp)://[^\\s]+").globalMatch(command);
             while (matches.hasNext()) stream = matches.next().captured(0);
         }
         if (stream.isEmpty()) {
