@@ -8383,11 +8383,6 @@ index 56d31d3..86960a8 100644
  import androidx.compose.material.icons.rounded.PlayArrow
  import androidx.compose.material.icons.rounded.Palette
  import androidx.compose.material.icons.rounded.CalendarMonth
-@@ -60,2 +60,4 @@
- import androidx.compose.foundation.rememberScrollState
- import androidx.compose.foundation.verticalScroll
-+import androidx.compose.foundation.focusable
-+import androidx.compose.foundation.horizontalScroll
 @@ -123,6 +124,7 @@ private enum class Section(val tag: String, val english: String, val icon: Image
      SPORTS("section_sports", "Sports", Icons.Rounded.SportsSoccer),
      APPEARANCE("section_appearance", "Appearance", Icons.Rounded.Palette),
@@ -8624,13 +8619,13 @@ index 56d31d3..86960a8 100644
 +        report?.let { result ->
 +            // TV screens are short: keep every result in one sideways-scrolling strip.
 +            Row(
-+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
++                androidx.compose.foundation.horizontalScroll(Modifier.fillMaxWidth(), rememberScrollState()),
 +                horizontalArrangement = Arrangement.spacedBy(10.dp),
 +                verticalAlignment = Alignment.CenterVertically,
 +            ) {
 +                @Composable fun ResultTile(title: String, detail: String, tag: String? = null) {
 +                    Column(
-+                        Modifier.width(190.dp).background(Tokens.Surface, Tokens.SmallShape).padding(12.dp).focusable().let { base ->
++                        Modifier.width(190.dp).background(Tokens.Surface, Tokens.SmallShape).padding(12.dp).let { androidx.compose.foundation.focusable(it) }.let { base ->
 +                            if (tag == null) base else base.testTag(tag)
 +                        },
 +                        verticalArrangement = Arrangement.spacedBy(4.dp),
