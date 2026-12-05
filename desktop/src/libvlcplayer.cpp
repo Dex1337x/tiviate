@@ -1,14 +1,16 @@
 #include "libvlcplayer.h"
 
 #include <QByteArray>
-#include <QOperatingSystemVersion>
-#include <QSysInfo>
+#include <QCoreApplication>
 
 #ifdef Q_OS_WIN
 #include <windows.h>
 #endif
 
 LibVlcPlayer::LibVlcPlayer() {
+#ifdef Q_OS_WIN
+    qputenv("VLC_PLUGIN_PATH", (QCoreApplication::applicationDirPath() + "/plugins").toLocal8Bit());
+#endif
     load();
 }
 
@@ -99,6 +101,7 @@ bool LibVlcPlayer::play(const QString &url) {
 }
 
 void LibVlcPlayer::pause() { if (player_) playerPause_(player_); }
+void LibVlcPlayer::resume() { if (player_) playerPlay_(player_); }
 void LibVlcPlayer::stop() { if (player_) playerStop_(player_); }
 void LibVlcPlayer::setVolume(int volume) { if (player_) playerSetVolume_(player_, qBound(0, volume, 100)); }
 void LibVlcPlayer::setMuted(bool muted) { if (player_) playerSetMute_(player_, muted ? 1 : 0); }
