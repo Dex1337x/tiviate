@@ -1,6 +1,7 @@
 #pragma once
 #include "m3uplaylist.h"
 #include "libvlcplayer.h"
+#include "savedplaylistmanager.h"
 #include <QMainWindow>
 #include <QMediaPlayer>
 #include <QAudioOutput>
@@ -33,6 +34,8 @@ private:
     void importStalker();
     void showVodBrowser();
     void showFullEpg();
+    void manageSavedPlaylists();
+    void loadSavedPlaylist(const QJsonObject &source);
     void playResolvedStalker(const QString &command, int row);
     void askForEpgUrl();
     void loadEpgFromUrl(const QString &url);
