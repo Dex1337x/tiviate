@@ -125,7 +125,7 @@ jobs:
           echo 'd918b4df547b388ef253f3c9e7f6529ca81a885395c31f619d9aaf7030499a13  '"$RUNNER_TEMP"'/appimagetool-x86_64.AppImage' | sha256sum --check
           chmod +x "$RUNNER_TEMP/appimagetool-x86_64.AppImage"
           curl -fL --retry 3 -o "$RUNNER_TEMP/runtime-x86_64" https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
-          echo '2fca8b443c92510f1483a883c92510f1483a883c92510f1483a883c92510f1483a  '"$RUNNER_TEMP"'/runtime-x86_64' | sha256sum --check
+          echo '2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d  '"$RUNNER_TEMP"'/runtime-x86_64' | sha256sum --check
       - name: Package AppImage
         working-directory: ${{ env.APP_DIR }}
         env:
