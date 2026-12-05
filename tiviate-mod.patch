@@ -7572,14 +7572,6 @@ index fb2c6dd..989d024 100644
              graph.settings.update { it.copy(lastUpdateCheck = now) }
              val latest = app.tiviate.data.update.UpdateChecker.latest(graph.http)
              if (latest != null && app.tiviate.data.update.UpdateChecker.shouldOffer(latest.version, app.tiviate.BuildConfig.VERSION_NAME, s.skippedUpdate)) {
-@@ -98,2 +146,7 @@ fun AppRoot() {
-                 app.tiviate.ui.components.UpdatePrompt.release = latest
-+                app.tiviate.data.update.UpdateSession.updateDetected = true
-+                if (s.pipOnHome) {
-+                    context.getSharedPreferences("vivate_update_session", android.content.Context.MODE_PRIVATE).edit().putBoolean("restore_pip", true).apply()
-+                    graph.settings.update { it.copy(pipOnHome = false) }
-+                }
-             }
 @@ -163,6 +214,14 @@ fun AppRoot() {
              }
              // Parental control: a locked channel waits for the PIN; locked Settings open only with it.
@@ -7608,6 +7600,14 @@ index fb2c6dd..989d024 100644
                  Screen.Guide -> if (phoneLayout) app.tiviate.ui.phone.PhoneGuide() else GuideScreen()
                  Screen.Search -> SearchScreen()
                  Screen.Sports -> SearchScreen(sports = true)
+@@ -98,2 +146,7 @@ fun AppRoot() {
+                 app.tiviate.ui.components.UpdatePrompt.release = latest
++                app.tiviate.data.update.UpdateSession.updateDetected = true
++                if (s.pipOnHome) {
++                    context.getSharedPreferences("vivate_update_session", android.content.Context.MODE_PRIVATE).edit().putBoolean("restore_pip", true).apply()
++                    graph.settings.update { it.copy(pipOnHome = false) }
++                }
+             }
 diff --git a/app/src/main/java/app/tiviate/ui/components/BottomSheet.kt b/app/src/main/java/app/tiviate/ui/components/BottomSheet.kt
 index 62d28c4..70d6483 100644
 --- a/app/src/main/java/app/tiviate/ui/components/BottomSheet.kt
@@ -7806,6 +7806,33 @@ index cdbd7fd..e8aa322 100644
      val playlists by vm.playlists.collectAsStateWithLifecycle()
 +    var playlistPickerOpen by remember { mutableStateOf(false) }
      val playlist by vm.playlist.collectAsStateWithLifecycle()
+@@ -401,3 +402,4 @@ fun GuideScreen() {
+     BackHandler(enabled = LocalScreenActive.current) {
+         when {
++            playlistPickerOpen -> playlistPickerOpen = false
+             sheet != null -> sheet = null
+@@ -444,4 +446,5 @@ GuideScreen() {
+                 NavRail(
+                     onSearch = { side = SideNav.GRID; nav.push(Screen.Search) },
+                     onTv = { side = SideNav.GROUPS },
++                    onPlaylists = if (settings.showPlaylistsInMenu && playlists.count { it.enabled } > 1) ({ playlistPickerOpen = true }) else null,
+                     onSettings = { side = SideNav.GRID; nav.push(Screen.Settings) },
+@@ -604,2 +607,15 @@ GuideScreen() {
++    if (playlistPickerOpen) {
++        app.tiviate.ui.player.ChoiceDialog(
++            t("Playlists"),
++            playlists.filter { it.enabled }.map { p ->
++                app.tiviate.ui.player.Choice(p.name, p.id == playlist?.id) {
++                    playlistPickerOpen = false
++                    vm.switchPlaylist(p.id)
++                }
++            },
++            tag = "rail_playlists_picker",
++            onDismiss = { playlistPickerOpen = false },
++        )
++    }
+     toast?.let { app.tiviate.ui.player.Toast(it) }
+ }
 @@ -310,7 +310,14 @@ fun GuideScreen() {
          if (native.action != AndroidKeyEvent.ACTION_DOWN) return false
          when (code) {
@@ -7834,17 +7861,6 @@ index cdbd7fd..e8aa322 100644
              AndroidKeyEvent.KEYCODE_CHANNEL_UP, AndroidKeyEvent.KEYCODE_PAGE_UP ->
                  visibleRows().let { n -> state.moveRow(-n, rows, rowProgrammes((state.row - n).coerceAtLeast(0))) }
              AndroidKeyEvent.KEYCODE_CHANNEL_DOWN, AndroidKeyEvent.KEYCODE_PAGE_DOWN ->
-@@ -401,3 +402,4 @@ fun GuideScreen() {
-     BackHandler(enabled = LocalScreenActive.current) {
-         when {
-+            playlistPickerOpen -> playlistPickerOpen = false
-             sheet != null -> sheet = null
-@@ -444,4 +446,5 @@ fun GuideScreen() {
-                 NavRail(
-                     onSearch = { side = SideNav.GRID; nav.push(Screen.Search) },
-                     onTv = { side = SideNav.GROUPS },
-+                    onPlaylists = if (settings.showPlaylistsInMenu && playlists.count { it.enabled } > 1) ({ playlistPickerOpen = true }) else null,
-                     onSettings = { side = SideNav.GRID; nav.push(Screen.Settings) },
 @@ -503,11 +513,14 @@ fun GuideScreen() {
                  }
              }
@@ -7864,22 +7880,6 @@ index cdbd7fd..e8aa322 100644
          }
  
          BoxWithConstraints(
-@@ -604,2 +607,15 @@ fun GuideScreen() {
-+    if (playlistPickerOpen) {
-+        app.tiviate.ui.player.ChoiceDialog(
-+            t("Playlists"),
-+            playlists.filter { it.enabled }.map { p ->
-+                app.tiviate.ui.player.Choice(p.name, p.id == playlist?.id) {
-+                    playlistPickerOpen = false
-+                    vm.switchPlaylist(p.id)
-+                }
-+            },
-+            tag = "rail_playlists_picker",
-+            onDismiss = { playlistPickerOpen = false },
-+        )
-+    }
-     toast?.let { app.tiviate.ui.player.Toast(it) }
- }
 diff --git a/app/src/main/java/app/tiviate/ui/guide/GuideSideNav.kt b/app/src/main/java/app/tiviate/ui/guide/GuideSideNav.kt
 index eab4f2b..6ed0bc2 100644
 --- a/app/src/main/java/app/tiviate/ui/guide/GuideSideNav.kt
