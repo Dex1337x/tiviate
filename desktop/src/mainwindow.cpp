@@ -899,43 +899,75 @@ void MainWindow::loadEpgFromUrl(const QString &address) {
 void MainWindow::parseEpg(const QByteArray &payload) {
     QXmlStreamReader xml(payload);
     QHash<QString, QVector<EpgProgramme>> parsed;
-    const QRegularExpression datePattern("^(\\d{14})(?:\\s*([+-])(\\d{2})(\\d{2}))?");
+    QHash<QString, QStringList> aliases;
+    const QRegularExpression datePattern("^(\\\\d{14})(?:\\\\s*([+-])(\\\\d{2})(\\\\d{2}))?");
+    auto parseTime = [&datePattern](const QString &text) -> qint64 {
+        const auto match = datePattern.match(text.trimmed());
+        if (!match.hasMatch()) return 0;
+        QDateTime value = QDateTime::fromString(match.captured(1), "yyyyMMddHHmmss");
+        if (!value.isValid()) return 0;
+        value.setTimeSpec(Qt::UTC);
+        if (!match.captured(2).isEmpty()) {
+            const int offset = (match.captured(3).toInt() * 60 + match.captured(4).toInt()) * 60;
+            value = value.addSecs(match.captured(2) == "+" ? -offset : offset);
+        }
+        return value.toMSecsSinceEpoch();
+    };
+
     while (!xml.atEnd()) {
         xml.readNext();
-        if (!xml.isStartElement() || xml.name() != QStringLiteral("programme")) continue;
+        if (!xml.isStartElement()) continue;
+        if (xml.name() == QStringLiteral("channel")) {
+            const QString id = xml.attributes().value("id").toString().trimmed();
+            QStringList names;
+            while (xml.readNextStartElement()) {
+                if (xml.name() == QStringLiteral("display-name")) {
+                    const QString name = xml.readElementText().trimmed();
+                    if (!name.isEmpty() && !names.contains(name, Qt::CaseInsensitive)) names << name;
+                } else {
+                    xml.skipCurrentElement();
+                }
+            }
+            if (!id.isEmpty()) aliases.insert(id, names);
+            continue;
+        }
+        if (xml.name() != QStringLiteral("programme")) continue;
+
         const auto attributes = xml.attributes();
         const QString channelId = attributes.value("channel").toString().trimmed();
-        const QString startText = attributes.value("start").toString().trimmed();
-        const QString stopText = attributes.value("stop").toString().trimmed();
+        const qint64 start = parseTime(attributes.value("start").toString());
+        qint64 stop = parseTime(attributes.value("stop").toString());
         QString title;
+        QString subtitle;
+        QString description;
+        QStringList categories;
         while (xml.readNextStartElement()) {
-            if (xml.name() == QStringLiteral("title")) title = xml.readElementText().trimmed();
-            else xml.skipCurrentElement();
-        }
-        auto parseTime = [&datePattern](const QString &text) -> qint64 {
-            const auto match = datePattern.match(text);
-            if (!match.hasMatch()) return 0;
-            QDateTime value = QDateTime::fromString(match.captured(1), "yyyyMMddHHmmss");
-            if (!value.isValid()) return 0;
-            value.setTimeSpec(Qt::UTC);
-            if (!match.captured(2).isEmpty()) {
-                const int offset = (match.captured(3).toInt() * 60 + match.captured(4).toInt()) * 60;
-                value = value.addSecs(match.captured(2) == "+" ? -offset : offset);
+            if (xml.name() == QStringLiteral("title") && title.isEmpty())
+                title = xml.readElementText().trimmed();
+            else if (xml.name() == QStringLiteral("sub-title") && subtitle.isEmpty())
+                subtitle = xml.readElementText().trimmed();
+            else if (xml.name() == QStringLiteral("desc") && description.isEmpty())
+                description = xml.readElementText().trimmed();
+            else if (xml.name() == QStringLiteral("category")) {
+                const QString category = xml.readElementText().trimmed();
+                if (!category.isEmpty()) categories << category;
+            } else {
+                xml.skipCurrentElement();
             }
-            return value.toMSecsSinceEpoch();
-        };
-        const qint64 start = parseTime(startText);
-        const qint64 stop = parseTime(stopText);
+        }
+        if (stop <= start && start > 0) stop = start + 3600000;
         if (!channelId.isEmpty() && start > 0 && stop > start && !title.isEmpty())
-            parsed[channelId].push_back({start, stop, title});
+            parsed[channelId].push_back({start, stop, title, subtitle, description, categories.join(", ")});
     }
     if (xml.hasError()) {
         QMessageBox::warning(this, "Invalid TV guide", "The XMLTV file could not be fully parsed: " + xml.errorString());
         return;
     }
     for (auto it = parsed.begin(); it != parsed.end(); ++it)
-        std::sort(it.value().begin(), it.value().end(), [](const EpgProgramme &a, const EpgProgramme &b) { return a.startUtcMs < b.startUtcMs; });
+        std::sort(it.value().begin(), it.value().end(),
+                  [](const EpgProgramme &a, const EpgProgramme &b) { return a.startUtcMs < b.startUtcMs; });
     epgPrograms_ = parsed;
+    epgChannelAliases_ = aliases;
     updateGuideDisplay();
     int total = 0;
     for (auto it = epgPrograms_.cbegin(); it != epgPrograms_.cend(); ++it) total += it.value().size();
@@ -953,6 +985,13 @@ void MainWindow::updateGuideDisplay() {
                     programmes = it.value();
                     break;
                 }
+            }
+        }
+        if (programmes.isEmpty()) {
+            for (auto it = epgChannelAliases_.cbegin(); it != epgChannelAliases_.cend(); ++it) {
+                const bool aliasMatch = std::any_of(it.value().cbegin(), it.value().cend(),
+                    [&channel](const QString &alias) { return alias.compare(channel.name, Qt::CaseInsensitive) == 0; });
+                if (aliasMatch) { programmes = epgPrograms_.value(it.key()); break; }
             }
         }
         QString nowText = "Programme information unavailable";
