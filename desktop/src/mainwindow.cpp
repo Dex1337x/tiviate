@@ -206,7 +206,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
         else player_->play();
     });
     connect(stopPlayback,&QPushButton::clicked,player_,&QMediaPlayer::stop);
-    connect(mute,&QPushButton::clicked,this,[this,audio_,mute]{
+    connect(mute,&QPushButton::clicked,this,[this,mute]{
         audio_->setMuted(!audio_->isMuted());
         mute->setText(audio_->isMuted() ? "Unmute" : "Mute");
     });
