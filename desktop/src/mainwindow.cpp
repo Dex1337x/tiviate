@@ -349,6 +349,91 @@ MainWindow::~MainWindow() {
 }
 
 
+
+void MainWindow::manageSavedPlaylists() {
+    SavedPlaylistManager manager([this](const QJsonObject &source) {
+        loadSavedPlaylist(source);
+    }, this);
+    manager.exec();
+}
+
+void MainWindow::loadSavedPlaylist(const QJsonObject &source) {
+    const QString type = source.value("type").toString();
+    const QString location = source.value("location").toString();
+    const QString name = source.value("name").toString();
+    if (type == "file") {
+        QString error;
+        const auto loaded = M3uPlaylist::load(location, &error);
+        if (!error.isEmpty()) {
+            QMessageBox::critical(this, "Saved playlist", error);
+            return;
+        }
+        loadPlaylist(loaded, name);
+        askForEpgUrl();
+        return;
+    }
+    if (type == "xtream") {
+        QSettings settings;
+        settings.setValue("desktop/prefillXtreamServer", location);
+        settings.setValue("desktop/prefillXtreamUsername", source.value("username").toString());
+        importXtream();
+        return;
+    }
+    if (type == "stalker") {
+        QSettings settings;
+        settings.setValue("desktop/prefillStalkerPortal", location);
+        importStalker();
+        return;
+    }
+    if (type != "url") {
+        QMessageBox::warning(this, "Saved playlist", "This saved source type is not supported.");
+        return;
+    }
+
+    bool accepted = false;
+    const QString username = QInputDialog::getText(this, "Playlist authentication",
+        "Username (leave blank if not required):", QLineEdit::Normal, QString(), &accepted);
+    if (!accepted) return;
+    QString password;
+    if (!username.isEmpty()) {
+        password = QInputDialog::getText(this, "Playlist authentication", "Password:",
+            QLineEdit::Password, QString(), &accepted);
+        if (!accepted) return;
+    }
+    const QUrl url(location);
+    if (!url.isValid() || url.host().isEmpty() ||
+        (url.scheme() != "http" && url.scheme() != "https")) {
+        QMessageBox::warning(this, "Saved playlist", "The saved URL is no longer valid.");
+        return;
+    }
+    QNetworkRequest request(url);
+    request.setHeader(QNetworkRequest::UserAgentHeader, "Tiviate Desktop");
+    if (!username.isEmpty())
+        request.setRawHeader("Authorization", "Basic " + (username + ":" + password).toUtf8().toBase64());
+    request.setTransferTimeout(30000);
+    status_->setText("Refreshing saved playlist…");
+    auto *reply = network_->get(request);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, name, url, username] {
+        const auto error = reply->error();
+        const QString message = reply->errorString();
+        const QByteArray payload = reply->readAll();
+        reply->deleteLater();
+        if (error != QNetworkReply::NoError) {
+            QMessageBox::warning(this, "Saved playlist", message);
+            return;
+        }
+        QString parseError;
+        const auto loaded = M3uPlaylist::parse(QString::fromUtf8(payload), &parseError);
+        if (!parseError.isEmpty() || loaded.isEmpty()) {
+            QMessageBox::warning(this, "Saved playlist",
+                parseError.isEmpty() ? "The saved URL returned no channels." : parseError);
+            return;
+        }
+        loadPlaylist(loaded, name.isEmpty() ? url.host() : name);
+        askForEpgUrl();
+    });
+}
+
 void MainWindow::showVodBrowser() {
     if (xtreamServer_.isEmpty() || xtreamUsername_.isEmpty() || xtreamPassword_.isEmpty()) {
         QMessageBox::information(this, "Movies & Series",
@@ -680,8 +765,11 @@ void MainWindow::fetchXtreamLive(const QString &server, const QString &username,
 
 void MainWindow::importStalker() {
     bool accepted = false;
+    QSettings savedSettings;
+    const QString defaultPortal = savedSettings.value("desktop/prefillStalkerPortal", "http://").toString();
+    savedSettings.remove("desktop/prefillStalkerPortal");
     const QString portalInput = QInputDialog::getText(this, "Stalker / Ministra", "Portal URL (for example http://provider.example:8080/c/):",
-                                                       QLineEdit::Normal, "http://", &accepted);
+                                                       QLineEdit::Normal, defaultPortal, &accepted);
     if (!accepted || portalInput.trimmed().isEmpty()) return;
     QString portal = portalInput.trimmed();
     if (!portal.contains("://")) portal.prepend("http://");
