@@ -248,8 +248,13 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     connect(openShortcut, &QShortcut::activated, this, &MainWindow::importPlaylist);
     auto *playShortcut = new QShortcut(QKeySequence(Qt::Key_Space), this);
     connect(playShortcut, &QShortcut::activated, this, [this] {
-        if (player_->playbackState() == QMediaPlayer::PlayingState) player_->pause();
-        else if (!channels_.isEmpty() && guide_->currentRow() >= 0) playSelected(guide_->currentRow());
+        if (player_->playbackState() == QMediaPlayer::PlayingState) {
+            player_->pause();
+        } else if (player_->playbackState() == QMediaPlayer::PausedState) {
+            player_->play();
+        } else if (!channels_.isEmpty() && guide_->currentRow() >= 0) {
+            playSelected(guide_->currentRow());
+        }
     });
     auto *fullscreenShortcut = new QShortcut(QKeySequence(Qt::Key_F11), this);
     connect(fullscreenShortcut, &QShortcut::activated, this, [this] {
