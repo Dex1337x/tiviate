@@ -29,6 +29,8 @@
 #include <QRegularExpression>
 #include <QXmlStreamReader>
 #include <QSettings>
+#include <QShortcut>
+#include <QKeySequence>
 #include <QMenu>
 #include <QSlider>
 #include <functional>
@@ -68,6 +70,9 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     setWindowTitle("Tiviate");
     resize(1440, 900);
     setMinimumSize(1080, 680);
+    QSettings windowSettings;
+    if (windowSettings.contains("desktop/windowGeometry"))
+        restoreGeometry(windowSettings.value("desktop/windowGeometry").toByteArray());
     setStyleSheet(STYLE);
     loadPersonalLists();
 
@@ -237,6 +242,30 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
         }
     });
     connect(groups_,&QListWidget::currentRowChanged,this,[this](int row){filterGroup(row);});
+
+    // Keyboard shortcuts make the desktop player usable without relying on the mouse.
+    auto *openShortcut = new QShortcut(QKeySequence::Open, this);
+    connect(openShortcut, &QShortcut::activated, this, &MainWindow::importPlaylist);
+    auto *playShortcut = new QShortcut(QKeySequence(Qt::Key_Space), this);
+    connect(playShortcut, &QShortcut::activated, this, [this] {
+        if (player_->playbackState() == QMediaPlayer::PlayingState) player_->pause();
+        else if (!channels_.isEmpty() && guide_->currentRow() >= 0) playSelected(guide_->currentRow());
+    });
+    auto *fullscreenShortcut = new QShortcut(QKeySequence(Qt::Key_F11), this);
+    connect(fullscreenShortcut, &QShortcut::activated, this, [this] {
+        if (isFullScreen()) showNormal();
+        else showFullScreen();
+    });
+    auto *escapeShortcut = new QShortcut(QKeySequence(Qt::Key_Escape), this);
+    connect(escapeShortcut, &QShortcut::activated, this, [this] {
+        if (isFullScreen()) showNormal();
+    });
+    auto *muteShortcut = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_M), this);
+    connect(muteShortcut, &QShortcut::activated, this, [this, mute] {
+        audio_->setMuted(!audio_->isMuted());
+        mute->setText(audio_->isMuted() ? "Unmute" : "Mute");
+    });
+
     connect(player_,&QMediaPlayer::errorOccurred,this,[this](QMediaPlayer::Error,const QString &message){status_->setText("Playback error: "+message);});
     connect(player_,&QMediaPlayer::mediaStatusChanged,this,[this](QMediaPlayer::MediaStatus state){
         if(state==QMediaPlayer::LoadedMedia || state==QMediaPlayer::BufferedMedia) status_->setText("Stream loaded.");
