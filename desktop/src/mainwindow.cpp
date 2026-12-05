@@ -189,13 +189,17 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     clock_->setText(QDateTime::currentDateTime().toString("ddd, d MMM  •  HH:mm"));
 }
 void MainWindow::importPlaylist() {
-    const QStringList sources = {"Local M3U/M3U8 file", "M3U/M3U8 URL", "Xtream Codes"};
+    const QStringList sources = {"Local M3U/M3U8 file", "M3U/M3U8 URL", "Xtream Codes", "Stalker / Ministra portal"};
     bool accepted = false;
     const QString source = QInputDialog::getItem(this, "Add playlist", "Playlist source:", sources, 0, false, &accepted);
     if (!accepted) return;
 
     if (source == sources[2]) {
         importXtream();
+        return;
+    }
+    if (source == sources[3]) {
+        importStalker();
         return;
     }
 
@@ -397,6 +401,162 @@ void MainWindow::fetchXtreamLive(const QString &server, const QString &username,
     });
 }
 
+
+void MainWindow::importStalker() {
+    bool accepted = false;
+    const QString portalInput = QInputDialog::getText(this, "Stalker / Ministra", "Portal URL (for example http://provider.example:8080/c/):",
+                                                       QLineEdit::Normal, "http://", &accepted);
+    if (!accepted || portalInput.trimmed().isEmpty()) return;
+    QString portal = portalInput.trimmed();
+    if (!portal.contains("://")) portal.prepend("http://");
+    const QUrl portalUrl(portal);
+    if (!portalUrl.isValid() || portalUrl.host().isEmpty() ||
+        (portalUrl.scheme() != "http" && portalUrl.scheme() != "https")) {
+        QMessageBox::warning(this, "Invalid portal", "Enter a valid HTTP or HTTPS portal address.");
+        return;
+    }
+    const QString macInput = QInputDialog::getText(this, "Stalker / Ministra", "Registered device MAC address:",
+                                                    QLineEdit::Normal, QString(), &accepted);
+    if (!accepted || macInput.trimmed().isEmpty()) return;
+    QString mac = macInput.trimmed().toUpper();
+    mac.remove(QRegularExpression("[:\\-.\\s]"));
+    if (mac.size() != 12 || mac.contains(QRegularExpression("[^0-9A-F]"))) {
+        QMessageBox::warning(this, "Invalid MAC address", "Enter the 12 hexadecimal characters of the MAC address registered with your provider.");
+        return;
+    }
+    QStringList endpoints;
+    QString base = portal;
+    while (base.endsWith('/')) base.chop(1);
+    if (base.endsWith("/c")) base.chop(2);
+    if (base.endsWith("/stalker_portal")) endpoints << base + "/server/load.php";
+    else endpoints << base + "/portal.php" << base + "/server/load.php" << base + "/stalker_portal/server/load.php";
+    endpoints.removeDuplicates();
+
+    auto tryEndpoint = std::make_shared<std::function<void(int)>>();
+    *tryEndpoint = [this, portal, mac, endpoints, tryEndpoint](int index) {
+        if (index >= endpoints.size()) {
+            status_->setText("Stalker portal login failed.");
+            QMessageBox::critical(this, "Stalker connection failed",
+                                  "The portal could not complete a MAG handshake for this MAC address. Check the portal URL and the MAC registered by your provider.");
+            return;
+        }
+        const QString endpoint = endpoints.at(index);
+        const QString userAgent = "Mozilla/5.0 (QtEmbedded; U; Linux; C) AppleWebKit/533.3 (KHTML, like Gecko) MAG200 stbapp ver: 2 rev: 250 Safari/533.3";
+        QUrl handshakeUrl(endpoint);
+        QUrlQuery handshakeQuery;
+        handshakeQuery.addQueryItem("type", "stb");
+        handshakeQuery.addQueryItem("action", "handshake");
+        handshakeQuery.addQueryItem("token", "");
+        handshakeQuery.addQueryItem("JsHttpRequest", "1-xml");
+        handshakeUrl.setQuery(handshakeQuery);
+        QNetworkRequest request(handshakeUrl);
+        request.setHeader(QNetworkRequest::UserAgentHeader, userAgent);
+        request.setRawHeader("X-User-Agent", "Model: MAG250; Link: WiFi");
+        request.setRawHeader("Cookie", QString("mac=%1; stb_lang=en; timezone=Europe/Dublin").arg(mac).toUtf8());
+        request.setRawHeader("Referer", portal.toUtf8());
+        request.setTransferTimeout(20000);
+        status_->setText(QString("Connecting to Stalker portal (%1/%2)…").arg(index + 1).arg(endpoints.size()));
+        auto *reply = network_->get(request);
+        connect(reply, &QNetworkReply::finished, this, [this, reply, endpoint, portal, mac, userAgent, tryEndpoint, index]() {
+            const QByteArray payload = reply->readAll();
+            const bool networkOk = reply->error() == QNetworkReply::NoError;
+            reply->deleteLater();
+            QString token;
+            if (networkOk) {
+                const auto doc = QJsonDocument::fromJson(payload);
+                if (doc.isObject()) token = doc.object().value("js").toObject().value("token").toString();
+            }
+            if (token.isEmpty()) {
+                (*tryEndpoint)(index + 1);
+                return;
+            }
+
+            QUrl profileUrl(endpoint);
+            QUrlQuery profileQuery;
+            profileQuery.addQueryItem("type", "stb");
+            profileQuery.addQueryItem("action", "get_profile");
+            profileQuery.addQueryItem("hd", "1");
+            profileQuery.addQueryItem("num_banks", "2");
+            profileQuery.addQueryItem("stb_type", "MAG250");
+            profileQuery.addQueryItem("image_version", "218");
+            profileQuery.addQueryItem("video_out", "hdmi");
+            profileQuery.addQueryItem("auth_second_step", "1");
+            profileQuery.addQueryItem("hw_version", "1.7-BD-00");
+            profileQuery.addQueryItem("not_valid_token", "0");
+            profileQuery.addQueryItem("client_type", "STB");
+            profileQuery.addQueryItem("api_signature", "262");
+            profileQuery.addQueryItem("prehash", "0");
+            profileQuery.addQueryItem("JsHttpRequest", "1-xml");
+            profileUrl.setQuery(profileQuery);
+            QNetworkRequest profileRequest(profileUrl);
+            profileRequest.setHeader(QNetworkRequest::UserAgentHeader, userAgent);
+            profileRequest.setRawHeader("X-User-Agent", "Model: MAG250; Link: WiFi");
+            profileRequest.setRawHeader("Cookie", QString("mac=%1; stb_lang=en; timezone=Europe/Dublin").arg(mac).toUtf8());
+            profileRequest.setRawHeader("Referer", portal.toUtf8());
+            profileRequest.setRawHeader("Authorization", QString("Bearer %1").arg(token).toUtf8());
+            profileRequest.setTransferTimeout(20000);
+            auto *profileReply = network_->get(profileRequest);
+            connect(profileReply, &QNetworkReply::finished, this, [this, profileReply, endpoint, portal, mac, userAgent, token, tryEndpoint, index]() {
+                profileReply->readAll();
+                const bool profileOk = profileReply->error() == QNetworkReply::NoError;
+                profileReply->deleteLater();
+                if (!profileOk) {
+                    (*tryEndpoint)(index + 1);
+                    return;
+                }
+                QUrl channelsUrl(endpoint);
+                QUrlQuery channelsQuery;
+                channelsQuery.addQueryItem("type", "itv");
+                channelsQuery.addQueryItem("action", "get_all_channels");
+                channelsQuery.addQueryItem("JsHttpRequest", "1-xml");
+                channelsUrl.setQuery(channelsQuery);
+                QNetworkRequest channelsRequest(channelsUrl);
+                channelsRequest.setHeader(QNetworkRequest::UserAgentHeader, userAgent);
+                channelsRequest.setRawHeader("X-User-Agent", "Model: MAG250; Link: WiFi");
+                channelsRequest.setRawHeader("Cookie", QString("mac=%1; stb_lang=en; timezone=Europe/Dublin").arg(mac).toUtf8());
+                channelsRequest.setRawHeader("Referer", portal.toUtf8());
+                channelsRequest.setRawHeader("Authorization", QString("Bearer %1").arg(token).toUtf8());
+                channelsRequest.setTransferTimeout(60000);
+                status_->setText("Stalker authenticated. Loading channel list…");
+                auto *channelsReply = network_->get(channelsRequest);
+                connect(channelsReply, &QNetworkReply::finished, this, [this, channelsReply, portal, mac, endpoint, token, tryEndpoint, index]() {
+                    const QByteArray channelsPayload = channelsReply->readAll();
+                    const bool channelsOk = channelsReply->error() == QNetworkReply::NoError;
+                    channelsReply->deleteLater();
+                    const auto doc = QJsonDocument::fromJson(channelsPayload);
+                    const QJsonArray data = doc.object().value("js").toObject().value("data").toArray();
+                    QVector<Channel> loaded;
+                    for (const auto &value : data) {
+                        const auto item = value.toObject();
+                        const QString command = item.value("cmd").toString();
+                        if (command.isEmpty()) continue;
+                        Channel channel;
+                        channel.name = item.value("name").toString("Unnamed channel");
+                        channel.group = item.value("tv_genre_id").toVariant().toString();
+                        if (channel.group.isEmpty()) channel.group = "Stalker";
+                        channel.logo = item.value("logo").toString();
+                        channel.isStalker = true;
+                        channel.stalkerCommand = command;
+                        loaded.push_back(channel);
+                    }
+                    if (!channelsOk || loaded.isEmpty()) {
+                        (*tryEndpoint)(index + 1);
+                        return;
+                    }
+                    stalkerPortal_ = portal;
+                    stalkerMac_ = mac;
+                    stalkerEndpoint_ = endpoint;
+                    stalkerToken_ = token;
+                    loadPlaylist(loaded, "Stalker · " + QUrl(portal).host());
+                    status_->setText(QString("Loaded %1 Stalker channels. Stream links are requested when you play a channel.").arg(loaded.size()));
+                });
+            });
+        });
+    };
+    (*tryEndpoint)(0);
+}
+
+
 void MainWindow::loadPlaylist(const QVector<Channel> &loaded, const QString &name) {
     if (loaded.isEmpty()) {
         QMessageBox::warning(this, "Empty playlist", "No valid channels were found in this playlist.");
@@ -441,7 +601,60 @@ void MainWindow::filterGroup(int row) {
 void MainWindow::playSelected(int row) {
     if(row<0 || row>=channels_.size()) return;
     const auto &channel=channels_.at(row);
-    player_->setSource(QUrl(channel.url)); player_->play();
     nowTitle_->setText(channel.name);
+    if (channel.isStalker) {
+        playResolvedStalker(channel.stalkerCommand, row);
+        return;
+    }
+    player_->setSource(QUrl(channel.url)); player_->play();
     status_->setText("Opening: "+channel.name);
+}
+
+void MainWindow::playResolvedStalker(const QString &command, int row) {
+    QUrl url(stalkerEndpoint_);
+    QUrlQuery query;
+    query.addQueryItem("type", "itv");
+    query.addQueryItem("action", "create_link");
+    query.addQueryItem("cmd", command);
+    query.addQueryItem("series", "");
+    query.addQueryItem("forced_storage", "undefined");
+    query.addQueryItem("disable_ad", "0");
+    query.addQueryItem("download", "0");
+    query.addQueryItem("JsHttpRequest", "1-xml");
+    url.setQuery(query);
+    QNetworkRequest request(url);
+    request.setHeader(QNetworkRequest::UserAgentHeader,
+        "Mozilla/5.0 (QtEmbedded; U; Linux; C) AppleWebKit/533.3 (KHTML, like Gecko) MAG200 stbapp ver: 2 rev: 250 Safari/533.3");
+    request.setRawHeader("X-User-Agent", "Model: MAG250; Link: WiFi");
+    request.setRawHeader("Cookie", QString("mac=%1; stb_lang=en; timezone=Europe/Dublin").arg(stalkerMac_).toUtf8());
+    request.setRawHeader("Referer", stalkerPortal_.toUtf8());
+    request.setRawHeader("Authorization", QString("Bearer %1").arg(stalkerToken_).toUtf8());
+    request.setTransferTimeout(30000);
+    status_->setText("Requesting a fresh Stalker stream link…");
+    auto *reply = network_->get(request);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, row, command]() {
+        const QByteArray payload = reply->readAll();
+        const bool ok = reply->error() == QNetworkReply::NoError;
+        const QString errorText = reply->errorString();
+        reply->deleteLater();
+        QString stream;
+        if (ok) {
+            const auto doc = QJsonDocument::fromJson(payload);
+            QString returnedCommand = doc.object().value("js").toObject().value("cmd").toString();
+            const auto matches = QRegularExpression("(https?|rtsp|rtmp)://[^\\s]+").globalMatch(returnedCommand);
+            while (matches.hasNext()) stream = matches.next().captured(0);
+        }
+        if (stream.isEmpty()) {
+            const auto matches = QRegularExpression("(https?|rtsp|rtmp)://[^\\s]+").globalMatch(command);
+            while (matches.hasNext()) stream = matches.next().captured(0);
+        }
+        if (stream.isEmpty()) {
+            status_->setText("Stalker did not return a playable stream link.");
+            QMessageBox::warning(this, "Playback link unavailable", ok ? "The portal did not return a playable URL." : errorText);
+            return;
+        }
+        player_->setSource(QUrl(stream));
+        player_->play();
+        status_->setText("Opening: " + channels_.value(row).name);
+    });
 }

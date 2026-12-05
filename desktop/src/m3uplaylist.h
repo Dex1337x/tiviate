@@ -7,6 +7,8 @@ struct Channel {
     QString url;
     QString group;
     QString logo;
+    bool isStalker{false};
+    QString stalkerCommand;
 };
 
 class M3uPlaylist {

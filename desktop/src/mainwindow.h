@@ -18,6 +18,8 @@ public:
 private:
     void importPlaylist();
     void importXtream();
+    void importStalker();
+    void playResolvedStalker(const QString &command, int row);
     void fetchXtreamLive(const QString &server, const QString &username, const QString &password,
                          const QStringList &formats, const QHash<QString, QString> &categories);
     void loadPlaylist(const QVector<Channel> &channels, const QString &name);
@@ -35,4 +37,8 @@ private:
     QMediaPlayer *player_{};
     QAudioOutput *audio_{};
     QNetworkAccessManager *network_{};
+    QString stalkerPortal_;
+    QString stalkerMac_;
+    QString stalkerEndpoint_;
+    QString stalkerToken_;
 };
