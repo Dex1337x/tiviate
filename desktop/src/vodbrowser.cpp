@@ -19,6 +19,7 @@
 #include <QUrl>
 #include <QUrlQuery>
 #include <algorithm>
+#include <utility>
 
 namespace {
 QString pathSegment(const QString &value) {
@@ -233,18 +234,27 @@ void VodBrowser::showSeriesDetails(const QJsonObject &series) {
         table->setSelectionBehavior(QAbstractItemView::SelectRows);
         table->setEditTriggers(QAbstractItemView::NoEditTriggers);
         layout->addWidget(table, 1);
-        const QJsonObject seasons = root.value(QStringLiteral("episodes")).toObject();
-        for (auto seasonIt = seasons.begin(); seasonIt != seasons.end(); ++seasonIt) {
-            const int season = seasonIt.key().toInt();
-            for (const auto &episodeValue : seasonIt.value().toArray()) {
-                const QJsonObject episode = episodeValue.toObject();
-                const int row = table->rowCount();
-                table->insertRow(row);
-                table->setItem(row, 0, new QTableWidgetItem(QString::number(season)));
-                table->setItem(row, 1, new QTableWidgetItem(objectText(episode, QStringLiteral("episode_num"))));
-                auto *title = new QTableWidgetItem(episode.value(QStringLiteral("title")).toString(QStringLiteral("Episode")));
-                title->setData(Qt::UserRole, QString::fromUtf8(QJsonDocument(episode).toJson(QJsonDocument::Compact)));
-                table->setItem(row, 2, title);
+        auto appendEpisode = [table](int season, const QJsonObject &episode) {
+            const int row = table->rowCount();
+            table->insertRow(row);
+            table->setItem(row, 0, new QTableWidgetItem(QString::number(season)));
+            table->setItem(row, 1, new QTableWidgetItem(objectText(episode, QStringLiteral("episode_num"))));
+            auto *title = new QTableWidgetItem(episode.value(QStringLiteral("title")).toString(QStringLiteral("Episode")));
+            title->setData(Qt::UserRole, QString::fromUtf8(QJsonDocument(episode).toJson(QJsonDocument::Compact)));
+            table->setItem(row, 2, title);
+        };
+        const QJsonValue episodesValue = root.value(QStringLiteral("episodes"));
+        if (episodesValue.isObject()) {
+            const QJsonObject seasons = episodesValue.toObject();
+            for (auto seasonIt = seasons.begin(); seasonIt != seasons.end(); ++seasonIt)
+                for (const auto &episodeValue : seasonIt.value().toArray())
+                    appendEpisode(seasonIt.key().toInt(), episodeValue.toObject());
+        } else if (episodesValue.isArray()) {
+            int season = 1;
+            for (const auto &seasonValue : episodesValue.toArray()) {
+                for (const auto &episodeValue : seasonValue.toArray())
+                    appendEpisode(season, episodeValue.toObject());
+                ++season;
             }
         }
         connect(table, &QTableWidget::cellDoubleClicked, &dialog, [this, table, id](int row, int) {
