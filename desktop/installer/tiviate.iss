@@ -13,7 +13,7 @@ WizardStyle=modern
 UninstallDisplayIcon={app}\tiviate-desktop.exe
 
 [Files]
-Source: "publish\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
+Source: "..\\..\\publish\\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 
 [Icons]
 Name: "{group}\Tiviate Desktop"; Filename: "{app}\tiviate-desktop.exe"
