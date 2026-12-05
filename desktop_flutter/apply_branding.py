@@ -134,14 +134,14 @@ def main() -> None:
     # files into the staged update before swapping it into place.
     replace(
         "lib/data/update_installer.dart",
-        r"  Move-Item -LiteralPath \\$installDir -Destination \\$backupDir",
+        r"  Move-Item -LiteralPath \$installDir -Destination \$backupDir",
         r"""  foreach (\$installerFile in @('unins000.exe', 'unins000.dat')) {
     \$installedUninstaller = Join-Path \$installDir \$installerFile
     if (Test-Path -LiteralPath \$installedUninstaller -PathType Leaf) {
       Copy-Item -LiteralPath \$installedUninstaller -Destination \$stageDir -Force
     }
   }
-  Move-Item -LiteralPath \\$installDir -Destination \\$backupDir""",
+  Move-Item -LiteralPath \$installDir -Destination \$backupDir""",
     )
     replace(
         "test/update_installer_test.dart",
