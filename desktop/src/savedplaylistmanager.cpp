@@ -92,7 +92,7 @@ void SavedPlaylistManager::reload() {
         const QString type = item.value("type").toString();
         const QString name = item.value("name").toString();
         auto *entry = new QListWidgetItem(QString("%1   ·   %2").arg(name, type.toUpper()), list_);
-        entry->setData(Qt::UserRole, item);
+        entry->setData(Qt::UserRole, QString::fromUtf8(QJsonDocument(item).toJson(QJsonDocument::Compact)));
     }
 }
 
@@ -120,7 +120,7 @@ void SavedPlaylistManager::addUrl() {
 
 void SavedPlaylistManager::removeSelected() {
     if (!list_->currentItem()) return;
-    const QJsonObject selected = list_->currentItem()->data(Qt::UserRole).toJsonObject();
+    const QJsonObject selected = QJsonDocument::fromJson(list_->currentItem()->data(Qt::UserRole).toString().toUtf8()).object();
     QJsonArray sources = savedSources();
     QJsonArray kept;
     for (const auto &value : sources) {
@@ -134,6 +134,6 @@ void SavedPlaylistManager::removeSelected() {
 
 void SavedPlaylistManager::loadSelected() {
     if (!list_->currentItem()) return;
-    if (onLoad_) onLoad_(list_->currentItem()->data(Qt::UserRole).toJsonObject());
+    if (onLoad_) onLoad_(QJsonDocument::fromJson(list_->currentItem()->data(Qt::UserRole).toString().toUtf8()).object());
     accept();
 }
