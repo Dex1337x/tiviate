@@ -8065,6 +8065,23 @@ diff --git a/app/src/main/java/app/tiviate/ui/player/PlayerScreen.kt b/app/src/m
 index c0ae88f..b1454a5 100644
 --- a/app/src/main/java/app/tiviate/ui/player/PlayerScreen.kt
 +++ b/app/src/main/java/app/tiviate/ui/player/PlayerScreen.kt
+@@ -248,5 +248,16 @@ fun PlayerScreen() {
+             ch?.let {
+                 OptionItem("option_external", t("Other player"), null) {
+                     if (!ExternalPlayer.open(context, (served ?: it).streamUrl, it.name)) vm.showToast(t("No other video player is installed"))
+                 }
+             },
++            ch?.let {
++                OptionItem("option_engine", t("Open with another player"), settings.player.label) {
++                    graph.appScope.launch {
++                        val next = app.tiviate.data.PlayerChoice.entries.after(settings.player)
++                        graph.settings.update { it.copy(player = next) }
++                        graph.player.engine.reconfigure(settings.copy(player = next))
++                        graph.player.retry()
++                        vm.showToast(next.label)
++                    }
++                }
++            },
 @@ -526,10 +526,10 @@ fun PlayerScreen() {
                      category = category,
                      current = current,
