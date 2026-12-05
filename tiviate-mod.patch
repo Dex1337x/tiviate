@@ -3286,7 +3286,7 @@ index 9d14c7a..5769c3e 100644
      PINK("Pink", 0xFFFF5FA2), RED("Red", 0xFFFF5A5A), ORANGE("Orange", 0xFFFF9A3C), AMBER("Amber", 0xFFFFC23D),
      YELLOW("Yellow", 0xFFE8E04A), LIME("Lime", 0xFFA6E04A), GREEN("Green", 0xFF45D483), TEAL("Teal", 0xFF2BC2A8),
  }
-@@ -118,6 +144,36 @@ data class AppSettings(
+@@ -118,6 +144,38 @@ data class AppSettings(
      val activePlaylistId: Long? = null,
      val bufferPreset: BufferPreset = BufferPreset.MEDIUM,
      val preferSoftwareDecoder: Boolean = false,
@@ -3320,6 +3320,8 @@ index 9d14c7a..5769c3e 100644
 +    val hideSports: Boolean = false,
 +    val hideLibrary: Boolean = false,
 +    val hideRecordings: Boolean = false,
++    /** Whether the TV side menu offers direct playlist switching. */
++    val showPlaylistsInMenu: Boolean = true,
      val tunneling: Boolean = false,
      /** Always play the best quality the TV supports; off = automatic (adapts to the connection). */
      val highestQuality: Boolean = true,
@@ -3341,7 +3343,7 @@ index 9d14c7a..5769c3e 100644
      val backgroundTheme: BackgroundTheme = BackgroundTheme.DARK,
      val fontSize: FontSize = FontSize.MEDIUM,
      /** Panel transparency, 0 (solid) to 60 %. */
-@@ -406,6 +462,26 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
+@@ -406,6 +462,27 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
              p.setOrRemove(ACTIVE_PLAYLIST, next.activePlaylistId)
              p[BUFFER] = next.bufferPreset.name
              p[SOFTWARE_DECODER] = next.preferSoftwareDecoder
@@ -3365,10 +3367,11 @@ index 9d14c7a..5769c3e 100644
 +            p[MOD_HIDE_SPORTS] = next.hideSports
 +            p[MOD_HIDE_LIBRARY] = next.hideLibrary
 +            p[MOD_HIDE_RECORDINGS] = next.hideRecordings
++            p[MOD_SHOW_PLAYLISTS] = next.showPlaylistsInMenu
              p[TUNNELING] = next.tunneling
              p[HIGHEST_QUALITY] = next.highestQuality
              p[MATCH_REFRESH] = next.matchRefreshRate
-@@ -551,6 +627,26 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
+@@ -551,6 +627,27 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
          activePlaylistId = p[ACTIVE_PLAYLIST],
          bufferPreset = BufferPreset.fromStored(p[BUFFER]),
          preferSoftwareDecoder = p[SOFTWARE_DECODER] ?: false,
@@ -3392,6 +3395,7 @@ index 9d14c7a..5769c3e 100644
 +        hideSports = p[MOD_HIDE_SPORTS] ?: false,
 +        hideLibrary = p[MOD_HIDE_LIBRARY] ?: false,
 +        hideRecordings = p[MOD_HIDE_RECORDINGS] ?: false,
++        showPlaylistsInMenu = p[MOD_SHOW_PLAYLISTS] ?: true,
          tunneling = p[TUNNELING] ?: false,
          highestQuality = p[HIGHEST_QUALITY] ?: true,
          matchRefreshRate = p[MATCH_REFRESH] ?: false,
@@ -3413,7 +3417,7 @@ index 9d14c7a..5769c3e 100644
          backgroundTheme = enumOr(p[BACKGROUND], BackgroundTheme.DARK),
          fontSize = enumOr(p[FONT_SIZE], FontSize.MEDIUM),
          panelTransparency = p[TRANSPARENCY] ?: 0,
-@@ -707,6 +803,26 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
+@@ -707,6 +803,27 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
          private val ACTIVE_PLAYLIST = longPreferencesKey("active_playlist")
          private val BUFFER = stringPreferencesKey("buffer_preset")
          private val SOFTWARE_DECODER = booleanPreferencesKey("prefer_software_decoder")
@@ -3437,6 +3441,7 @@ index 9d14c7a..5769c3e 100644
 +        private val MOD_HIDE_SPORTS = booleanPreferencesKey("mod_hide_sports")
 +        private val MOD_HIDE_LIBRARY = booleanPreferencesKey("mod_hide_library")
 +        private val MOD_HIDE_RECORDINGS = booleanPreferencesKey("mod_hide_recordings")
++        private val MOD_SHOW_PLAYLISTS = booleanPreferencesKey("mod_show_playlists_in_menu")
          private val TUNNELING = booleanPreferencesKey("tunneling")
          private val HIGHEST_QUALITY = booleanPreferencesKey("highest_quality")
          private val MATCH_REFRESH = booleanPreferencesKey("match_refresh_rate")
@@ -7567,6 +7572,14 @@ index fb2c6dd..989d024 100644
              graph.settings.update { it.copy(lastUpdateCheck = now) }
              val latest = app.tiviate.data.update.UpdateChecker.latest(graph.http)
              if (latest != null && app.tiviate.data.update.UpdateChecker.shouldOffer(latest.version, app.tiviate.BuildConfig.VERSION_NAME, s.skippedUpdate)) {
+@@ -98,2 +146,7 @@ fun AppRoot() {
+                 app.tiviate.ui.components.UpdatePrompt.release = latest
++                app.tiviate.data.update.UpdateSession.updateDetected = true
++                if (s.pipOnHome) {
++                    context.getSharedPreferences("vivate_update_session", android.content.Context.MODE_PRIVATE).edit().putBoolean("restore_pip", true).apply()
++                    graph.settings.update { it.copy(pipOnHome = false) }
++                }
+             }
 @@ -163,6 +214,14 @@ fun AppRoot() {
              }
              // Parental control: a locked channel waits for the PIN; locked Settings open only with it.
@@ -7595,14 +7608,6 @@ index fb2c6dd..989d024 100644
                  Screen.Guide -> if (phoneLayout) app.tiviate.ui.phone.PhoneGuide() else GuideScreen()
                  Screen.Search -> SearchScreen()
                  Screen.Sports -> SearchScreen(sports = true)
-@@ -98,2 +146,7 @@ fun AppRoot() {
-                 app.tiviate.ui.components.UpdatePrompt.release = latest
-+                app.tiviate.data.update.UpdateSession.updateDetected = true
-+                if (s.pipOnHome) {
-+                    context.getSharedPreferences("vivate_update_session", android.content.Context.MODE_PRIVATE).edit().putBoolean("restore_pip", true).apply()
-+                    graph.settings.update { it.copy(pipOnHome = false) }
-+                }
-             }
 diff --git a/app/src/main/java/app/tiviate/ui/components/BottomSheet.kt b/app/src/main/java/app/tiviate/ui/components/BottomSheet.kt
 index 62d28c4..70d6483 100644
 --- a/app/src/main/java/app/tiviate/ui/components/BottomSheet.kt
@@ -7796,6 +7801,11 @@ diff --git a/app/src/main/java/app/tiviate/ui/guide/GuideScreen.kt b/app/src/mai
 index cdbd7fd..e8aa322 100644
 --- a/app/src/main/java/app/tiviate/ui/guide/GuideScreen.kt
 +++ b/app/src/main/java/app/tiviate/ui/guide/GuideScreen.kt
+@@ -108,3 +108,4 @@ fun GuideScreen() {
+     LaunchedEffect(side) { if (side == SideNav.GRID) railStart = RailItem.TV }
+     val playlists by vm.playlists.collectAsStateWithLifecycle()
++    var playlistPickerOpen by remember { mutableStateOf(false) }
+     val playlist by vm.playlist.collectAsStateWithLifecycle()
 @@ -310,7 +310,14 @@ fun GuideScreen() {
          if (native.action != AndroidKeyEvent.ACTION_DOWN) return false
          when (code) {
@@ -7824,6 +7834,17 @@ index cdbd7fd..e8aa322 100644
              AndroidKeyEvent.KEYCODE_CHANNEL_UP, AndroidKeyEvent.KEYCODE_PAGE_UP ->
                  visibleRows().let { n -> state.moveRow(-n, rows, rowProgrammes((state.row - n).coerceAtLeast(0))) }
              AndroidKeyEvent.KEYCODE_CHANNEL_DOWN, AndroidKeyEvent.KEYCODE_PAGE_DOWN ->
+@@ -401,3 +402,4 @@ fun GuideScreen() {
+     BackHandler(enabled = LocalScreenActive.current) {
+         when {
++            playlistPickerOpen -> playlistPickerOpen = false
+             sheet != null -> sheet = null
+@@ -444,4 +446,5 @@ fun GuideScreen() {
+                 NavRail(
+                     onSearch = { side = SideNav.GRID; nav.push(Screen.Search) },
+                     onTv = { side = SideNav.GROUPS },
++                    onPlaylists = if (settings.showPlaylistsInMenu && playlists.count { it.enabled } > 1) ({ playlistPickerOpen = true }) else null,
+                     onSettings = { side = SideNav.GRID; nav.push(Screen.Settings) },
 @@ -503,11 +513,14 @@ fun GuideScreen() {
                  }
              }
@@ -7843,6 +7864,22 @@ index cdbd7fd..e8aa322 100644
          }
  
          BoxWithConstraints(
+@@ -604,2 +607,15 @@ fun GuideScreen() {
++    if (playlistPickerOpen) {
++        app.tiviate.ui.player.ChoiceDialog(
++            t("Playlists"),
++            playlists.filter { it.enabled }.map { p ->
++                app.tiviate.ui.player.Choice(p.name, p.id == playlist?.id) {
++                    playlistPickerOpen = false
++                    vm.switchPlaylist(p.id)
++                }
++            },
++            tag = "rail_playlists_picker",
++            onDismiss = { playlistPickerOpen = false },
++        )
++    }
+     toast?.let { app.tiviate.ui.player.Toast(it) }
+ }
 diff --git a/app/src/main/java/app/tiviate/ui/guide/GuideSideNav.kt b/app/src/main/java/app/tiviate/ui/guide/GuideSideNav.kt
 index eab4f2b..6ed0bc2 100644
 --- a/app/src/main/java/app/tiviate/ui/guide/GuideSideNav.kt
@@ -7863,7 +7900,11 @@ index eab4f2b..6ed0bc2 100644
  import androidx.compose.runtime.setValue
  import androidx.compose.ui.Modifier
  import androidx.compose.ui.focus.FocusRequester
-@@ -263,6 +265,11 @@ fun NavRail(
+@@ -256,2 +256,3 @@ fun NavRail(
+     onSports: (() -> Unit)? = null,
++    onPlaylists: (() -> Unit)? = null,
+     /** Profiles on: who is watching, to switch. */
+@@ -263,6 +265,12 @@ fun NavRail(
      /** Right: by default the groups beside it ([onTv]). */
      onRight: () -> Unit = onTv,
  ) {
@@ -7872,10 +7913,11 @@ index eab4f2b..6ed0bc2 100644
 +    val onSports = onSports.takeIf { !prefs.hideSports }
 +    val onLibrary = onLibrary.takeIf { !prefs.hideLibrary }
 +    val showRecordings = !prefs.hideRecordings
++    val playlistAction = onPlaylists.takeIf { prefs.showPlaylistsInMenu }
      val search = remember { FocusRequester() }
      val tv = remember { FocusRequester() }
      val settings = remember { FocusRequester() }
-@@ -280,32 +287,63 @@ fun NavRail(
+@@ -280,32 +287,67 @@ fun NavRail(
              .testTag("guide_rail"),
          verticalArrangement = Arrangement.spacedBy(8.dp),
      ) {
@@ -7908,6 +7950,7 @@ index eab4f2b..6ed0bc2 100644
          // Up/Down stay inside the menu (the groups column beside it would otherwise be "closer").
          RailRow(Icons.Rounded.Search, t("Search"), "rail_search", onSearch, Modifier.focusRequester(search).focusProperties { up = FocusRequester.Cancel; down = tv })
          val sports = remember { FocusRequester() }
++        val playlists = remember { FocusRequester() }
          val recordings = remember { FocusRequester() }
 -        val belowSports = if (onLibrary != null) library else recordings
 -        val aboveLibrary = if (onSports != null) sports else tv
@@ -7915,12 +7958,15 @@ index eab4f2b..6ed0bc2 100644
 +        val profile = remember { FocusRequester() }
 +        // Up/Down go to the entry above/below among those shown.
 +        val order = listOfNotNull(
-+            tv, sports.takeIf { onSports != null }, library.takeIf { onLibrary != null }, recordings.takeIf { showRecordings },
++            tv, playlists.takeIf { playlistAction != null }, sports.takeIf { onSports != null }, library.takeIf { onLibrary != null }, recordings.takeIf { showRecordings },
 +            profile.takeIf { profileName != null }, settings,
 +        )
 +        fun above(r: FocusRequester) = order.getOrNull(order.indexOf(r) - 1) ?: search
 +        fun below(r: FocusRequester) = order.getOrNull(order.indexOf(r) + 1) ?: FocusRequester.Cancel
 +        RailRow(Icons.Rounded.LiveTv, "TV", "rail_tv", onTv, Modifier.focusRequester(tv).focusProperties { up = search; down = below(tv) }, selected = here == RailItem.TV)
++        playlistAction?.let { action ->
++            RailRow(Icons.Rounded.PlaylistPlay, t("Playlists"), "rail_playlists", action, Modifier.focusRequester(playlists).focusProperties { up = above(playlists); down = below(playlists) })
++        }
          onSports?.let {
 -            RailRow(Icons.Rounded.SportsSoccer, t("Sports"), "rail_sports", it, Modifier.focusRequester(sports).focusProperties { up = tv; down = belowSports })
 +            RailRow(Icons.Rounded.SportsSoccer, t("Sports"), "rail_sports", it, Modifier.focusRequester(sports).focusProperties { up = above(sports); down = below(sports) })
@@ -8337,6 +8383,11 @@ index 56d31d3..86960a8 100644
  import androidx.compose.material.icons.rounded.PlayArrow
  import androidx.compose.material.icons.rounded.Palette
  import androidx.compose.material.icons.rounded.CalendarMonth
+@@ -60,2 +60,4 @@
+ import androidx.compose.foundation.rememberScrollState
+ import androidx.compose.foundation.verticalScroll
++import androidx.compose.foundation.focusable
++import androidx.compose.foundation.horizontalScroll
 @@ -123,6 +124,7 @@ private enum class Section(val tag: String, val english: String, val icon: Image
      SPORTS("section_sports", "Sports", Icons.Rounded.SportsSoccer),
      APPEARANCE("section_appearance", "Appearance", Icons.Rounded.Palette),
@@ -8455,7 +8506,7 @@ index 56d31d3..86960a8 100644
          settings.activePlaylistId?.let { pid ->
              Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                  ActionButton(if (unguided == null) t("Channels without a guide") else t("Hide the list"), {
-@@ -1100,6 +1147,128 @@ private fun SportsSection() {
+@@ -1100,6 +1147,149 @@ private fun SportsSection() {
      }
  }
  
@@ -8571,11 +8622,32 @@ index 56d31d3..86960a8 100644
 +        }, primary = true, tag = "vpn_test_connection")
 +        Caption("Checks the VPN, internet access, download speed, and every saved playlist link. The speed test downloads about 5 MB.")
 +        report?.let { result ->
-+            Text("VPN: " + if (result.vpnConnected) "Connected" else "Off")
-+            Text("Internet: " + if (result.internetConnected) "Reachable" else "Not reachable")
-+            Text(result.downloadMbps?.let { "Download: " + String.format(java.util.Locale.ROOT, "%.1f Mbps", it) } ?: "Speed test: " + (result.speedError ?: "Unavailable"))
-+            result.playlists.forEach { item ->
-+                Text(item.name + ": " + (if (item.ok) "OK" else "Failed") + " · " + item.detail, modifier = Modifier.testTag("vpn_test_playlist_${item.id}"))
++            // TV screens are short: keep every result in one sideways-scrolling strip.
++            Row(
++                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
++                horizontalArrangement = Arrangement.spacedBy(10.dp),
++                verticalAlignment = Alignment.CenterVertically,
++            ) {
++                @Composable fun ResultTile(title: String, detail: String, tag: String? = null) {
++                    Column(
++                        Modifier.width(190.dp).background(Tokens.Surface, Tokens.SmallShape).padding(12.dp).focusable().let { base ->
++                            if (tag == null) base else base.testTag(tag)
++                        },
++                        verticalArrangement = Arrangement.spacedBy(4.dp),
++                    ) {
++                        Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold))
++                        Text(detail, maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize))
++                    }
++                }
++                ResultTile("VPN", if (result.vpnConnected) "Connected" else "Off")
++                ResultTile("Internet", if (result.internetConnected) "Reachable" else "Not reachable")
++                ResultTile(
++                    "Download",
++                    result.downloadMbps?.let { String.format(java.util.Locale.ROOT, "%.1f Mbps", it) } ?: (result.speedError ?: "Unavailable"),
++                )
++                result.playlists.forEach { item ->
++                    ResultTile(item.name, (if (item.ok) "OK" else "Failed") + " · " + item.detail, "vpn_test_playlist_${item.id}")
++                }
 +            }
 +        }
 +    }
@@ -8664,7 +8736,7 @@ index 56d31d3..86960a8 100644
          Heading(t("Groups list"))
          ToggleRow(t("Show \"All channels\""), settings.showAllChannels, { update { it.copy(showAllChannels = !it.showAllChannels) } }, tag = "setting_show_all")
          ToggleRow(t("Show \"Favorites\""), settings.showFavoritesGroup, { update { it.copy(showFavoritesGroup = !it.showFavoritesGroup) } }, tag = "setting_show_favorites")
-@@ -1288,6 +1472,12 @@ private fun AppearanceSection() {
+@@ -1288,6 +1472,13 @@ private fun AppearanceSection() {
              val nav = LocalNavigator.current
              ActionButton(t("Manage groups"), { nav.push(Screen.ManageGroups(pid)) }, tag = "setting_manage_groups")
          }
@@ -8672,6 +8744,7 @@ index 56d31d3..86960a8 100644
 +        ToggleRow(t("Show Sports"), !settings.hideSports, { update { it.copy(hideSports = !it.hideSports) } }, tag = "setting_menu_sports")
 +        ToggleRow(t("Show Movies & Series"), !settings.hideLibrary, { update { it.copy(hideLibrary = !it.hideLibrary) } }, tag = "setting_menu_library")
 +        ToggleRow(t("Show Recordings"), !settings.hideRecordings, { update { it.copy(hideRecordings = !it.hideRecordings) } }, tag = "setting_menu_recordings")
++        ToggleRow(t("Show Playlists"), settings.showPlaylistsInMenu, { update { it.copy(showPlaylistsInMenu = !it.showPlaylistsInMenu) } }, tag = "setting_menu_playlists")
 +        ToggleRow(t("Show when the account runs out"), settings.menuExpiry, { update { it.copy(menuExpiry = !it.menuExpiry) } }, tag = "setting_menu_expiry")
 +        Caption(t("With several accounts, the one that runs out soonest."))
          Heading(t("Screens"))
