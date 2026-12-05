@@ -58,6 +58,10 @@ in `apply_branding.py` and runs after the upstream submodule is checked out in
 all desktop CI jobs; this avoids editing or forking the upstream submodule and
 does not touch Android sources.
 
+## Automatic desktop updates
+
+Windows portable builds and Linux AppImages include a signed in-app updater. It checks for new desktop releases at startup (at most once every six hours), verifies the signed manifest and downloaded SHA-256, then offers a one-click install and restart. Linux in-app installation requires the AppImage format; other Linux packaging falls back to the release page. See [UPDATES.md](UPDATES.md) for the release and signing setup.
+
 ## Why this foundation
 
 The upstream project already has desktop implementations for Windows and Linux and
