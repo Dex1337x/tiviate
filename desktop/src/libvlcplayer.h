@@ -43,6 +43,7 @@ private:
     using PlayerSetMute = void (*)(void *, int);
     using PlayerSetHwnd = void (*)(void *, void *);
     using PlayerSetXwindow = void (*)(void *, unsigned int);
+    using PlayerSetNSObject = void (*)(void *, void *);
 
     InstanceNew instanceNew_{};
     InstanceRelease instanceRelease_{};
@@ -58,4 +59,5 @@ private:
     PlayerSetMute playerSetMute_{};
     PlayerSetHwnd playerSetHwnd_{};
     PlayerSetXwindow playerSetXwindow_{};
+    PlayerSetNSObject playerSetNSObject_{};
 };
