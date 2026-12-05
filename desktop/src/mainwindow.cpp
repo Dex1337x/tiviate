@@ -144,9 +144,11 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     auto *title = new QLabel("TV Guide",content); title->setObjectName("sectionTitle");
     auto *vodButton = new QPushButton("Movies & Series", content);
     auto *epgButton = new QPushButton("Full EPG", content);
-    auto *search = new QLineEdit(content); search->setPlaceholderText("Search channels…"); search->setMaximumWidth(230);
+    auto *manageButton = new QPushButton("Manage playlists", content);
+    auto *search = new QLineEdit(content); search->setPlaceholderText("Search channels…"); search->setMaximumWidth(210);
     titleRow->addWidget(title); titleRow->addStretch();
-    titleRow->addWidget(vodButton); titleRow->addWidget(epgButton); titleRow->addWidget(search);
+    titleRow->addWidget(vodButton); titleRow->addWidget(epgButton);
+    titleRow->addWidget(manageButton); titleRow->addWidget(search);
     contentLayout->addLayout(titleRow);
 
     auto *split = new QSplitter(Qt::Vertical,content);
@@ -249,6 +251,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     });
     connect(vodButton,&QPushButton::clicked,this,&MainWindow::showVodBrowser);
     connect(epgButton,&QPushButton::clicked,this,&MainWindow::showFullEpg);
+    connect(manageButton,&QPushButton::clicked,this,&MainWindow::manageSavedPlaylists);
     connect(mute,&QPushButton::clicked,this,[this,mute]{
         audio_->setMuted(!audio_->isMuted());
         if (vlc_ && vlc_->available()) vlc_->setMuted(audio_->isMuted());
@@ -265,7 +268,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     connect(import,&QPushButton::clicked,this,&MainWindow::importPlaylist);
     // Keep every primary action reachable by mouse, keyboard and focus-based controller navigation.
     for (QWidget *widget : {static_cast<QWidget *>(vodButton), static_cast<QWidget *>(epgButton),
-                            static_cast<QWidget *>(import), static_cast<QWidget *>(fullscreen),
+                            static_cast<QWidget *>(manageButton), static_cast<QWidget *>(import), static_cast<QWidget *>(fullscreen),
                             static_cast<QWidget *>(playPause), static_cast<QWidget *>(stopPlayback),
                             static_cast<QWidget *>(mute)}) {
         widget->setFocusPolicy(Qt::StrongFocus);
@@ -451,6 +454,7 @@ void MainWindow::importPlaylist() {
             return;
         }
         loadPlaylist(loaded, QFileInfo(path).fileName());
+        SavedPlaylistManager::remember("file", QFileInfo(path).fileName(), path);
         askForEpgUrl();
         return;
     }
@@ -506,6 +510,7 @@ void MainWindow::importPlaylist() {
             return;
         }
         loadPlaylist(loaded, url.host());
+        SavedPlaylistManager::remember("url", url.host(), url.toString(), username);
         askForEpgUrl();
     });
 }
@@ -513,8 +518,13 @@ void MainWindow::importPlaylist() {
 
 void MainWindow::importXtream() {
     bool accepted = false;
+    QSettings savedSettings;
+    const QString defaultServer = savedSettings.value("desktop/prefillXtreamServer", "http://").toString();
+    const QString defaultUser = savedSettings.value("desktop/prefillXtreamUsername").toString();
+    savedSettings.remove("desktop/prefillXtreamServer");
+    savedSettings.remove("desktop/prefillXtreamUsername");
     QString rawServer = QInputDialog::getText(this, "Xtream Codes", "Server URL (host and optional port):",
-                                               QLineEdit::Normal, "http://", &accepted);
+                                               QLineEdit::Normal, defaultServer, &accepted);
     if (!accepted || rawServer.trimmed().isEmpty()) return;
     QString normalized = rawServer.trimmed();
     if (!normalized.contains("://")) normalized.prepend("http://");
@@ -525,7 +535,7 @@ void MainWindow::importXtream() {
         return;
     }
     const QString server = parsedServer.scheme() + "://" + parsedServer.authority();
-    const QString username = QInputDialog::getText(this, "Xtream Codes", "Username:", QLineEdit::Normal, QString(), &accepted);
+    const QString username = QInputDialog::getText(this, "Xtream Codes", "Username:", QLineEdit::Normal, defaultUser, &accepted);
     if (!accepted || username.trimmed().isEmpty()) return;
     const QString password = QInputDialog::getText(this, "Xtream Codes", "Password:", QLineEdit::Password, QString(), &accepted);
     if (!accepted || password.isEmpty()) return;
@@ -568,6 +578,7 @@ void MainWindow::importXtream() {
         xtreamServer_ = server;
         xtreamUsername_ = username;
         xtreamPassword_ = password;
+        SavedPlaylistManager::remember("xtream", "Xtream · " + server, server, username);
         QStringList formats;
         for (const auto &value : userInfo.value("allowed_output_formats").toArray())
             formats << value.toString().toLower();
