@@ -2,6 +2,9 @@
 #include <QDateTime>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QInputDialog>
+#include <QNetworkReply>
+#include <QNetworkRequest>
 #include <QHeaderView>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -68,12 +71,12 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     head->setContentsMargins(22,0,22,0);
     auto *brand = new QLabel("TIVIATE", header); brand->setObjectName("brand");
     auto *sub = new QLabel("LIVE TV", header); sub->setObjectName("muted");
-    auto *playlistLabel = new QLabel("No playlist loaded", header); playlistLabel->setObjectName("muted");
+    playlistLabel_ = new QLabel("No playlist loaded", header); playlistLabel_->setObjectName("muted");
     auto *import = new QPushButton("＋  Add playlist", header);
     import->setStyleSheet("QPushButton{background:#123342;color:#16d9e3;font-weight:700;padding:10px 16px;} QPushButton:hover{background:#17495a;}");
     clock_ = new QLabel(header); clock_->setObjectName("muted");
     head->addWidget(brand); head->addSpacing(14); head->addWidget(sub); head->addStretch();
-    head->addWidget(playlistLabel); head->addSpacing(18); head->addWidget(clock_); head->addSpacing(16); head->addWidget(import);
+    head->addWidget(playlistLabel_); head->addSpacing(18); head->addWidget(clock_); head->addSpacing(16); head->addWidget(import);
     outer->addWidget(header);
 
     auto *body = new QHBoxLayout;
@@ -154,7 +157,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     outer->addLayout(body,1);
     setCentralWidget(root);
 
-    player_ = new QMediaPlayer(this);
+    network_ = new QNetworkAccessManager(this);\n    player_ = new QMediaPlayer(this);
     audio_ = new QAudioOutput(this);
     player_->setAudioOutput(audio_);
     player_->setVideoOutput(video_);
@@ -180,34 +183,97 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     clock_->setText(QDateTime::currentDateTime().toString("ddd, d MMM  •  HH:mm"));
 }
 void MainWindow::importPlaylist() {
-    const QString path=QFileDialog::getOpenFileName(this,"Add playlist",QString(),"M3U playlists (*.m3u *.m3u8);;All files (*)");
-    if(path.isEmpty()) return;
-    QString error;
-    auto loaded=M3uPlaylist::load(path,&error);
-    if(!error.isEmpty()){QMessageBox::critical(this,"Playlist error",error);return;}
-    channels_=loaded;
-    playlistName_=QFileInfo(path).fileName();
-    groups_->clear(); groups_->addItems({"All channels","Favorites","Recent"});
-    QStringList groupNames;
-    for(const auto &channel:channels_) if(!channel.group.isEmpty() && !groupNames.contains(channel.group)) groupNames<<channel.group;
-    groups_->addItems(groupNames);
-    guide_->setRowCount(channels_.size());
-    for(int i=0;i<channels_.size();++i){
-        const auto &c=channels_[i];
-        auto *name=new QTableWidgetItem(c.name);
-        name->setData(Qt::UserRole,c.group);
-        if(!c.logo.isEmpty()) name->setToolTip("Logo: "+c.logo);
-        guide_->setItem(i,0,name);
-        auto *now=new QTableWidgetItem("Programme information unavailable");
-        now->setForeground(QColor("#8da2c0"));
-        guide_->setItem(i,1,now);
-        auto *next=new QTableWidgetItem("—");
-        next->setForeground(QColor("#8da2c0"));
-        guide_->setItem(i,2,next);
+    const QStringList sources = {"Local M3U/M3U8 file", "M3U/M3U8 URL"};
+    bool accepted = false;
+    const QString source = QInputDialog::getItem(this, "Add playlist", "Playlist source:", sources, 0, false, &accepted);
+    if (!accepted) return;
+
+    if (source == sources[0]) {
+        const QString path = QFileDialog::getOpenFileName(this, "Add playlist", QString(),
+                                                          "M3U playlists (*.m3u *.m3u8);;All files (*)");
+        if (path.isEmpty()) return;
+        QString error;
+        const auto loaded = M3uPlaylist::load(path, &error);
+        if (!error.isEmpty()) {
+            QMessageBox::critical(this, "Playlist error", error);
+            return;
+        }
+        loadPlaylist(loaded, QFileInfo(path).fileName());
+        return;
     }
+
+    const QString address = QInputDialog::getText(this, "Add M3U URL", "Playlist URL:",
+                                                   QLineEdit::Normal, "https://");
+    if (address.trimmed().isEmpty()) return;
+    const QUrl url(address.trimmed());
+    if (!url.isValid() || (url.scheme() != "http" && url.scheme() != "https") || url.host().isEmpty()) {
+        QMessageBox::warning(this, "Invalid URL", "Enter a valid HTTP or HTTPS playlist URL.");
+        return;
+    }
+
+    status_->setText("Downloading playlist…");
+    QNetworkRequest request(url);
+    request.setHeader(QNetworkRequest::UserAgentHeader, "Tiviate Desktop");
+    request.setTransferTimeout(30000);
+    auto *reply = network_->get(request);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, url]() {
+        const auto error = reply->error();
+        const QString errorText = reply->errorString();
+        const QByteArray payload = reply->readAll();
+        reply->deleteLater();
+        if (error != QNetworkReply::NoError) {
+            status_->setText("Playlist download failed.");
+            QMessageBox::critical(this, "Playlist download failed", errorText);
+            return;
+        }
+        QString parseError;
+        const auto loaded = M3uPlaylist::parse(QString::fromUtf8(payload), &parseError);
+        if (!parseError.isEmpty()) {
+            QMessageBox::critical(this, "Playlist error", parseError);
+            return;
+        }
+        if (loaded.isEmpty()) {
+            QMessageBox::warning(this, "Empty playlist", "The URL returned no valid M3U channels.");
+            return;
+        }
+        loadPlaylist(loaded, url.host());
+    });
+}
+
+void MainWindow::loadPlaylist(const QVector<Channel> &loaded, const QString &name) {
+    if (loaded.isEmpty()) {
+        QMessageBox::warning(this, "Empty playlist", "No valid channels were found in this playlist.");
+        return;
+    }
+    channels_ = loaded;
+    playlistName_ = name;
+    playlistLabel_->setText(playlistName_);
+    groups_->clear();
+    groups_->addItems({"All channels", "Favorites", "Recent"});
+    QStringList groupNames;
+    for (const auto &channel : channels_)
+        if (!channel.group.isEmpty() && !groupNames.contains(channel.group)) groupNames << channel.group;
+    groups_->addItems(groupNames);
+
+    guide_->setRowCount(channels_.size());
+    for (int i = 0; i < channels_.size(); ++i) {
+        const auto &channel = channels_[i];
+        auto *nameItem = new QTableWidgetItem(channel.name);
+        nameItem->setData(Qt::UserRole, channel.group);
+        if (!channel.logo.isEmpty()) nameItem->setToolTip("Logo: " + channel.logo);
+        guide_->setItem(i, 0, nameItem);
+        auto *now = new QTableWidgetItem("Programme information unavailable");
+        now->setForeground(QColor("#8da2c0"));
+        guide_->setItem(i, 1, now);
+        auto *next = new QTableWidgetItem("—");
+        next->setForeground(QColor("#8da2c0"));
+        guide_->setItem(i, 2, next);
+    }
+    groups_->setCurrentRow(0);
     status_->setText(QString("Loaded %1 channels from %2").arg(channels_.size()).arg(playlistName_));
     nowTitle_->setText("Choose a channel");
 }
+
 void MainWindow::filterGroup(int row) {
     const QString group=row>=3 ? groups_->item(row)->text() : QString();
     for(int i=0;i<guide_->rowCount();++i){
