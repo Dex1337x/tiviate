@@ -13,6 +13,7 @@ class QListWidget;
 class QLabel;
 class QTableWidget;
 class QVideoWidget;
+class QPushButton;
 
 struct EpgProgramme {
     qint64 startUtcMs{};
@@ -60,6 +61,7 @@ private:
     QLabel *playlistLabel_{};
     QTableWidget *guide_{};
     QVideoWidget *video_{};
+    QPushButton *playPauseButton_{};
     QMediaPlayer *player_{};
     QAudioOutput *audio_{};
     LibVlcPlayer *vlc_{};
