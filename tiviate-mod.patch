@@ -3788,6 +3788,12 @@ index 86fb574..445103a 100644
 +    private var vlcBroken = false
 +    /** A VLC failure is remembered per link so the next attempt uses Media3. */
 +    private val vlcUnsupported = HashSet<String>()
++    /** Remembers the last player that actually started each channel, across app launches. */
++    private val engineMemory = context.getSharedPreferences("player_engine_memory", Context.MODE_PRIVATE)
++    private fun rememberSuccessfulEngine() {
++        val key = request?.channelKey ?: return
++        if (engineMemory.getString(key, null) != out.name) engineMemory.edit().putString(key, out.name).apply()
++    }
 +    private var freezes = 0
 +    private var lastRendered = -1
 +    private var renderedAtMs = 0L
@@ -3821,6 +3827,7 @@ index 86fb574..445103a 100644
 -            if (request != null && pausedAtMs == null) {
 +            val v = vlc
 +            val l = lite
++            if (request != null && when (out) { Out.MEDIA3 -> p.isPlaying; Out.VLC -> v?.isPlaying == true; Out.LITE -> l?.isPlaying == true }) rememberSuccessfulEngine()
 +            if (request != null && pausedAtMs == null && liteNow && l != null) {
 +                val now = SystemClock.elapsedRealtime()
 +                reconnector.onSample(now, l.isPlaying, _state.value.isBuffering, l.positionMs())
@@ -3944,7 +3951,9 @@ index 86fb574..445103a 100644
 +    private fun wantedOut(): Out {
 +        val r = request
 +        if (r?.drm != null) return Out.MEDIA3 // only Media3 plays DRM
-+        return when (settings.player) {
++        val remembered = r?.channelKey?.let { engineMemory.getString(it, null) }
++            ?.let { runCatching { app.tiviate.data.PlayerChoice.valueOf(it) }.getOrNull() } ?: settings.player
++        return when (remembered) {
 +            app.tiviate.data.PlayerChoice.MEDIA3 -> Out.MEDIA3
 +            app.tiviate.data.PlayerChoice.VLC -> if (vlcBroken || (r != null && r.url in vlcUnsupported)) Out.MEDIA3 else Out.VLC
 +            app.tiviate.data.PlayerChoice.LITE -> when {
