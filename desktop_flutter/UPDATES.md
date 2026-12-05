@@ -33,36 +33,42 @@ Linux x86-64 AppImage, creates a signed manifest, and publishes both binaries,
 the manifest and its detached signature. The updater accepts only
 `desktop-vX.Y.Z` tags and the expected Tiviate artifact filenames.
 
-## One-time signing configuration
+## One-time signing identity provisioning
 
-The updater verifies the release manifest with Ed25519 before trusting the
-artifact metadata. The private key must never be committed to the repository.
+The release signer uses one long-lived Ed25519 key. The public key is embedded
+in the application; the encrypted private key is used only by the protected
+GitHub release environment. Do not generate a fresh key for each build: users
+would reject updates signed by a different key.
 
-Create an encrypted Ed25519 private key locally:
-
-```sh
-openssl genpkey -algorithm ED25519 -aes-256-cbc -pass pass:'CHOOSE-A-LONG-UNIQUE-PASSPHRASE' -out tiviate-update-private.pem
-```
-
-Derive the public key (32 raw bytes, Base64) and encode the encrypted private
-key for GitHub Actions:
+Generate the key pair on a trusted Windows or Linux machine:
 
 ```sh
-openssl pkey -in tiviate-update-private.pem -passin pass:'CHOOSE-A-LONG-UNIQUE-PASSPHRASE' -pubout -outform DER | tail -c 32 | base64 -w0
-base64 -w0 tiviate-update-private.pem
+python desktop_flutter/provision_update_signing.py
 ```
 
-Configure these repository settings:
+The script requires OpenSSL and prompts for a strong passphrase (at least 20
+characters). It generates an encrypted private key locally and writes protected
+files under `~/.tiviate-update-signing`:
 
-- Repository **Variable** `UPDATE_MANIFEST_PUBLIC_KEY`: the first command's
-  Base64 output.
-- Protected **release environment Secret** `UPDATE_MANIFEST_PRIVATE_KEY_BASE64`:
-  the second command's Base64 output.
-- Protected **release environment Secret** `UPDATE_MANIFEST_PRIVATE_KEY_PASSWORD`:
-  the passphrase used when creating the key.
+- `UPDATE_MANIFEST_PUBLIC_KEY.txt` — public key; configure as the repository
+  Actions variable `UPDATE_MANIFEST_PUBLIC_KEY`.
+- `UPDATE_MANIFEST_PRIVATE_KEY_BASE64.txt` — encrypted private key encoded as
+  Base64; configure as the `release` environment secret
+  `UPDATE_MANIFEST_PRIVATE_KEY_BASE64`.
+- The passphrase you chose — configure as the `release` environment secret
+  `UPDATE_MANIFEST_PRIVATE_KEY_PASSWORD`.
+- `tiviate-update-ed25519-private.pem` — encrypted private key; retain a
+  secure offline backup.
 
-The workflow checks that the public and private keys match before publishing.
-Keep a secure offline backup of the private key. If it is lost, existing
+The script refuses to overwrite an existing non-empty key directory. It does
+not upload keys, print private key material, or place secrets in the repository.
+Copy each value directly into the named GitHub setting. Restrict who can approve
+and run the `release` environment. The workflow verifies that the private and
+public keys match before signing any release.
+
+**Never commit, email, or upload the private PEM or Base64 private-key file to
+the repository.** Anyone who obtains the private key and its passphrase can
+sign malicious updates. Keep an offline backup. If the key is lost, existing
 installations cannot verify future update manifests unless a trusted key
 rotation mechanism is shipped first.
 
