@@ -30,6 +30,7 @@
 #include <QXmlStreamReader>
 #include <QSettings>
 #include <QMenu>
+#include <QSlider>
 #include <functional>
 #include <memory>
 #include <algorithm>
@@ -131,7 +132,30 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     auto *split = new QSplitter(Qt::Vertical,content);
     auto *preview = new QFrame(content);
     auto *previewLayout = new QHBoxLayout(preview); previewLayout->setContentsMargins(0,0,0,0); previewLayout->setSpacing(16);
-    video_ = new QVideoWidget(preview); video_->setMinimumHeight(190); video_->setMaximumHeight(270);
+    auto *videoPanel = new QWidget(preview);
+    auto *videoLayout = new QVBoxLayout(videoPanel);
+    videoLayout->setContentsMargins(0,0,0,0);
+    videoLayout->setSpacing(8);
+    video_ = new QVideoWidget(videoPanel);
+    video_->setMinimumHeight(190);
+    video_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    auto *controls = new QHBoxLayout;
+    auto *playPause = new QPushButton("▶  Play / Pause", videoPanel);
+    auto *stopPlayback = new QPushButton("■  Stop", videoPanel);
+    auto *mute = new QPushButton("Mute", videoPanel);
+    auto *volume = new QSlider(Qt::Horizontal, videoPanel);
+    volume->setRange(0,100);
+    volume->setValue(100);
+    volume->setMaximumWidth(150);
+    controls->addWidget(playPause);
+    controls->addWidget(stopPlayback);
+    controls->addSpacing(8);
+    controls->addWidget(mute);
+    controls->addWidget(new QLabel("Volume", videoPanel));
+    controls->addWidget(volume);
+    controls->addStretch();
+    videoLayout->addWidget(video_,1);
+    videoLayout->addLayout(controls);
     auto *nowPanel = new QFrame(preview); nowPanel->setStyleSheet("QFrame{background:#0b1220;border:1px solid #1e2a44;border-radius:12px;}");
     auto *nowLayout = new QVBoxLayout(nowPanel); nowLayout->setContentsMargins(18,16,18,16);
     auto *live = new QLabel("●  NOW PLAYING",nowPanel); live->setStyleSheet("color:#3ddc84;font-weight:700;");
@@ -139,7 +163,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     nowTitle_->setWordWrap(true);
     auto *hint = new QLabel("Select a channel in the guide to start watching.",nowPanel); hint->setObjectName("muted"); hint->setWordWrap(true);
     nowLayout->addWidget(live); nowLayout->addSpacing(8); nowLayout->addWidget(nowTitle_); nowLayout->addWidget(hint); nowLayout->addStretch();
-    previewLayout->addWidget(video_,2); previewLayout->addWidget(nowPanel,1);
+    previewLayout->addWidget(videoPanel,2); previewLayout->addWidget(nowPanel,1);
     split->addWidget(preview);
 
     auto *guidePanel = new QWidget(content);
@@ -176,6 +200,20 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     audio_ = new QAudioOutput(this);
     player_->setAudioOutput(audio_);
     player_->setVideoOutput(video_);
+    audio_->setVolume(1.0);
+    connect(playPause,&QPushButton::clicked,this,[this]{
+        if(player_->playbackState()==QMediaPlayer::PlayingState) player_->pause();
+        else player_->play();
+    });
+    connect(stopPlayback,&QPushButton::clicked,player_,&QMediaPlayer::stop);
+    connect(mute,&QPushButton::clicked,this,[this,audio_,mute]{
+        audio_->setMuted(!audio_->isMuted());
+        mute->setText(audio_->isMuted() ? "Unmute" : "Mute");
+    });
+    connect(volume,&QSlider::valueChanged,audio_,[this](int value){audio_->setVolume(value/100.0);});
+    connect(player_,&QMediaPlayer::playbackStateChanged,this,[playPause](QMediaPlayer::PlaybackState state){
+        playPause->setText(state==QMediaPlayer::PlayingState ? "Ⅱ  Pause" : "▶  Play");
+    });
 
     connect(import,&QPushButton::clicked,this,&MainWindow::importPlaylist);
     connect(guide_,&QTableWidget::cellDoubleClicked,this,[this](int row,int){playSelected(row);});
