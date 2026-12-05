@@ -1,4 +1,4 @@
-# Viviate Desktop — feature parity roadmap
+# Tiviate Desktop — feature parity roadmap
 
 This roadmap uses the Android Tiviate feature set in the repository's `main`
 branch as the reference. The desktop client should bring over as much of the
@@ -65,7 +65,7 @@ player-options experience:
 - Live pause/time-shift where the stream supports it, go-to-live, catch-up/archive,
   sleep timer and resilient auto-reconnect with clear recovery choices.
 - Automatic stream-format fallback and per-channel remembered playback choices.
-- Keep the player embedded in Viviate; do not launch external player or console
+- Keep the player embedded in Tiviate; do not launch external player or console
   windows for normal playback.
 
 ## P1 — EPG browsing and library
@@ -106,11 +106,11 @@ player-options experience:
 ## Network and VPN
 
 The Android feature list in this repository does **not** document a bundled VPN
-service. Viviate Desktop should not pretend to provide a VPN without an actual VPN
+service. Tiviate Desktop should not pretend to provide a VPN without an actual VPN
 provider, servers, credentials and a supported client protocol.
 
 - Windows and Linux must work correctly when the operating system is already
-  connected to a VPN; Viviate should use the system network route normally.
+  connected to a VPN; Tiviate should use the system network route normally.
 - Add network diagnostics that make it easier to tell DNS, routing, proxy,
   TLS/certificate and provider-side failures apart.
 - Evaluate configurable HTTP and SOCKS5 proxy support (global and/or per source),
@@ -123,7 +123,7 @@ provider, servers, credentials and a supported client protocol.
 
 A feature is complete only when it has:
 
-1. A working UI in Viviate (not just a setting stored but ignored).
+1. A working UI in Tiviate (not just a setting stored but ignored).
 2. Persistent settings and sensible defaults.
 3. Automated tests for parsing, matching, state and edge cases.
 4. Windows and Linux builds passing.
