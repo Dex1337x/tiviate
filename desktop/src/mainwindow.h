@@ -69,6 +69,7 @@ private:
     QString xtreamUsername_;
     QString xtreamPassword_;
     QHash<QString, QStringList> epgChannelAliases_;
+    QString epgUrl_;
     QNetworkAccessManager *network_{};
     QString stalkerPortal_;
     QString stalkerMac_;
