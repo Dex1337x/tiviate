@@ -1060,7 +1060,7 @@ void MainWindow::parseEpg(const QByteArray &payload) {
     QXmlStreamReader xml(payload);
     QHash<QString, QVector<EpgProgramme>> parsed;
     QHash<QString, QStringList> aliases;
-    const QRegularExpression datePattern("^(\\\\d{14})(?:\\\\s*([+-])(\\\\d{2})(\\\\d{2}))?");
+    const QRegularExpression datePattern("^(\\d{14})(?:\\s*([+-])(\\d{2})(\\d{2}))?");
     auto parseTime = [&datePattern](const QString &text) -> qint64 {
         const auto match = datePattern.match(text.trimmed());
         if (!match.hasMatch()) return 0;
