@@ -109,12 +109,19 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     const QStringList navItems = {"◉","▤","⌕","▣","⚙"};
     const QStringList navTips = {"Live TV","Movies & Series","Search","Recordings","Settings"};
     for (int i=0;i<navItems.size();++i) {
-        auto *b = new QToolButton(rail); b->setText(navItems[i]); b->setToolTip(navTips[i]); b->setFixedSize(58,52);
-        b->setStyleSheet(i==0 ? "QToolButton{background:#123342;color:#16d9e3;font-size:21px;}" : "QToolButton{font-size:21px;}");
+        auto *b = new QToolButton(rail);
+        b->setText(navItems[i] + "\\n" + navTips[i]);
+        b->setToolTip(navTips[i]);
+        b->setAccessibleName(navTips[i]);
+        b->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+        b->setFixedSize(68,62);
+        b->setFocusPolicy(Qt::StrongFocus);
+        b->setStyleSheet(i==0 ? "QToolButton{background:#123342;color:#16d9e3;font-size:12px;}" : "QToolButton{font-size:12px;}");
         railLayout->addWidget(b);
         if(i==0) b->setChecked(true);
         if(i==0) connect(b,&QToolButton::clicked,this,[this]{status_->setText("Live TV guide");});
-        else connect(b,&QToolButton::clicked,this,[this,tip=navTips[i]]{status_->setText(tip+" is part of the desktop roadmap.");});
+        else if(i==1) connect(b,&QToolButton::clicked,this,&MainWindow::showVodBrowser);
+        else connect(b,&QToolButton::clicked,this,[this,tip=navTips[i]]{status_->setText(tip+" is not implemented yet.");});
     }
     railLayout->addStretch();
     auto *groupsFrame = new QFrame(root); groupsFrame->setObjectName("groups"); groupsFrame->setFixedWidth(232);
@@ -290,7 +297,10 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     connect(openShortcut, &QShortcut::activated, this, &MainWindow::importPlaylist);
     auto *playShortcut = new QShortcut(QKeySequence(Qt::Key_Space), this);
     connect(playShortcut, &QShortcut::activated, this, [this] {
-        if (player_->playbackState() == QMediaPlayer::PlayingState) {
+        if (vlc_ && vlc_->available() && vlcActive_) {
+            if (vlcPaused_) { vlc_->resume(); vlcPaused_ = false; }
+            else { vlc_->pause(); vlcPaused_ = true; }
+        } else if (player_->playbackState() == QMediaPlayer::PlayingState) {
             player_->pause();
         } else if (player_->playbackState() == QMediaPlayer::PausedState) {
             player_->play();
@@ -331,6 +341,8 @@ MainWindow::~MainWindow() {
     QSettings settings;
     settings.setValue("desktop/windowGeometry", saveGeometry());
     settings.sync();
+    delete vlc_;
+    vlc_ = nullptr;
 }
 
 void MainWindow::importPlaylist() {
@@ -473,6 +485,9 @@ void MainWindow::importXtream() {
             QMessageBox::warning(this, "Xtream login rejected", "The provider did not authorize these credentials.");
             return;
         }
+        xtreamServer_ = server;
+        xtreamUsername_ = username;
+        xtreamPassword_ = password;
         QStringList formats;
         for (const auto &value : userInfo.value("allowed_output_formats").toArray())
             formats << value.toString().toLower();
