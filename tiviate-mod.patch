@@ -3370,7 +3370,7 @@ index 9d14c7a..5769c3e 100644
          activePlaylistId = p[ACTIVE_PLAYLIST],
          bufferPreset = BufferPreset.fromStored(p[BUFFER]),
          preferSoftwareDecoder = p[SOFTWARE_DECODER] ?: false,
-+        player = enumOr(p[MOD_PLAYER], PlayerChoice.LITE),
++        player = enumOr(p[MOD_PLAYER], PlayerChoice.VLC),
 +        simpleMode = p[MOD_SIMPLE] ?: false,
 +        simpleSize = enumOr(p[MOD_SIMPLE_SIZE], SimpleSize.MEDIUM),
 +        simpleBannerSec = p[MOD_SIMPLE_BANNER] ?: 4,
