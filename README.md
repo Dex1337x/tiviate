@@ -2,16 +2,16 @@
 
 # Tiviate
 
-**A fast, modern live-TV player for Android TV, Fire TV, phones and tablets — for your own IPTV subscription.**
+**A modified Android TV and mobile IPTV player built on Tiviate, with alternate playback engines, VPN integration and extra account tools.**
 
-Free and open-source IPTV player · a TiviMate alternative where every feature is free
+Community modification of [Tiviate](https://github.com/Amitk2108/tiviate) · original project features remain credited to upstream
 
 TV, phone and tablet · remote and touch · M3U links · Xtream Codes · Stalker portals · full TV guide · 41 languages · every feature free
 
-[![GitHub stars](https://img.shields.io/github/stars/Amitk2108/tiviate?style=flat&logo=github&label=stars&color=yellow)](https://github.com/Amitk2108/tiviate/stargazers)
-[![Downloads](https://img.shields.io/github/downloads/Amitk2108/tiviate/total?label=downloads&color=brightgreen)](https://github.com/Amitk2108/tiviate/releases)
-[![Latest release](https://img.shields.io/github/v/release/Amitk2108/tiviate?label=latest&color=blue)](https://github.com/Amitk2108/tiviate/releases/latest)
-[![Forks](https://img.shields.io/github/forks/Amitk2108/tiviate?style=flat&label=forks)](https://github.com/Amitk2108/tiviate/network/members)
+[![GitHub stars](https://img.shields.io/github/stars/Dex1337x/tiviate?style=flat&logo=github&label=stars&color=yellow)](https://github.com/Dex1337x/tiviate/stargazers)
+[![Downloads](https://img.shields.io/github/downloads/Dex1337x/tiviate/total?label=downloads&color=brightgreen)](https://github.com/Dex1337x/tiviate/releases)
+[![Latest release](https://img.shields.io/github/v/release/Dex1337x/tiviate?label=latest&color=blue)](https://github.com/Dex1337x/tiviate/releases/latest)
+[![Forks](https://img.shields.io/github/forks/Dex1337x/tiviate?style=flat&label=forks)](https://github.com/Dex1337x/tiviate/network/members)
 [![Licence: GPL-3.0](https://img.shields.io/badge/licence-GPL--3.0-blue.svg)](LICENSE)
 ![Platform: Android TV · Fire TV · Phone · Tablet](https://img.shields.io/badge/platform-Android%20TV%20%C2%B7%20Fire%20TV%20%C2%B7%20Phone%20%C2%B7%20Tablet-3ddc84.svg)
 ![Min Android 7.0](https://img.shields.io/badge/Android-7.0%2B-informational.svg)
@@ -25,7 +25,7 @@ others find it.
 
 **▶ [Watch Tiviate in 60 seconds](https://amitk2108.github.io/tiviate/video/tiviate-launch.mp4)**
 
-[Website](https://amitk2108.github.io/tiviate/) · [Download](#-download) · [Features](#-features) · [Screenshots](#-screenshots) · [Remote control](#-remote-control) · [Build](#-building-from-source) · [Community](#-community) · [Support](#-support-tiviate) · [Contributing](CONTRIBUTING.md) · [Legal](#%EF%B8%8F-legal)
+[Upstream project](https://github.com/Amitk2108/tiviate) · [Download](#-download) · [Features](#-features) · [Screenshots](#-screenshots) · [Remote control](#-remote-control) · [Build](#-building-from-source) · [Community](#-community) · [Support](#-support-tiviate) · [Contributing](CONTRIBUTING.md) · [Legal](#%EF%B8%8F-legal)
 
 </div>
 
