@@ -37,8 +37,16 @@ jobs:
           New-Item -ItemType Directory -Force publish | Out-Null
           Copy-Item build/Release/tiviate-desktop.exe publish/
           windeployqt --release --qmldir desktop publish/tiviate-desktop.exe
-      - name: Install Inno Setup
-        run: choco install innosetup --yes --no-progress
+      - name: Install Inno Setup and VLC runtime
+        run: choco install innosetup vlc --yes --no-progress
+      - name: Bundle libVLC runtime
+        shell: pwsh
+        run: |
+          $vlc = Join-Path $env:ProgramFiles "VideoLAN/VLC"
+          if (!(Test-Path "$vlc/libvlc.dll")) { throw "libvlc.dll was not found after installing VLC." }
+          Copy-Item "$vlc/libvlc.dll" publish/
+          Copy-Item "$vlc/libvlccore.dll" publish/
+          Copy-Item "$vlc/plugins" publish/ -Recurse
       - name: Build installer
         run: iscc desktop/installer/tiviate.iss
       - name: Build portable ZIP
