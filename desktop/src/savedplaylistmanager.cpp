@@ -4,7 +4,7 @@
 #include <QFileInfo>
 #include <QUrl>
 #include <QUrlQuery>
-#include <QRegularExpression>
+#include <utility>
 #include <QLineEdit>
 #include <QInputDialog>
 #include <QJsonArray>
