@@ -160,12 +160,12 @@ def main() -> None:
     # existing settings blob, preserving backwards compatibility and cloud sync.
     replace(
         "lib/sources/source_config.dart",
-        "  /// Extra XMLTV guide URLs, one per line in \`fields['epgUrls']\`.",
+        "  /// Extra XMLTV guide URLs, one per line in `fields['epgUrls']`.",
         """  /// Whether to ingest the provider/playlist-owned guide. Defaults to true
   /// for old configs; user-added XMLTV guides are independent of this switch.
   bool get useBuiltInEpg => settings['useBuiltInEpg'] != false;
 
-  /// Extra XMLTV guide URLs, one per line in \`fields['epgUrls']\`.""",
+  /// Extra XMLTV guide URLs, one per line in `fields['epgUrls']`.""",
     )
     replace(
         "lib/sources/source_config.dart",
