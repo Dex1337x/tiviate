@@ -2,9 +2,9 @@
 
 The replacement desktop client is being built from the cross-platform Flutter + libmpv
 codebase in [GCHOfficial/iptvs](https://github.com/GCHOfficial/iptvs), pinned as a
-Git submodule at `upstream`.
+Git submodule at upstream.
 
-This is deliberately separate from the existing Qt prototype in `desktop/`.
+This is deliberately separate from the existing Qt prototype in desktop/.
 The new client targets **Windows and Linux only**. Do not change Android sources,
 manifests, workflows, or release configuration as part of this desktop migration.
 
@@ -20,9 +20,10 @@ Tiviate must feel and behave like a finished desktop application:
 - Use the native playback engine as an embedded library (libmpv/media_kit) inside
   the app process where supported. FFmpeg components may be used internally by the
   playback engine, but must never appear as a user-facing window.
-- Package the required runtime libraries with the Windows build. On Linux, provide
-  a self-contained application bundle where licensing and platform dependencies
-  allow it; clearly document any unavoidable system runtime dependency.
+- Package required runtime libraries with the Windows build. On Linux, provide
+  installable packages and a self-contained application bundle where platform
+  licensing and dependencies allow; clearly document unavoidable system runtime
+  dependencies.
 - Launching Tiviate from its desktop shortcut or application launcher must open the
   app directly, without requiring the user to open a terminal or install a separate
   media player.
@@ -35,6 +36,23 @@ Tiviate must feel and behave like a finished desktop application:
 These are acceptance requirements, not claims that the current migration foundation
 already satisfies them. Verify them on clean Windows and Linux machines before
 calling the desktop app finished.
+
+## Installers and packages
+
+The intended release formats are:
+
+- **Windows:** per-user Tiviate-Setup versioned EXE installer, plus a portable ZIP.
+  The installer creates Start Menu shortcuts, supports uninstall and does not
+  require administrator rights by default.
+- **Debian/Ubuntu Linux:** a .deb package installing Tiviate under /opt/tiviate,
+  adding an application-menu entry and command launcher, and declaring native
+  runtime dependencies.
+- **Other Linux distributions:** an AppImage intended to run without a traditional
+  package installation.
+
+A Flatpak package is not yet part of the verified build output. It remains a
+separate packaging target and must pass install, launch, playback and removal tests
+before being advertised as supported.
 
 ## Feature parity
 
@@ -54,13 +72,19 @@ The desktop integration applies the Tiviate name consistently to the Flutter
 application title, home-screen wordmark, Windows executable/product metadata,
 and Linux window/launcher metadata. The existing purple accent and play-mark
 launcher artwork are retained as the initial visual identity. The patch is kept
-in `apply_branding.py` and runs after the upstream submodule is checked out in
+in apply_branding.py and runs after the upstream submodule is checked out in
 all desktop CI jobs; this avoids editing or forking the upstream submodule and
 does not touch Android sources.
 
 ## Automatic desktop updates
 
-Windows portable builds and Linux AppImages include a signed in-app updater. It checks for new desktop releases at startup (at most once every six hours), verifies the signed manifest and downloaded SHA-256, then offers a one-click install and restart. Linux in-app installation requires the AppImage format; other Linux packaging falls back to the release page. The signing identity can be generated locally with `provision_update_signing.py`; see [UPDATES.md](UPDATES.md) for secure provisioning and release instructions.
+Windows builds use the signed in-app updater with the portable ZIP payload. Linux
+AppImages can update themselves using the signed updater. Debian/Ubuntu .deb
+installations are updated by installing a newer package; the AppImage updater must
+not replace distro-managed files. The updater checks at startup (at most once
+every six hours), verifies the signed manifest and downloaded SHA-256, then offers
+a one-click install and restart where supported. See UPDATES.md for the signing
+process and release instructions.
 
 ## Why this foundation
 
@@ -73,25 +97,23 @@ than extending the current Qt Multimedia/libVLC split.
 
 Clone with submodules:
 
-```sh
-git clone --recurse-submodules https://github.com/Dex1337x/tiviate.git
-```
+    git clone --recurse-submodules https://github.com/Dex1337x/tiviate.git
 
 If already cloned:
 
-```sh
-git submodule update --init --recursive
-```
+    git submodule update --init --recursive
 
 The upstream is GPL-3.0. Its copyright and licence notices are retained. Tiviate
-changes will be maintained as a separate desktop integration layer and the upstream
-revision is pinned so updates are deliberate and reviewable.
+changes will be maintained as a separate desktop integration layer and the
+upstream revision is pinned so updates are deliberate and reviewable.
 
 ## Status
 
-This is the migration foundation, not a release build. The desktop feature parity
-backlog is documented in FEATURE_PARITY.md. Branding is now applied by the desktop
-build workflow; next steps are to implement the settings/EPG backlog, review
-desktop-only provider behaviour, run Windows/Linux CI builds, and test playback
-against representative authorised streams.
-No Android code is changed and no release is published by this workflow.
+This is the migration foundation, not a release build. Windows Setup and Linux
+package definitions are wired into the CI/release workflows; those workflows
+still need successful packaging runs and clean-machine installation testing.
+The desktop feature parity backlog is documented in FEATURE_PARITY.md. Branding
+is applied by the desktop build workflow; provider/EPG, settings, playback and
+library parity work remains in progress.
+
+No Android code is changed and no release is published by ordinary branch builds.
