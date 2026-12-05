@@ -1,4 +1,5 @@
 #include "mainwindow.h"
+#include "vodbrowser.h"
 #include <QDateTime>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -33,6 +34,10 @@
 #include <QKeySequence>
 #include <QMenu>
 #include <QSlider>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QShortcut>
+#include <QScrollArea>
 #include <functional>
 #include <memory>
 #include <algorithm>
@@ -130,8 +135,11 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     contentLayout->setContentsMargins(22,18,22,18); contentLayout->setSpacing(14);
     auto *titleRow = new QHBoxLayout;
     auto *title = new QLabel("TV Guide",content); title->setObjectName("sectionTitle");
-    auto *search = new QLineEdit(content); search->setPlaceholderText("Search channels…"); search->setMaximumWidth(280);
-    titleRow->addWidget(title); titleRow->addStretch(); titleRow->addWidget(search);
+    auto *vodButton = new QPushButton("Movies & Series", content);
+    auto *epgButton = new QPushButton("Full EPG", content);
+    auto *search = new QLineEdit(content); search->setPlaceholderText("Search channels…"); search->setMaximumWidth(230);
+    titleRow->addWidget(title); titleRow->addStretch();
+    titleRow->addWidget(vodButton); titleRow->addWidget(epgButton); titleRow->addWidget(search);
     contentLayout->addLayout(titleRow);
 
     auto *split = new QSplitter(Qt::Vertical,content);
@@ -148,6 +156,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     auto *playPause = new QPushButton("▶  Play / Pause", videoPanel);
     auto *stopPlayback = new QPushButton("■  Stop", videoPanel);
     auto *mute = new QPushButton("Mute", videoPanel);
+    auto *fullscreen = new QPushButton("Fullscreen", videoPanel);
     auto *volume = new QSlider(Qt::Horizontal, videoPanel);
     volume->setRange(0,100);
     volume->setValue(100);
@@ -156,6 +165,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     controls->addWidget(stopPlayback);
     controls->addSpacing(8);
     controls->addWidget(mute);
+    controls->addWidget(fullscreen);
     controls->addWidget(new QLabel("Volume", videoPanel));
     controls->addWidget(volume);
     controls->addStretch();
@@ -203,24 +213,56 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     network_ = new QNetworkAccessManager(this);
     player_ = new QMediaPlayer(this);
     audio_ = new QAudioOutput(this);
+    vlc_ = new LibVlcPlayer();
+    if (vlc_->available()) {
+        vlc_->setVideoWidget(video_);
+        status_->setText("libVLC playback backend ready.");
+    } else {
+        status_->setText("Qt Multimedia playback active. Install VLC/libVLC to enable the libVLC backend.");
+    }
     player_->setAudioOutput(audio_);
     player_->setVideoOutput(video_);
     audio_->setVolume(1.0);
     connect(playPause,&QPushButton::clicked,this,[this]{
-        if(player_->playbackState()==QMediaPlayer::PlayingState) player_->pause();
+        if (vlc_ && vlc_->available()) {
+            if (vlcPaused_) { vlc_->resume(); vlcPaused_ = false; playPause->setText("Ⅱ  Pause"); }
+            else if (vlcActive_) { vlc_->pause(); vlcPaused_ = true; playPause->setText("▶  Play"); }
+            else if (guide_->currentRow() >= 0) playSelected(guide_->currentRow());
+        } else if(player_->playbackState()==QMediaPlayer::PlayingState) player_->pause();
         else player_->play();
     });
-    connect(stopPlayback,&QPushButton::clicked,player_,&QMediaPlayer::stop);
+    connect(stopPlayback,&QPushButton::clicked,this,[this,playPause]{
+        player_->stop();
+        if (vlc_ && vlc_->available()) vlc_->stop();
+        vlcActive_ = false; vlcPaused_ = false;
+        playPause->setText("▶  Play");
+    });
+    connect(fullscreen,&QPushButton::clicked,this,[this]{
+        if (isFullScreen()) showNormal(); else showFullScreen();
+    });
+    connect(vodButton,&QPushButton::clicked,this,&MainWindow::showVodBrowser);
+    connect(epgButton,&QPushButton::clicked,this,&MainWindow::showFullEpg);
     connect(mute,&QPushButton::clicked,this,[this,mute]{
         audio_->setMuted(!audio_->isMuted());
+        if (vlc_ && vlc_->available()) vlc_->setMuted(audio_->isMuted());
         mute->setText(audio_->isMuted() ? "Unmute" : "Mute");
     });
-    connect(volume,&QSlider::valueChanged,audio_,[this](int value){audio_->setVolume(value/100.0);});
+    connect(volume,&QSlider::valueChanged,this,[this](int value){
+        audio_->setVolume(value/100.0);
+        if (vlc_ && vlc_->available()) vlc_->setVolume(value);
+    });
     connect(player_,&QMediaPlayer::playbackStateChanged,this,[playPause](QMediaPlayer::PlaybackState state){
         playPause->setText(state==QMediaPlayer::PlayingState ? "Ⅱ  Pause" : "▶  Play");
     });
 
     connect(import,&QPushButton::clicked,this,&MainWindow::importPlaylist);
+    // Keep every primary action reachable by mouse, keyboard and focus-based controller navigation.
+    for (QWidget *widget : {static_cast<QWidget *>(vodButton), static_cast<QWidget *>(epgButton),
+                            static_cast<QWidget *>(import), static_cast<QWidget *>(fullscreen),
+                            static_cast<QWidget *>(playPause), static_cast<QWidget *>(stopPlayback),
+                            static_cast<QWidget *>(mute)}) {
+        widget->setFocusPolicy(Qt::StrongFocus);
+    }
     connect(guide_,&QTableWidget::cellDoubleClicked,this,[this](int row,int){playSelected(row);});
     connect(guide_,&QTableWidget::customContextMenuRequested,this,[this](const QPoint &point){
         const int row = guide_->rowAt(point.y());
@@ -268,6 +310,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     auto *muteShortcut = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_M), this);
     connect(muteShortcut, &QShortcut::activated, this, [this, mute] {
         audio_->setMuted(!audio_->isMuted());
+        if (vlc_ && vlc_->available()) vlc_->setMuted(audio_->isMuted());
         mute->setText(audio_->isMuted() ? "Unmute" : "Mute");
     });
 
@@ -900,8 +943,16 @@ void MainWindow::playSelected(int row) {
         playResolvedStalker(channel.stalkerCommand, row);
         return;
     }
-    player_->setSource(QUrl(channel.url)); player_->play();
-    status_->setText("Opening: "+channel.name);
+    if (vlc_ && vlc_->available()) {
+        player_->stop();
+        vlcActive_ = vlc_->play(channel.url);
+        vlcPaused_ = false;
+        if (!vlcActive_) status_->setText("libVLC playback failed: " + vlc_->errorString());
+        else status_->setText("Opening with libVLC: " + channel.name);
+    } else {
+        player_->setSource(QUrl(channel.url)); player_->play();
+        status_->setText("Opening: "+channel.name);
+    }
 }
 
 void MainWindow::playResolvedStalker(const QString &command, int row) {
@@ -947,8 +998,16 @@ void MainWindow::playResolvedStalker(const QString &command, int row) {
             QMessageBox::warning(this, "Playback link unavailable", ok ? "The portal did not return a playable URL." : errorText);
             return;
         }
-        player_->setSource(QUrl(stream));
-        player_->play();
-        status_->setText("Opening: " + channels_.value(row).name);
+        if (vlc_ && vlc_->available()) {
+            player_->stop();
+            vlcActive_ = vlc_->play(stream);
+            vlcPaused_ = false;
+            status_->setText(vlcActive_ ? "Opening with libVLC: " + channels_.value(row).name
+                                        : "libVLC playback failed: " + vlc_->errorString());
+        } else {
+            player_->setSource(QUrl(stream));
+            player_->play();
+            status_->setText("Opening: " + channels_.value(row).name);
+        }
     });
 }
