@@ -3,7 +3,6 @@
 #define AppName "Tiviate"
 #define AppPublisher "Tiviate"
 #define AppExeName "tiviate.exe"
-#define AppIconFile "..\\..\\upstream\\windows\\runner\\resources\\app_icon.ico"
 #ifndef AppVersion
   #define AppVersion "1.0.0"
 #endif
@@ -26,7 +25,6 @@ OutputBaseFilename=Tiviate-Setup-{#AppVersion}-x64
 ArchitecturesInstallIn64BitMode=x64
 ArchitecturesAllowed=x64
 UninstallDisplayIcon={app}\\{#AppExeName}
-SetupIconFile={#AppIconFile}
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
