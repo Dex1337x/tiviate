@@ -156,8 +156,8 @@ def main() -> None:
 
 
     # Provider/playlist EPG can be disabled per source without disabling
-    # user-added XMLTV top-up guides. The preference lives in SourceConfig's
-    # existing settings blob, so it remains backward-compatible and syncable.
+    # user-added XMLTV top-up guides. This preference lives in SourceConfig's
+    # existing settings blob, preserving backwards compatibility and cloud sync.
     replace(
         "lib/sources/source_config.dart",
         "  /// Extra XMLTV guide URLs, one per line in \`fields['epgUrls']\`.",
@@ -169,32 +169,29 @@ def main() -> None:
     )
     replace(
         "lib/sources/source_config.dart",
-        "          extraEpgUrls: extraEpgUrls,",
-        "          extraEpgUrls: extraEpgUrls,\\n          useBuiltInEpg: useBuiltInEpg,",
-        1,
-    )
-    # The first extraEpgUrls occurrence above is Stalker. Apply the same
-    # constructor argument to Xtream and M3U separately.
-    replace(
-        "lib/sources/source_config.dart",
-        "          extraEpgUrls: extraEpgUrls,\\n          playlistExpiryHint:",
-        "          extraEpgUrls: extraEpgUrls,\\n          useBuiltInEpg: useBuiltInEpg,\\n          playlistExpiryHint:",
+        "          mac: fields['mac']!,\n          extraEpgUrls: extraEpgUrls,",
+        "          mac: fields['mac']!,\n          extraEpgUrls: extraEpgUrls,\n          useBuiltInEpg: useBuiltInEpg,",
     )
     replace(
         "lib/sources/source_config.dart",
-        "          epgUrl: _opt('epgUrl'),\\n          extraEpgUrls: extraEpgUrls,",
-        "          epgUrl: _opt('epgUrl'),\\n          extraEpgUrls: extraEpgUrls,\\n          useBuiltInEpg: useBuiltInEpg,",
+        "          extraEpgUrls: extraEpgUrls,\n          playlistExpiryHint:",
+        "          extraEpgUrls: extraEpgUrls,\n          useBuiltInEpg: useBuiltInEpg,\n          playlistExpiryHint:",
+    )
+    replace(
+        "lib/sources/source_config.dart",
+        "          epgUrl: _opt('epgUrl'),\n          extraEpgUrls: extraEpgUrls,",
+        "          epgUrl: _opt('epgUrl'),\n          extraEpgUrls: extraEpgUrls,\n          useBuiltInEpg: useBuiltInEpg,",
     )
 
     replace(
         "lib/sources/m3u_source.dart",
-        "  final String? epgUrl;\\n",
-        "  final String? epgUrl;\\n\\n  /// Whether the playlist's own EPG URL/header is used. Extra guides remain active.\\n  final bool useBuiltInEpg;\\n",
+        "  final String? epgUrl;\n",
+        "  final String? epgUrl;\n\n  /// Whether the playlist's own EPG URL/header is used. Extra guides remain active.\n  final bool useBuiltInEpg;\n",
     )
     replace(
         "lib/sources/m3u_source.dart",
-        "    this.epgUrl,\\n    this.extraEpgUrls = const [],",
-        "    this.epgUrl,\\n    this.extraEpgUrls = const [],\\n    this.useBuiltInEpg = true,",
+        "    this.epgUrl,\n    this.extraEpgUrls = const [],",
+        "    this.epgUrl,\n    this.extraEpgUrls = const [],\n    this.useBuiltInEpg = true,",
     )
     replace(
         "lib/sources/m3u_source.dart",
@@ -204,28 +201,28 @@ def main() -> None:
     replace(
         "lib/sources/m3u_source.dart",
         "    final names = epgNameIndexFor(channels, extraCount: urls.length - 1);",
-        "    final names = epgNameIndexFor(\\n      channels,\\n      extraCount: urls.length - (hasPrimary ? 1 : 0),\\n    );",
+        "    final names = epgNameIndexFor(\n      channels,\n      extraCount: urls.length - (hasPrimary ? 1 : 0),\n    );",
     )
 
     replace(
         "lib/sources/xtream_source.dart",
-        "  final List<String> extraEpgUrls;\\n",
-        "  final List<String> extraEpgUrls;\\n\\n  /// Whether the panel's own xmltv.php guide is used. Extra guides remain active.\\n  final bool useBuiltInEpg;\\n",
+        "  final List<String> extraEpgUrls;\n",
+        "  final List<String> extraEpgUrls;\n\n  /// Whether the panel's own xmltv.php guide is used. Extra guides remain active.\n  final bool useBuiltInEpg;\n",
     )
     replace(
         "lib/sources/xtream_source.dart",
-        "    this.extraEpgUrls = const [],\\n    this.catchupTimezone,",
-        "    this.extraEpgUrls = const [],\\n    this.useBuiltInEpg = true,\\n    this.catchupTimezone,",
+        "    this.extraEpgUrls = const [],\n    this.catchupTimezone,",
+        "    this.extraEpgUrls = const [],\n    this.useBuiltInEpg = true,\n    this.catchupTimezone,",
     )
     replace(
         "lib/sources/xtream_source.dart",
-        "    final urls = <String>[\\n      _xmltvUri.toString(),",
-        "    final urls = <String>[\\n      if (useBuiltInEpg) _xmltvUri.toString(),",
+        "    final urls = <String>[\n      _xmltvUri.toString(),",
+        "    final urls = <String>[\n      if (useBuiltInEpg) _xmltvUri.toString(),",
     )
     replace(
         "lib/sources/xtream_source.dart",
         "    final names = epgNameIndexFor(channels, extraCount: urls.length - 1);",
-        "    final names = epgNameIndexFor(\\n      channels,\\n      extraCount: urls.length - (useBuiltInEpg ? 1 : 0),\\n    );",
+        "    final names = epgNameIndexFor(\n      channels,\n      extraCount: urls.length - (useBuiltInEpg ? 1 : 0),\n    );",
     )
     replace(
         "lib/sources/xtream_source.dart",
@@ -235,31 +232,30 @@ def main() -> None:
 
     replace(
         "lib/sources/stalker_source.dart",
-        "  final List<String> extraEpgUrls;\\n",
-        "  final List<String> extraEpgUrls;\\n\\n  /// Whether the portal's own guide is used. Extra XMLTV guides remain active.\\n  final bool useBuiltInEpg;\\n",
+        "  final List<String> extraEpgUrls;\n",
+        "  final List<String> extraEpgUrls;\n\n  /// Whether the portal's own guide is used. Extra XMLTV guides remain active.\n  final bool useBuiltInEpg;\n",
     )
     replace(
         "lib/sources/stalker_source.dart",
-        "    this.extraEpgUrls = const [],\\n    this.profile = MagProfile.mag250,",
-        "    this.extraEpgUrls = const [],\\n    this.useBuiltInEpg = true,\\n    this.profile = MagProfile.mag250,",
+        "    this.extraEpgUrls = const [],\n    this.profile = MagProfile.mag250,",
+        "    this.extraEpgUrls = const [],\n    this.useBuiltInEpg = true,\n    this.profile = MagProfile.mag250,",
     )
     replace(
         "lib/sources/stalker_source.dart",
-        "    final feeds = <EpgGuideFeed>[\\n      EpgGuideFeed(\\n        open: () async* {\\n          yield await _portalEpg();\\n        },\\n      ),\\n    ];",
-        "    final feeds = <EpgGuideFeed>[\\n      if (useBuiltInEpg)\\n        EpgGuideFeed(\\n          open: () async* {\\n            yield await _portalEpg();\\n          },\\n        ),\\n    ];",
+        "    final feeds = <EpgGuideFeed>[\n      EpgGuideFeed(\n        open: () async* {\n          yield await _portalEpg();\n        },\n      ),\n    ];",
+        "    final feeds = <EpgGuideFeed>[\n      if (useBuiltInEpg)\n        EpgGuideFeed(\n          open: () async* {\n            yield await _portalEpg();\n          },\n        ),\n    ];",
     )
     replace(
         "lib/sources/stalker_source.dart",
         "    for (final url in extraEpgUrls.take(kMaxEpgGuides - 1)) {",
-        "    for (final url in extraEpgUrls.take(\\n      kMaxEpgGuides - (useBuiltInEpg ? 1 : 0),\\n    )) {",
+        "    for (final url in extraEpgUrls.take(\n      kMaxEpgGuides - (useBuiltInEpg ? 1 : 0),\n    )) {",
     )
     replace(
         "lib/sources/stalker_source.dart",
         "    if (feeds.length <= 1) return null;",
-        "    if (feeds.isEmpty) return null;\\n    if (useBuiltInEpg && feeds.length == 1) return null;",
+        "    if (feeds.isEmpty) return null;\n    if (useBuiltInEpg && feeds.length == 1) return null;",
     )
 
-    # Expose and persist the preference in per-source settings.
     replace(
         "lib/screens/source_settings_screen.dart",
         "  void _addEpgGuide() {",
@@ -292,7 +288,7 @@ def main() -> None:
     )
     replace(
         "lib/screens/source_settings_screen.dart",
-        "                            if (_builtInGuideLabel != null)\\n                              Padding(",
+        "                            if (_builtInGuideLabel != null)\n                              Padding(",
         """                            if (_builtInGuideLabel != null)
                               SwitchListTile.adaptive(
                                 contentPadding: const EdgeInsets.symmetric(
@@ -316,11 +312,10 @@ def main() -> None:
     )
     replace_all(
         "lib/screens/source_settings_screen.dart",
-        "_builtInGuideLabel == null\\n                                                    ? 0\\n                                                    : 1",
+        "_builtInGuideLabel == null\n                                                    ? 0\n                                                    : 1",
         "_hasBuiltInGuide ? 1 : 0",
     )
 
-    # Cover default, persisted-off and per-provider construction semantics.
     replace(
         "test/source_config_test.dart",
         "    test('build applies persisted catch-up overrides', () {",
