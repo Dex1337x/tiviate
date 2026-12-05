@@ -75,7 +75,8 @@ jobs:
       - name: Package portable Windows build
         shell: pwsh
         run: |
-          Compress-Archive -Path desktop_flutter/upstream/build/windows/x64/runner/Release/* -DestinationPath "tiviate-${{ needs.version.outputs.version }}-windows-x64.zip"
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Compress-Archive -Path desktop_flutter/upstream/build/windows/x64/runner/Release/* -DestinationPath "dist/tiviate-${{ needs.version.outputs.version }}-windows-x64.zip"
       - name: Build Windows installer
         shell: pwsh
         run: |
@@ -85,9 +86,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: tiviate-windows-x64
-          path: |
-            tiviate-${{ needs.version.outputs.version }}-windows-x64.zip
-            dist/Tiviate-Setup-${{ needs.version.outputs.version }}-x64.exe
+          path: dist/*
           if-no-files-found: error
 
   linux:
@@ -108,12 +107,16 @@ jobs:
       - name: Install Linux build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang cmake ninja-build pkg-config dpkg-dev file libgtk-3-dev libmpv-dev mpv libsecret-1-dev libepoxy-dev libcurl4-openssl-dev
+          sudo apt-get install -y clang cmake ninja-build pkg-config dpkg-dev file flatpak flatpak-builder libgtk-3-dev libmpv-dev mpv libsecret-1-dev libepoxy-dev libcurl4-openssl-dev
       - name: Verify update signing public key is configured
         env:
           UPDATE_MANIFEST_PUBLIC_KEY: ${{ vars.UPDATE_MANIFEST_PUBLIC_KEY }}
         run: |
           test -n "$UPDATE_MANIFEST_PUBLIC_KEY" || { echo "::error::Set UPDATE_MANIFEST_PUBLIC_KEY repository variable."; exit 1; }
+      - name: Install Flatpak SDK and runtime
+        run: |
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user --noninteractive --assumeyes flathub org.freedesktop.Platform//24.08 org.freedesktop.Sdk//24.08
       - name: Enable Linux desktop
         run: flutter config --enable-linux-desktop
       - name: Resolve packages
@@ -134,6 +137,8 @@ jobs:
           chmod +x "$RUNNER_TEMP/appimagetool-x86_64.AppImage"
           curl -fL --retry 3 -o "$RUNNER_TEMP/runtime-x86_64" https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
           echo '2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d  '"$RUNNER_TEMP"'/runtime-x86_64' | sha256sum --check
+      - name: Prepare Linux release staging directory
+        run: mkdir -p dist
       - name: Package AppImage
         working-directory: ${{ env.APP_DIR }}
         env:
@@ -141,7 +146,7 @@ jobs:
           LINUXDEPLOY: ${{ runner.temp }}/linuxdeploy-x86_64.AppImage
           APPIMAGETOOL: ${{ runner.temp }}/appimagetool-x86_64.AppImage
           APPIMAGE_RUNTIME_FILE: ${{ runner.temp }}/runtime-x86_64
-          OUTPUT: tiviate-${{ needs.version.outputs.version }}-linux-x86_64.AppImage
+          OUTPUT: ${{ github.workspace }}/dist/tiviate-${{ needs.version.outputs.version }}-linux-x86_64.AppImage
         run: ./tool/package_linux_appimage.sh ${{ needs.version.outputs.version }} build/linux/x64/release/bundle
       - name: Build Debian/Ubuntu installer
         run: |
@@ -149,12 +154,15 @@ jobs:
           bash desktop_flutter/package_linux_deb.sh ${{ needs.version.outputs.version }} \\
             desktop_flutter/upstream/build/linux/x64/release/bundle \\
             dist/tiviate-${{ needs.version.outputs.version }}-linux-amd64.deb
+      - name: Build and install-test Flatpak
+        run: |
+          bash desktop_flutter/package_linux_flatpak.sh ${{ needs.version.outputs.version }} \\
+            desktop_flutter/upstream/build/linux/x64/release/bundle \\
+            dist/Tiviate-${{ needs.version.outputs.version }}-linux-x86_64.flatpak
       - uses: actions/upload-artifact@v4
         with:
           name: tiviate-linux-x86_64
-          path: |
-            ${{ env.APP_DIR }}/tiviate-${{ needs.version.outputs.version }}-linux-x86_64.AppImage
-            dist/tiviate-${{ needs.version.outputs.version }}-linux-amd64.deb
+          path: dist/*
           if-no-files-found: error
 
   publish:
