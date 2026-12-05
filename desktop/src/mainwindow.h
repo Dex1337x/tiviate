@@ -8,6 +8,9 @@
 #include <QNetworkAccessManager>
 #include <QHash>
 #include <QVector>
+#ifdef TIVIATE_WITH_GAMEPAD
+#include <QGamepad>
+#endif
 
 class QListWidget;
 class QLabel;
