@@ -44,7 +44,7 @@ QVector<Channel> M3uPlaylist::parse(const QString &text, QString *error) {
             auto attr = [&line](const QString &key) {
                 const QRegularExpression re(
                     QStringLiteral("(?:^|\\s)") + QRegularExpression::escape(key) +
-                    QStringLiteral("=\\"([^\\"]*)\\""),
+                    QStringLiteral("=\"([^\"]*)\""),
                     QRegularExpression::CaseInsensitiveOption);
                 const auto match = re.match(line);
                 return match.hasMatch() ? match.captured(1) : QString{};
