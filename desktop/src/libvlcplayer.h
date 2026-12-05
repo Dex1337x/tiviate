@@ -16,6 +16,7 @@ public:
     void setVideoWidget(QWidget *widget);
     bool play(const QString &url);
     void pause();
+    void resume();
     void stop();
     void setVolume(int volume);
     void setMuted(bool muted);
