@@ -10949,3 +10949,98 @@ index c0ae88f..0000000 100644
 +                if (app.tiviate.data.update.UpdateSession.updateDetected) vm.showToast("Picture-in-picture is paused until the next app launch")
 +                else if ((context as? app.tiviate.MainActivity)?.enterPip() != true) vm.showToast(t("This TV doesn't support picture-in-picture"))
              },
+diff --git a/app/src/main/java/app/tiviate/ui/search/SearchScreen.kt b/app/src/main/java/app/tiviate/ui/search/SearchScreen.kt
+index bcd46cd..0000000 100644
+--- a/app/src/main/java/app/tiviate/ui/search/SearchScreen.kt
++++ b/app/src/main/java/app/tiviate/ui/search/SearchScreen.kt
+@@ -163,15 +163,36 @@
+     val current by graph.player.current.collectAsStateWithLifecycle()
+     var videoRect by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+     val searchSettings by graph.settings.screenSettings.collectAsStateWithLifecycle(app.tiviate.data.AppSettings())
++    val playlistRows by graph.playlists.playlists.collectAsStateWithLifecycle(emptyList())
++    // null = the active playlist; -1 = every enabled playlist.
++    var playlistScope by remember { mutableStateOf<Long?>(null) }
++    var playlistPicker by remember { mutableStateOf(false) }
++    val allPlaylistsScope = -1L
++    val playlistScopeName = when {
++        playlistScope == allPlaylistsScope -> "All playlists"
++        playlistScope == null -> playlistRows.firstOrNull { it.id == searchSettings.activePlaylistId }?.name ?: "Current playlist"
++        else -> playlistRows.firstOrNull { it.id == playlistScope }?.name ?: "Playlist"
++    }
+     // Films and series whose name matches (Settings can leave them out): label, kind, where OK goes.
+     var titles by remember { mutableStateOf<List<Triple<String, String, Screen>>>(emptyList()) }
+     // A kids profile (Settings → Profiles): channels of its groups only, no films or series.
+     val kids by graph.profiles.kidsOn.collectAsStateWithLifecycle(false)
++    LaunchedEffect(text, searchSettings.searchFavoritesFirst, searchSettings.searchLibrary, kids, playlistScope, playlistRows) {
+-    LaunchedEffect(text, searchSettings.searchFavoritesFirst, searchSettings.searchLibrary, kids) {
+         delay(300) // debounce typing
+         val pid = graph.settings.settings.first().activePlaylistId ?: return@LaunchedEffect
++        userAgent = playlistRows.firstOrNull { it.id == pid }?.userAgent ?: graph.playlists.get(pid)?.userAgent
++        val searchIds = when {
++            playlistScope == allPlaylistsScope -> playlistRows.filter { it.enabled }.map { it.id }
++            playlistScope != null -> listOf(playlistScope!!)
++            else -> listOf(pid)
++        }
++        val matches = if (text.isBlank()) emptyList() else searchIds.map { graph.channels.search(it, text, searchSettings.searchFavoritesFirst) }
++        result = if (text.isBlank()) SearchResult(emptyList(), emptyList()) else SearchResult(
++            channels = matches.flatMap { it.channels }.distinctBy { it.playlistId to it.stableKey }.take(50),
++            programmes = matches.flatMap { it.programmes }.distinctBy { it.channel.playlistId to it.programme.id },
++            later = matches.flatMap { it.later }.distinctBy { it.channel.playlistId to it.programme.id },
++            archive = matches.flatMap { it.archive }.distinctBy { it.channel.playlistId to it.programme.id },
++        )
+-        userAgent = graph.playlists.get(pid)?.userAgent
+-        result = if (text.isBlank()) SearchResult(emptyList(), emptyList()) else graph.channels.search(pid, text, searchSettings.searchFavoritesFirst)
+         val q = text.trim()
+         titles = if (q.length < 2 || !searchSettings.searchLibrary || kids) emptyList() else {
+             graph.db.vod().findMovies(pid, q).map { Triple(it.name, t("Movies"), Screen.MovieDetails(pid, it.streamId) as Screen) } +
+@@ -189,7 +210,7 @@
+             val q = text
+             graph.appScope.launch { graph.settings.update { it.copy(recentSearches = app.tiviate.data.rememberSearch(it.recentSearches, q)) } }
+         }
++        if (channel.stableKey == current?.stableKey && channel.playlistId == current?.playlistId) fullscreen() else graph.player.tune(channel, playlistRows.firstOrNull { it.id == channel.playlistId }?.userAgent ?: userAgent)
+-        if (channel.stableKey == current?.stableKey && channel.playlistId == current?.playlistId) fullscreen() else graph.player.tune(channel, userAgent)
+     }
+ 
+     // Preview on focus: after a moment on a live game's card, its best channel plays beside the board.
+@@ -311,6 +332,7 @@
+         if (!sports) {
+             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                 TvTextField(t("Channel or programme"), text, { text = it }, Modifier.weight(1f).focusRequester(field), tag = "search_field", hint = t("Type a name…"), keyboardType = KeyboardType.Text)
++                app.tiviate.ui.components.ActionButton(playlistScopeName, { playlistPicker = true }, tag = "search_playlist_scope")
+                 // Voice search, where the device has a speech recognizer (many Fire TVs don't: the button stays away there).
+                 if (canSpeak) app.tiviate.ui.components.ActionButton(t("Voice search"), { runCatching { listen.launch(speech) } }, tag = "search_voice", icon = androidx.compose.material.icons.Icons.Rounded.Mic)
+             }
+@@ -396,7 +418,10 @@
+                                 FocusSurface(onClick = { play(c) }, modifier = Modifier.width(220.dp).testTag("search_channel_$i")) {
+                                     Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                         ChannelLogo(c, 44.dp)
++                                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
++                                            Text(c.name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize, fontWeight = FontWeight.Medium))
++                                            Text(playlistRows.firstOrNull { it.id == c.playlistId }?.name ?: "Playlist", maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize))
++                                        }
+-                                        Text(c.name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize, fontWeight = FontWeight.Medium))
+                                     }
+                                 }
+                             }
+@@ -435,6 +460,21 @@
+             style = TextStyle(color = Tokens.Cyan, fontSize = Tokens.BodySize, fontWeight = FontWeight.Medium),
+         )
+     }
++    if (playlistPicker) {
++        ChoiceDialog(
++            "Search in",
++            listOf(Choice("All playlists", playlistScope == allPlaylistsScope) { playlistScope = allPlaylistsScope; playlistPicker = false }) +
++                playlistRows.filter { it.enabled }.map { playlist ->
++                    Choice(playlist.name, playlistScope == playlist.id || (playlistScope == null && playlist.id == searchSettings.activePlaylistId)) {
++                        playlistScope = playlist.id
++                        playlistPicker = false
++                    }
++                },
++            tag = "search_playlist_picker",
++            onDismiss = { playlistPicker = false },
++        )
++        BackHandler { playlistPicker = false }
++    }
+     choosing?.let { rows ->
+         ChoiceDialog(
+             t("Choose a channel"), rows.map { (label, c) -> Choice(label, c.stableKey == current?.stableKey) { closeChoice(); play(c) } },
