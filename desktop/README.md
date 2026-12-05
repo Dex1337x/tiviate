@@ -7,7 +7,7 @@ An experimental desktop companion for Tiviate. This branch is a work-in-progress
 - Tiviate-inspired dark navy/cyan Qt 6 interface.
 - Import local M3U/M3U8 files and remote M3U/M3U8 URLs.
 - Optional HTTP Basic authentication for remote playlist downloads. Credentials are sent in the request header rather than embedded in the URL; they are not currently stored as a reusable source credential.
-- Parse channel names, group-title, tvg-logo and tvg-id metadata, plus EXTGRP group markers.
+- Parse channel names, group-title, tvg-logo and tvg-id metadata, plus EXTGRP group markers. A CTest parser suite covers quoted attributes, commas in names/groups and orphan URL lines.
 - Browse and search channels, filter provider groups, and persist favourites/recent channel identifiers with QSettings.
 - Desktop keyboard controls: Ctrl+O to add a playlist, Space to play/pause the selected channel, Ctrl+M to mute, F11 for fullscreen and Esc to leave fullscreen. Window size and position are remembered.
 - Xtream Codes login and live category/channel loading.
