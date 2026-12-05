@@ -32,6 +32,11 @@ private:
     void loadPlaylist(const QVector<Channel> &channels, const QString &name);
     void playSelected(int row);
     void filterGroup(int row);
+    QString channelKey(const Channel &channel) const;
+    void toggleFavorite(int row);
+    void refreshChannelRow(int row);
+    void loadPersonalLists();
+    void savePersonalLists() const;
     QVector<Channel> channels_;
     QString playlistName_;
     QListWidget *groups_{};
@@ -49,4 +54,6 @@ private:
     QString stalkerEndpoint_;
     QString stalkerToken_;
     QHash<QString, QVector<EpgProgramme>> epgPrograms_;
+    QStringList favoriteIds_;
+    QStringList recentIds_;
 };

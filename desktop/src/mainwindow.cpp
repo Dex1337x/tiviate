@@ -28,6 +28,8 @@
 #include <QScrollBar>
 #include <QRegularExpression>
 #include <QXmlStreamReader>
+#include <QSettings>
+#include <QMenu>
 #include <functional>
 #include <memory>
 #include <algorithm>
@@ -66,6 +68,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     resize(1440, 900);
     setMinimumSize(1080, 680);
     setStyleSheet(STYLE);
+    loadPersonalLists();
 
     auto *root = new QWidget(this);
     root->setObjectName("root");
@@ -152,6 +155,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     guide_->setShowGrid(false); guide_->setAlternatingRowColors(false);
     guide_->setSelectionBehavior(QAbstractItemView::SelectRows);
     guide_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    guide_->setContextMenuPolicy(Qt::CustomContextMenu);
     guide_->setIconSize(QSize(42,42));
     guide_->verticalHeader()->setDefaultSectionSize(58);
     guideLayout->addWidget(guide_,1);
@@ -175,6 +179,17 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
 
     connect(import,&QPushButton::clicked,this,&MainWindow::importPlaylist);
     connect(guide_,&QTableWidget::cellDoubleClicked,this,[this](int row,int){playSelected(row);});
+    connect(guide_,&QTableWidget::customContextMenuRequested,this,[this](const QPoint &point){
+        const int row = guide_->rowAt(point.y());
+        if (row < 0 || row >= channels_.size()) return;
+        QMenu menu(this);
+        const bool favorite = favoriteIds_.contains(channelKey(channels_.at(row)));
+        QAction *favoriteAction = menu.addAction(favorite ? "Remove from favourites" : "Add to favourites");
+        QAction *playAction = menu.addAction("Play channel");
+        QAction *chosen = menu.exec(guide_->viewport()->mapToGlobal(point));
+        if (chosen == favoriteAction) toggleFavorite(row);
+        else if (chosen == playAction) playSelected(row);
+    });
     connect(guide_,&QTableWidget::itemSelectionChanged,this,[this]{const int row=guide_->currentRow(); if(row>=0) nowTitle_->setText(channels_.value(row).name);});
     connect(search,&QLineEdit::textChanged,this,[this](const QString &text){
         for(int row=0;row<guide_->rowCount();++row) {
@@ -612,8 +627,10 @@ void MainWindow::loadPlaylist(const QVector<Channel> &loaded, const QString &nam
         const auto &channel = channels_[i];
         auto *nameItem = new QTableWidgetItem(channel.name);
         nameItem->setData(Qt::UserRole, channel.group);
+        nameItem->setData(Qt::UserRole + 1, channelKey(channel));
         if (!channel.logo.isEmpty()) nameItem->setToolTip("Logo: " + channel.logo);
         guide_->setItem(i, 0, nameItem);
+        refreshChannelRow(i);
         auto *now = new QTableWidgetItem("Programme information unavailable");
         now->setForeground(QColor("#8da2c0"));
         guide_->setItem(i, 1, now);
@@ -743,15 +760,63 @@ void MainWindow::updateGuideDisplay() {
 
 
 void MainWindow::filterGroup(int row) {
-    const QString group=row>=3 ? groups_->item(row)->text() : QString();
-    for(int i=0;i<guide_->rowCount();++i){
-        const QString channelGroup=guide_->item(i,0)->data(Qt::UserRole).toString();
-        guide_->setRowHidden(i,row>=3 && channelGroup!=group);
+    const QString group = row >= 3 && groups_->item(row) ? groups_->item(row)->text() : QString();
+    for (int i = 0; i < guide_->rowCount(); ++i) {
+        const QString key = channelKey(channels_.value(i));
+        const QString channelGroup = guide_->item(i, 0)->data(Qt::UserRole).toString();
+        bool visible = true;
+        if (row == 1) visible = favoriteIds_.contains(key);
+        else if (row == 2) visible = recentIds_.contains(key);
+        else if (row >= 3) visible = channelGroup == group;
+        guide_->setRowHidden(i, !visible);
     }
+}
+
+QString MainWindow::channelKey(const Channel &channel) const {
+    return channel.isStalker ? QStringLiteral("stalker:") + channel.stalkerCommand
+                             : QStringLiteral("url:") + channel.url;
+}
+
+void MainWindow::loadPersonalLists() {
+    QSettings settings;
+    favoriteIds_ = settings.value("personal/favorites").toStringList();
+    recentIds_ = settings.value("personal/recent").toStringList();
+}
+
+void MainWindow::savePersonalLists() const {
+    QSettings settings;
+    settings.setValue("personal/favorites", favoriteIds_);
+    settings.setValue("personal/recent", recentIds_);
+    settings.sync();
+}
+
+void MainWindow::refreshChannelRow(int row) {
+    if (row < 0 || row >= channels_.size() || !guide_->item(row, 0)) return;
+    auto *item = guide_->item(row, 0);
+    const bool favorite = favoriteIds_.contains(channelKey(channels_.at(row)));
+    item->setText((favorite ? QStringLiteral("★  ") : QString()) + channels_.at(row).name);
+    item->setToolTip(favorite ? "Favourite channel" : channels_.at(row).name);
+}
+
+void MainWindow::toggleFavorite(int row) {
+    if (row < 0 || row >= channels_.size()) return;
+    const QString key = channelKey(channels_.at(row));
+    if (favoriteIds_.contains(key)) favoriteIds_.removeAll(key);
+    else favoriteIds_.prepend(key);
+    savePersonalLists();
+    refreshChannelRow(row);
+    if (groups_->currentRow() == 1) filterGroup(1);
+    status_->setText(favoriteIds_.contains(key) ? "Added to favourites." : "Removed from favourites.");
 }
 void MainWindow::playSelected(int row) {
     if(row<0 || row>=channels_.size()) return;
     const auto &channel=channels_.at(row);
+    const QString key = channelKey(channel);
+    recentIds_.removeAll(key);
+    recentIds_.prepend(key);
+    while (recentIds_.size() > 100) recentIds_.removeLast();
+    savePersonalLists();
+    if (groups_->currentRow() == 2) filterGroup(2);
     nowTitle_->setText(channel.name);
     if (channel.isStalker) {
         playResolvedStalker(channel.stalkerCommand, row);
