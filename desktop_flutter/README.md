@@ -1,4 +1,4 @@
-# Viviate Desktop — new playback foundation
+# Tiviate Desktop — new playback foundation
 
 The replacement desktop client is being built from the cross-platform Flutter + libmpv
 codebase in [GCHOfficial/iptvs](https://github.com/GCHOfficial/iptvs), pinned as a
@@ -10,12 +10,12 @@ manifests, workflows, or release configuration as part of this desktop migration
 
 ## Product requirement: a proper standalone desktop app
 
-Viviate must feel and behave like a finished desktop application:
+Tiviate must feel and behave like a finished desktop application:
 
-- One normal Viviate application window. No terminal, command prompt, PowerShell,
+- One normal Tiviate application window. No terminal, command prompt, PowerShell,
   separate FFmpeg/mpv window, browser window, or helper UI appearing during launch
   or playback.
-- Video plays inside Viviate's own player surface. Playback must not depend on
+- Video plays inside Tiviate's own player surface. Playback must not depend on
   launching an external FFmpeg or mpv executable for each channel.
 - Use the native playback engine as an embedded library (libmpv/media_kit) inside
   the app process where supported. FFmpeg components may be used internally by the
@@ -23,7 +23,7 @@ Viviate must feel and behave like a finished desktop application:
 - Package the required runtime libraries with the Windows build. On Linux, provide
   a self-contained application bundle where licensing and platform dependencies
   allow it; clearly document any unavoidable system runtime dependency.
-- Launching Viviate from its desktop shortcut or application launcher must open the
+- Launching Tiviate from its desktop shortcut or application launcher must open the
   app directly, without requiring the user to open a terminal or install a separate
   media player.
 - Provide normal desktop polish: application name and icon, sensible window sizing,
@@ -45,8 +45,18 @@ guide, playback controls, library features, organisation, profiles, parental
 controls, diagnostics and network support.
 
 A built-in VPN service is not assumed: the Android feature reference does not list
-one, and a real VPN client requires a provider and supported protocol. Viviate will
+one, and a real VPN client requires a provider and supported protocol. Tiviate will
 first support normal OS-level VPN routing and investigate HTTP/SOCKS5 proxy settings.
+
+## Branding
+
+The desktop integration applies the Tiviate name consistently to the Flutter
+application title, home-screen wordmark, Windows executable/product metadata,
+and Linux window/launcher metadata. The existing purple accent and play-mark
+launcher artwork are retained as the initial visual identity. The patch is kept
+in `apply_branding.py` and runs after the upstream submodule is checked out in
+all desktop CI jobs; this avoids editing or forking the upstream submodule and
+does not touch Android sources.
 
 ## Why this foundation
 
@@ -69,13 +79,15 @@ If already cloned:
 git submodule update --init --recursive
 ```
 
-The upstream is GPL-3.0. Its copyright and licence notices are retained. Viviate
+The upstream is GPL-3.0. Its copyright and licence notices are retained. Tiviate
 changes will be maintained as a separate desktop integration layer and the upstream
 revision is pinned so updates are deliberate and reviewable.
 
 ## Status
 
-This is the migration foundation, not a release build. The next steps are to apply
-Viviate branding, review desktop-only settings and provider behaviour, run the
-Windows/Linux CI builds, and test playback against representative authorised streams.
+This is the migration foundation, not a release build. The desktop feature parity
+backlog is documented in FEATURE_PARITY.md. Branding is now applied by the desktop
+build workflow; next steps are to implement the settings/EPG backlog, review
+desktop-only provider behaviour, run Windows/Linux CI builds, and test playback
+against representative authorised streams.
 No Android code is changed and no release is published by this workflow.
