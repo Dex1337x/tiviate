@@ -4495,7 +4495,7 @@ index 04b62af..8374291 100644
      fun seekInfo(): SeekInfo?
      fun seekTo(positionMs: Long)
 diff --git a/app/src/main/java/app/tiviate/player/PlayerController.kt b/app/src/main/java/app/tiviate/player/PlayerController.kt
-index e7acbeb..9a872a7 100644
+index e7acbeb..47b2525 100644
 --- a/app/src/main/java/app/tiviate/player/PlayerController.kt
 +++ b/app/src/main/java/app/tiviate/player/PlayerController.kt
 @@ -67,6 +67,16 @@ class PlayerController(
@@ -4515,7 +4515,7 @@ index e7acbeb..9a872a7 100644
      private var historyJob: Job? = null
  
      /** A programme playing from the channel's archive (catch-up). */
-@@ -176,8 +186,21 @@ class PlayerController(
+@@ -176,14 +186,48 @@ class PlayerController(
          engineOrNull?.archiveSpan = null
          vodActive = false
          resetChain()
@@ -4539,7 +4539,46 @@ index e7acbeb..9a872a7 100644
          scope.launch { settingsStore.update { it.copy(lastChannelKey = channel.stableKey) } }
          trackHistory(channel)
          followRow(channel)
-@@ -237,13 +260,17 @@ class PlayerController(
+     }
+ 
+-    private fun playOwn(channel: ChannelEntity, playlistUserAgent: String?) {
++    private var vpnWait: kotlinx.coroutines.Job? = null
++
++    /**
++     * Vivate: while the automatic VPN connect is still going, the stream waits for it (at most 20 s), so the provider
++     * sees one connection over the VPN instead of one before and another after it connects.
++     */
++    private fun afterVpn(block: () -> Unit) {
++        vpnWait?.cancel()
++        val vpn = app.tiviate.vpn.PiaVpn
++        fun waiting() = vpn.startPending.value || vpn.status.value.state == vpn.State.CONNECTING
++        if (!waiting()) { block(); return }
++        engine.stop()
++        vpnWait = scope.launch {
++            kotlinx.coroutines.withTimeoutOrNull(20_000) {
++                kotlinx.coroutines.flow.combine(vpn.startPending, vpn.status) { p, s -> p || s.state == vpn.State.CONNECTING }
++                    .first { !it }
++            }
++            if (foreground) block()
++        }
++    }
++
++    private fun playOwn(channel: ChannelEntity, playlistUserAgent: String?) = afterVpn {
+         _playingFrom.value = null
+         markTried(channel.streamUrl)
+         engine.play(
+@@ -193,7 +237,9 @@ class PlayerController(
+     }
+ 
+     /** Its own engine key: stable keys repeat across playlists, and the viewer's row must never rewrite the copy's link. */
+-    private fun playCopy(copy: PlaylistChannel) {
++    private fun playCopy(copy: PlaylistChannel): Unit = afterVpn { playCopyNow(copy) }
++
++    private fun playCopyNow(copy: PlaylistChannel) {
+         val own = _current.value ?: return
+         val c = copy.channel
+         movedTo[own.id] = copy
+@@ -237,13 +283,17 @@ class PlayerController(
          if (vodActive || _catchup.value != null || !settings.failoverToOtherPlaylists) return false
          val from = _playingFrom.value
          if (from == null) ownIssue = issue
@@ -4558,7 +4597,7 @@ index e7acbeb..9a872a7 100644
              val e = engineOrNull ?: return@launch
              if (e.startCount != started || e.state.value.channelKey == null) return@launch // a tune, retry or stop came first
              when {
-@@ -266,6 +293,7 @@ class PlayerController(
+@@ -266,6 +316,7 @@ class PlayerController(
          if (own == null || vodActive || _catchup.value != null) return engine.retryNow()
          resetChain()
          movedTo.remove(own.id)
@@ -7427,7 +7466,7 @@ index 0000000..cfe362f
 +    @Override public String toString() { return width + "x" + height + " par " + pixelRatio; }
 +}
 diff --git a/app/src/main/java/app/tiviate/ui/AppRoot.kt b/app/src/main/java/app/tiviate/ui/AppRoot.kt
-index fb2c6dd..20f7e6a 100644
+index fb2c6dd..989d024 100644
 --- a/app/src/main/java/app/tiviate/ui/AppRoot.kt
 +++ b/app/src/main/java/app/tiviate/ui/AppRoot.kt
 @@ -34,6 +34,9 @@ import app.tiviate.ui.welcome.SyncingScreen
@@ -7440,11 +7479,20 @@ index fb2c6dd..20f7e6a 100644
  import kotlinx.coroutines.launch
  
  /** The screens a kids profile reaches without the PIN. */
-@@ -87,11 +90,50 @@ fun AppRoot() {
+@@ -87,11 +90,59 @@ fun AppRoot() {
          }
      }
  
 -    // Once a day: is there a newer Tiviate on GitHub Releases?
++    // Vivate: mark the automatic VPN connect as pending before anything autoplays, so the player waits for it
++    // (playing first and again over the VPN looked like two devices to the provider).
++    remember {
++        val vpn = app.tiviate.vpn.PiaVpn.prefs(context)
++        if (vpn.autoConnect && vpn.user.isNotBlank() && app.tiviate.vpn.PiaVpn.permissionIntent(context) == null &&
++            app.tiviate.vpn.PiaVpn.status.value.state != app.tiviate.vpn.PiaVpn.State.ON
++        ) app.tiviate.vpn.PiaVpn.startPending.value = true
++        0
++    }
 +    // Tiviate Mod: connect the PIA VPN at start when that is switched on (and Android already allowed it).
 +    LaunchedEffect(Unit) {
 +        val vpn = app.tiviate.vpn.PiaVpn.prefs(context)
@@ -7493,7 +7541,7 @@ index fb2c6dd..20f7e6a 100644
              graph.settings.update { it.copy(lastUpdateCheck = now) }
              val latest = app.tiviate.data.update.UpdateChecker.latest(graph.http)
              if (latest != null && app.tiviate.data.update.UpdateChecker.shouldOffer(latest.version, app.tiviate.BuildConfig.VERSION_NAME, s.skippedUpdate)) {
-@@ -163,6 +205,14 @@ fun AppRoot() {
+@@ -163,6 +214,14 @@ fun AppRoot() {
              }
              // Parental control: a locked channel waits for the PIN; locked Settings open only with it.
              val appSettings by graph.settings.settings.collectAsState(initial = app.tiviate.data.AppSettings())
@@ -7508,7 +7556,7 @@ index fb2c6dd..20f7e6a 100644
              val pinRequest by graph.player.pinRequest.collectAsState()
              val unlocked by graph.player.unlocked.collectAsState()
              // "Stay unlocked: Ask every time": back on the live screens, the PIN is needed again (Settings' own screens keep it).
-@@ -231,7 +281,11 @@ fun AppRoot() {
+@@ -231,7 +290,11 @@ fun AppRoot() {
                  Screen.Welcome -> WelcomeScreen()
                  is Screen.AddPlaylist -> AddPlaylistScreen(screen.type, screen.editId)
                  is Screen.Syncing -> SyncingScreen(screen.playlistId, screen.isEdit)
@@ -9068,10 +9116,10 @@ index d57f65c..77212d3 100644
          Spacer(Modifier.height(8.dp))
 diff --git a/app/src/main/java/app/tiviate/vpn/PiaVpn.kt b/app/src/main/java/app/tiviate/vpn/PiaVpn.kt
 new file mode 100644
-index 0000000..c269fd2
+index 0000000..b6c0540
 --- /dev/null
 +++ b/app/src/main/java/app/tiviate/vpn/PiaVpn.kt
-@@ -0,0 +1,269 @@
+@@ -0,0 +1,271 @@
 +package app.tiviate.vpn
 +
 +import android.content.Context
@@ -9132,6 +9180,8 @@ index 0000000..c269fd2
 +
 +    private val _status = MutableStateFlow(Status())
 +    val status: StateFlow<Status> = _status
++    /** Vivate: true from app start until the automatic connect has finished (on or failed); the player waits for it. */
++    val startPending = MutableStateFlow(false)
 +    private val lock = Mutex()
 +    @Volatile private var backend: GoBackend? = null
 +    @Volatile private var cachedRegions: List<Region>? = null
@@ -9206,7 +9256,7 @@ index 0000000..c269fd2
 +        out.sortedBy { it.name.lowercase() }.also { cachedRegions = it }
 +    }
 +
-+    suspend fun connect(context: Context, http: OkHttpClient): Boolean = lock.withLock {
++    suspend fun connect(context: Context, http: OkHttpClient): Boolean = try { lock.withLock {
 +        withContext(Dispatchers.IO) {
 +            val app = context.applicationContext
 +            val p = Prefs(app)
@@ -9243,7 +9293,7 @@ index 0000000..c269fd2
 +                fail(e.message ?: e.javaClass.simpleName)
 +            }
 +        }
-+    }
++    } } finally { startPending.value = false }
 +
 +    suspend fun disconnect() = lock.withLock {
 +        withContext(Dispatchers.IO) {
