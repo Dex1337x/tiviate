@@ -38,6 +38,9 @@
 #include <QDialogButtonBox>
 #include <QShortcut>
 #include <QScrollArea>
+#ifdef TIVIATE_WITH_GAMEPAD
+#include <QGamepad>
+#endif
 #include <functional>
 #include <memory>
 #include <algorithm>
@@ -297,6 +300,42 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
         }
     });
     connect(groups_,&QListWidget::currentRowChanged,this,[this](int row){filterGroup(row);});
+#ifdef TIVIATE_WITH_GAMEPAD
+    // Standard gamepad mapping: A=play/pause, B=stop, X=fullscreen, Y=mute.
+    // D-pad navigates channels and playlist groups; all actions also remain clickable.
+    auto *gamepad = new QGamepad(0, this);
+    connect(gamepad, &QGamepad::buttonAChanged, playPause, [playPause](bool pressed) {
+        if (pressed) playPause->click();
+    });
+    connect(gamepad, &QGamepad::buttonBChanged, stopPlayback, [stopPlayback](bool pressed) {
+        if (pressed) stopPlayback->click();
+    });
+    connect(gamepad, &QGamepad::buttonXChanged, fullscreen, [fullscreen](bool pressed) {
+        if (pressed) fullscreen->click();
+    });
+    connect(gamepad, &QGamepad::buttonYChanged, mute, [mute](bool pressed) {
+        if (pressed) mute->click();
+    });
+    connect(gamepad, &QGamepad::buttonUpChanged, guide_, [this](bool pressed) {
+        if (!pressed || channels_.isEmpty()) return;
+        const int row = qMax(0, guide_->currentRow() - 1);
+        guide_->setCurrentCell(row, 0);
+        guide_->setFocus();
+    });
+    connect(gamepad, &QGamepad::buttonDownChanged, guide_, [this](bool pressed) {
+        if (!pressed || channels_.isEmpty()) return;
+        const int row = qMin(channels_.size() - 1, qMax(0, guide_->currentRow()) + 1);
+        guide_->setCurrentCell(row, 0);
+        guide_->setFocus();
+    });
+    connect(gamepad, &QGamepad::buttonLeftChanged, groups_, [this](bool pressed) {
+        if (pressed) groups_->setCurrentRow(qMax(0, groups_->currentRow() - 1));
+    });
+    connect(gamepad, &QGamepad::buttonRightChanged, groups_, [this](bool pressed) {
+        if (pressed) groups_->setCurrentRow(qMin(groups_->count() - 1, groups_->currentRow() + 1));
+    });
+#endif
+
 
     // Keyboard shortcuts make the desktop player usable without relying on the mouse.
     auto *openShortcut = new QShortcut(QKeySequence::Open, this);
