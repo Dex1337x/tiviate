@@ -34,6 +34,7 @@ QVector<Channel> M3uPlaylist::parse(const QString &text, QString *error) {
             };
             pending.group = attr(QStringLiteral("group-title"));
             pending.logo = attr(QStringLiteral("tvg-logo"));
+            pending.epgId = attr(QStringLiteral("tvg-id"));
             hasInfo = true;
         } else if (!line.startsWith('#') && hasInfo) {
             pending.url = line;

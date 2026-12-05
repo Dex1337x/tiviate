@@ -5,11 +5,14 @@
 #include <QAudioOutput>
 #include <QNetworkAccessManager>
 #include <QHash>
+#include <QVector>
 
 class QListWidget;
 class QLabel;
 class QTableWidget;
 class QVideoWidget;
+
+struct EpgProgramme { qint64 startUtcMs{}; qint64 stopUtcMs{}; QString title; };
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -20,6 +23,10 @@ private:
     void importXtream();
     void importStalker();
     void playResolvedStalker(const QString &command, int row);
+    void askForEpgUrl();
+    void loadEpgFromUrl(const QString &url);
+    void parseEpg(const QByteArray &payload);
+    void updateGuideDisplay();
     void fetchXtreamLive(const QString &server, const QString &username, const QString &password,
                          const QStringList &formats, const QHash<QString, QString> &categories);
     void loadPlaylist(const QVector<Channel> &channels, const QString &name);
@@ -41,4 +48,5 @@ private:
     QString stalkerMac_;
     QString stalkerEndpoint_;
     QString stalkerToken_;
+    QHash<QString, QVector<EpgProgramme>> epgPrograms_;
 };

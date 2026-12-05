@@ -7,6 +7,7 @@ struct Channel {
     QString url;
     QString group;
     QString logo;
+    QString epgId;
     bool isStalker{false};
     QString stalkerCommand;
 };

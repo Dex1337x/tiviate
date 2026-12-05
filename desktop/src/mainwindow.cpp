@@ -27,8 +27,10 @@
 #include <QFont>
 #include <QScrollBar>
 #include <QRegularExpression>
+#include <QXmlStreamReader>
 #include <functional>
 #include <memory>
+#include <algorithm>
 
 namespace {
 const char *STYLE = R"(
@@ -187,7 +189,11 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
         if(state==QMediaPlayer::LoadedMedia || state==QMediaPlayer::BufferedMedia) status_->setText("Stream loaded.");
     });
     auto *timer=new QTimer(this);
-    connect(timer,&QTimer::timeout,this,[this]{clock_->setText(QDateTime::currentDateTime().toString("ddd, d MMM  •  HH:mm"));});
+    connect(timer,&QTimer::timeout,this,[this]{
+        const auto now = QDateTime::currentDateTime();
+        clock_->setText(now.toString("ddd, d MMM  •  HH:mm"));
+        if (now.time().second() == 0) updateGuideDisplay();
+    });
     timer->start(1000);
     clock_->setText(QDateTime::currentDateTime().toString("ddd, d MMM  •  HH:mm"));
 }
@@ -217,6 +223,7 @@ void MainWindow::importPlaylist() {
             return;
         }
         loadPlaylist(loaded, QFileInfo(path).fileName());
+        askForEpgUrl();
         return;
     }
 
@@ -255,6 +262,7 @@ void MainWindow::importPlaylist() {
             return;
         }
         loadPlaylist(loaded, url.host());
+        askForEpgUrl();
     });
 }
 
@@ -391,6 +399,7 @@ void MainWindow::fetchXtreamLive(const QString &server, const QString &username,
             channel.name = item.value("name").toString(QString("Channel %1").arg(id));
             channel.group = categories.value(item.value("category_id").toVariant().toString(), "Uncategorised");
             channel.logo = item.value("stream_icon").toString();
+            channel.epgId = item.value("epg_channel_id").toString();
             channel.url = QString("%1/live/%2/%3/%4.%5").arg(server, encodedUser, encodedPassword)
                           .arg(id).arg(extension);
             loaded.push_back(channel);
@@ -400,7 +409,13 @@ void MainWindow::fetchXtreamLive(const QString &server, const QString &username,
             return;
         }
         loadPlaylist(loaded, "Xtream · " + server);
-        status_->setText(QString("Loaded %1 live channels from Xtream.").arg(loaded.size()));
+        QUrl epgUrl(server + "/xmltv.php");
+        QUrlQuery epgQuery;
+        epgQuery.addQueryItem("username", username);
+        epgQuery.addQueryItem("password", password);
+        epgUrl.setQuery(epgQuery);
+        loadEpgFromUrl(epgUrl.toString());
+        status_->setText(QString("Loaded %1 live channels from Xtream. Loading provider TV guide…").arg(loaded.size()));
     });
 }
 
@@ -538,6 +553,7 @@ void MainWindow::importStalker() {
                         channel.group = item.value("tv_genre_id").toVariant().toString();
                         if (channel.group.isEmpty()) channel.group = "Stalker";
                         channel.logo = item.value("logo").toString();
+                        channel.epgId = item.value("xmltv_id").toString();
                         channel.isStalker = true;
                         channel.stalkerCommand = command;
                         loaded.push_back(channel);
@@ -590,9 +606,125 @@ void MainWindow::loadPlaylist(const QVector<Channel> &loaded, const QString &nam
         guide_->setItem(i, 2, next);
     }
     groups_->setCurrentRow(0);
+    updateGuideDisplay();
     status_->setText(QString("Loaded %1 channels from %2").arg(channels_.size()).arg(playlistName_));
     nowTitle_->setText("Choose a channel");
 }
+
+
+void MainWindow::askForEpgUrl() {
+    bool accepted = false;
+    const QString address = QInputDialog::getText(this, "TV guide", "Optional XMLTV / EPG URL (leave blank to skip):",
+                                                   QLineEdit::Normal, QString(), &accepted);
+    if (!accepted || address.trimmed().isEmpty()) return;
+    const QUrl url(address.trimmed());
+    if (!url.isValid() || (url.scheme() != "http" && url.scheme() != "https") || url.host().isEmpty()) {
+        QMessageBox::warning(this, "Invalid EPG URL", "Enter a valid HTTP or HTTPS XMLTV address.");
+        return;
+    }
+    loadEpgFromUrl(url.toString());
+}
+
+void MainWindow::loadEpgFromUrl(const QString &address) {
+    const QUrl url(address);
+    if (!url.isValid() || url.host().isEmpty()) return;
+    QNetworkRequest request(url);
+    request.setHeader(QNetworkRequest::UserAgentHeader, "Tiviate Desktop");
+    request.setTransferTimeout(60000);
+    status_->setText("Downloading XMLTV programme guide…");
+    auto *reply = network_->get(request);
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        const auto networkError = reply->error();
+        const QString errorText = reply->errorString();
+        const QByteArray payload = reply->readAll();
+        reply->deleteLater();
+        if (networkError != QNetworkReply::NoError) {
+            status_->setText("TV guide download failed.");
+            QMessageBox::warning(this, "TV guide download failed", errorText);
+            return;
+        }
+        parseEpg(payload);
+    });
+}
+
+void MainWindow::parseEpg(const QByteArray &payload) {
+    QXmlStreamReader xml(payload);
+    QHash<QString, QVector<EpgProgramme>> parsed;
+    const QRegularExpression datePattern("^(\\d{14})(?:\\s*([+-])(\\d{2})(\\d{2}))?");
+    while (!xml.atEnd()) {
+        xml.readNext();
+        if (!xml.isStartElement() || xml.name() != QStringLiteral("programme")) continue;
+        const auto attributes = xml.attributes();
+        const QString channelId = attributes.value("channel").toString().trimmed();
+        const QString startText = attributes.value("start").toString().trimmed();
+        const QString stopText = attributes.value("stop").toString().trimmed();
+        QString title;
+        while (xml.readNextStartElement()) {
+            if (xml.name() == QStringLiteral("title")) title = xml.readElementText().trimmed();
+            else xml.skipCurrentElement();
+        }
+        auto parseTime = [&datePattern](const QString &text) -> qint64 {
+            const auto match = datePattern.match(text);
+            if (!match.hasMatch()) return 0;
+            QDateTime value = QDateTime::fromString(match.captured(1), "yyyyMMddHHmmss");
+            if (!value.isValid()) return 0;
+            value.setTimeSpec(Qt::UTC);
+            if (!match.captured(2).isEmpty()) {
+                const int offset = (match.captured(3).toInt() * 60 + match.captured(4).toInt()) * 60;
+                value = value.addSecs(match.captured(2) == "+" ? -offset : offset);
+            }
+            return value.toMSecsSinceEpoch();
+        };
+        const qint64 start = parseTime(startText);
+        const qint64 stop = parseTime(stopText);
+        if (!channelId.isEmpty() && start > 0 && stop > start && !title.isEmpty())
+            parsed[channelId].push_back({start, stop, title});
+    }
+    if (xml.hasError()) {
+        QMessageBox::warning(this, "Invalid TV guide", "The XMLTV file could not be fully parsed: " + xml.errorString());
+        return;
+    }
+    for (auto it = parsed.begin(); it != parsed.end(); ++it)
+        std::sort(it.value().begin(), it.value().end(), [](const EpgProgramme &a, const EpgProgramme &b) { return a.startUtcMs < b.startUtcMs; });
+    epgPrograms_ = parsed;
+    updateGuideDisplay();
+    int total = 0;
+    for (auto it = epgPrograms_.cbegin(); it != epgPrograms_.cend(); ++it) total += it.value().size();
+    status_->setText(QString("TV guide loaded: %1 channels, %2 programmes.").arg(epgPrograms_.size()).arg(total));
+}
+
+void MainWindow::updateGuideDisplay() {
+    const qint64 now = QDateTime::currentDateTimeUtc().toMSecsSinceEpoch();
+    for (int row = 0; row < channels_.size() && row < guide_->rowCount(); ++row) {
+        const auto &channel = channels_.at(row);
+        QVector<EpgProgramme> programmes = epgPrograms_.value(channel.epgId);
+        if (programmes.isEmpty() && !channel.epgId.isEmpty()) {
+            for (auto it = epgPrograms_.cbegin(); it != epgPrograms_.cend(); ++it) {
+                if (it.key().compare(channel.epgId, Qt::CaseInsensitive) == 0) {
+                    programmes = it.value();
+                    break;
+                }
+            }
+        }
+        QString nowText = "Programme information unavailable";
+        QString nextText = "—";
+        for (int i = 0; i < programmes.size(); ++i) {
+            const auto &programme = programmes.at(i);
+            if (programme.startUtcMs <= now && programme.stopUtcMs > now) {
+                nowText = programme.title;
+                if (i + 1 < programmes.size()) nextText = programmes.at(i + 1).title;
+                break;
+            }
+            if (programme.startUtcMs > now) {
+                nextText = programme.title;
+                break;
+            }
+        }
+        if (guide_->item(row, 1)) guide_->item(row, 1)->setText(nowText);
+        if (guide_->item(row, 2)) guide_->item(row, 2)->setText(nextText);
+    }
+}
+
 
 void MainWindow::filterGroup(int row) {
     const QString group=row>=3 ? groups_->item(row)->text() : QString();
