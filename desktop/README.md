@@ -9,6 +9,7 @@ An experimental desktop companion for Tiviate. This branch is a work-in-progress
 - Optional HTTP Basic authentication for remote playlist downloads. Credentials are sent in the request header rather than embedded in the URL; they are not currently stored as a reusable source credential.
 - Parse channel names, group-title, tvg-logo and tvg-id metadata, plus EXTGRP group markers.
 - Browse and search channels, filter provider groups, and persist favourites/recent channel identifiers with QSettings.
+- Desktop keyboard controls: Ctrl+O to add a playlist, Space to play/pause the selected channel, Ctrl+M to mute, F11 for fullscreen and Esc to leave fullscreen. Window size and position are remembered.
 - Xtream Codes login and live category/channel loading.
 - Stalker/Ministra MAG handshake, profile request, live channel loading and on-demand stream-link requests.
 - Download XMLTV from a URL, parse programme titles/times and show basic Now/Next information when channel tvg-id values match.
