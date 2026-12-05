@@ -157,6 +157,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     outer->addLayout(body,1);
     setCentralWidget(root);
 
+    // Network playlist requests are bounded by a transfer timeout below.
     network_ = new QNetworkAccessManager(this);
     player_ = new QMediaPlayer(this);
     audio_ = new QAudioOutput(this);
