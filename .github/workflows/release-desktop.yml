@@ -108,7 +108,7 @@ jobs:
       - name: Install Linux build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libmpv-dev mpv libsecret-1-dev libepoxy-dev libcurl4-openssl-dev
+          sudo apt-get install -y clang cmake ninja-build pkg-config dpkg-dev file libgtk-3-dev libmpv-dev mpv libsecret-1-dev libepoxy-dev libcurl4-openssl-dev
       - name: Verify update signing public key is configured
         env:
           UPDATE_MANIFEST_PUBLIC_KEY: ${{ vars.UPDATE_MANIFEST_PUBLIC_KEY }}
@@ -143,10 +143,18 @@ jobs:
           APPIMAGE_RUNTIME_FILE: ${{ runner.temp }}/runtime-x86_64
           OUTPUT: tiviate-${{ needs.version.outputs.version }}-linux-x86_64.AppImage
         run: ./tool/package_linux_appimage.sh ${{ needs.version.outputs.version }} build/linux/x64/release/bundle
+      - name: Build Debian/Ubuntu installer
+        run: |
+          mkdir -p dist
+          bash desktop_flutter/package_linux_deb.sh ${{ needs.version.outputs.version }} \\
+            desktop_flutter/upstream/build/linux/x64/release/bundle \\
+            dist/tiviate-${{ needs.version.outputs.version }}-linux-amd64.deb
       - uses: actions/upload-artifact@v4
         with:
           name: tiviate-linux-x86_64
-          path: ${{ env.APP_DIR }}/tiviate-${{ needs.version.outputs.version }}-linux-x86_64.AppImage
+          path: |
+            ${{ env.APP_DIR }}/tiviate-${{ needs.version.outputs.version }}-linux-x86_64.AppImage
+            dist/tiviate-${{ needs.version.outputs.version }}-linux-amd64.deb
           if-no-files-found: error
 
   publish:
