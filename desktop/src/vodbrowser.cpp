@@ -14,6 +14,7 @@
 #include <QPushButton>
 #include <QTabWidget>
 #include <QTableWidget>
+#include <QSignalBlocker>
 #include <QVBoxLayout>
 #include <QUrl>
 #include <QUrlQuery>
@@ -64,7 +65,7 @@ VodBrowser::VodBrowser(const QString &server, const QString &username, const QSt
         connect(refresh, &QPushButton::clicked, this, [this, isSeries] { loadCategories(isSeries); });
         connect(table, &QTableWidget::cellDoubleClicked, this, [this, isSeries](int row, int) {
             QTableWidget *source = isSeries ? series_ : movies_;
-            const QJsonObject item = source->item(row, 0)->data(Qt::UserRole).toJsonObject();
+            const QJsonObject item = QJsonDocument::fromJson(source->item(row, 0)->data(Qt::UserRole).toString().toUtf8()).object();
             if (isSeries) showSeriesDetails(item); else showMovieDetails(item);
         });
         return page;
@@ -157,7 +158,7 @@ void VodBrowser::loadItems(bool isSeries) {
             table->insertRow(row);
             const QString title = item.value(QStringLiteral("name")).toString(id);
             auto *name = new QTableWidgetItem(title);
-            name->setData(Qt::UserRole, item);
+            name->setData(Qt::UserRole, QString::fromUtf8(QJsonDocument(item).toJson(QJsonDocument::Compact)));
             table->setItem(row, 0, name);
             const QString year = item.value(QStringLiteral("year")).toString();
             const QString rating = item.value(QStringLiteral("rating")).toVariant().toString();
@@ -242,12 +243,12 @@ void VodBrowser::showSeriesDetails(const QJsonObject &series) {
                 table->setItem(row, 0, new QTableWidgetItem(QString::number(season)));
                 table->setItem(row, 1, new QTableWidgetItem(objectText(episode, QStringLiteral("episode_num"))));
                 auto *title = new QTableWidgetItem(episode.value(QStringLiteral("title")).toString(QStringLiteral("Episode")));
-                title->setData(Qt::UserRole, episode);
+                title->setData(Qt::UserRole, QString::fromUtf8(QJsonDocument(episode).toJson(QJsonDocument::Compact)));
                 table->setItem(row, 2, title);
             }
         }
         connect(table, &QTableWidget::cellDoubleClicked, &dialog, [this, table, id](int row, int) {
-            const QJsonObject episode = table->item(row, 2)->data(Qt::UserRole).toJsonObject();
+            const QJsonObject episode = QJsonDocument::fromJson(table->item(row, 2)->data(Qt::UserRole).toString().toUtf8()).object();
             const QString episodeId = objectText(episode, QStringLiteral("id"));
             QString ext = episode.value(QStringLiteral("container_extension")).toString(QStringLiteral("mp4"));
             if (ext.isEmpty()) ext = QStringLiteral("mp4");
