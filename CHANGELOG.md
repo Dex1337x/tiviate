@@ -2,6 +2,26 @@
 
 All notable changes to Tiviate. Versions follow `versionName` in `app/build.gradle.kts`.
 
+## 0.7.9 — 2026-12-05
+
+### Fixed
+- **Archive closed Tiviate on Android 7 boxes** (Amlogic TX9S, Formuler Z8 Pro): the archive links and the seek bar
+  used `java.time`, which Android only has from version 8. They use Android 7's own time classes now. The same went
+  for **ClearKey** channels (`java.util.Base64`). A test now fails if app code uses either again (#55).
+
+## 0.7.8 — 2026-12-05
+
+### Added
+- **Organise from your phone** takes a **Stalker portal** too (portal address and MAC address): before, the phone page had
+  only Xtream Codes and M3U, so a portal never reached the TV (Reddit).
+
+### Fixed
+- **Remote buttons**: Back in a button's press list went to Settings instead of one step back; Left took the focus out
+  of the list (in every list dialog on a TV, now kept in the list); and the channel stopped there although **Keep the
+  channel playing in Settings** was on (it now covers Remote buttons, Option cards and the group managers too) (Reddit).
+- **Multi-view**: a tile the device can't decode (a TV box often plays one or two pictures at once) says so instead of
+  "connection limit?", and the event log names the reason (Reddit).
+
 ## 0.7.7 — 2026-12-04
 
 ### Added
