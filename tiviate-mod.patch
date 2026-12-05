@@ -8065,7 +8065,7 @@ diff --git a/app/src/main/java/app/tiviate/ui/player/PlayerScreen.kt b/app/src/m
 index c0ae88f..b1454a5 100644
 --- a/app/src/main/java/app/tiviate/ui/player/PlayerScreen.kt
 +++ b/app/src/main/java/app/tiviate/ui/player/PlayerScreen.kt
-@@ -245,6 +245,17 @@ fun PlayerScreen() {
+@@ -245,5 +245,16 @@ fun PlayerScreen() {
              ch?.let {
                  OptionItem("option_external", t("Other player"), null) {
                      if (!ExternalPlayer.open(context, (served ?: it).streamUrl, it.name)) vm.showToast(t("No other video player is installed"))
