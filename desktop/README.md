@@ -1,21 +1,20 @@
-# Tiviate Desktop Preview
+# Tiviate Desktop
 
-This is an early, experimental desktop port. It currently provides a desktop window, local M3U/M3U8 import, channel listing, and basic stream playback through Qt Multimedia.
+An experimental desktop companion for Tiviate, styled around the Android/TV app's visual identity: deep navy surfaces, cyan accents, a left navigation rail, playlist groups, a TV guide, and a live preview panel.
 
-## Download
+## Current functionality
+- Import local M3U/M3U8 playlists.
+- Browse channels and provider groups.
+- Filter channels by name.
+- Double-click a channel to play it in the embedded preview.
+- Windows x64 installer and portable distribution; Linux Flatpak bundle are produced by GitHub Actions.
 
-The GitHub Actions workflow publishes Windows x64 installer + portable ZIP and a Linux x86_64 Flatpak bundle as a **pre-release** named Desktop Preview.
+## Important status
+This is still an early desktop port, not a feature-complete clone of the Android app. The guide currently has placeholder programme information because desktop XMLTV/EPG integration is not implemented. Xtream/Stalker, VOD, recordings, profiles, favourites, parental controls, Android-compatible backup/restore, and the planned embedded libVLC backend are not yet integrated. The current prototype uses Qt Multimedia for playback.
 
-## Current limitations
-
-- This preview is not feature-equivalent to Android.
-- Playback currently uses Qt Multimedia, not the planned embedded libVLC backend. This is a temporary functional baseline so the first build can be exercised; the backend will be replaced behind the desktop playback boundary.
-- Xtream Codes, Stalker, XMLTV/EPG, favourites, search, settings, and Android-compatible backup/restore are not implemented yet.
-- Windows preview targets Windows 10/11. Windows 7/8.1 compatibility needs a separate legacy toolchain and clean-machine testing; do not assume this Qt 6 build supports them.
-- Use test playlists first. IPTV streams and provider-specific formats vary.
+Windows builds target Windows 10/11. Windows 7/8.1 needs a separate compatibility build and testing.
 
 ## Build
-
 Requires Qt 6.5+ with Widgets, Multimedia, and MultimediaWidgets, plus CMake 3.21+.
 
 ```sh
@@ -23,4 +22,4 @@ cmake -S desktop -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release
 ```
 
-Android sources and the Android release workflow are kept separate.
+Android sources and the Android release workflow remain separate and untouched by this desktop branch.

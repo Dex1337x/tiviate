@@ -3,21 +3,25 @@
 #include <QMainWindow>
 #include <QMediaPlayer>
 #include <QAudioOutput>
-#include <QListWidget>
-#include <QLabel>
-#include <QVideoWidget>
+class QListWidget;
+class QLabel;
+class QTableWidget;
+class QVideoWidget;
 class MainWindow : public QMainWindow {
     Q_OBJECT
 public:
     explicit MainWindow(QWidget *parent = nullptr);
-private slots:
-    void importPlaylist();
-    void playSelected();
-    void stopPlayback();
 private:
+    void importPlaylist();
+    void playSelected(int row);
+    void filterGroup(int row);
     QVector<Channel> channels_;
-    QListWidget *list_{};
+    QString playlistName_;
+    QListWidget *groups_{};
     QLabel *status_{};
+    QLabel *clock_{};
+    QLabel *nowTitle_{};
+    QTableWidget *guide_{};
     QVideoWidget *video_{};
     QMediaPlayer *player_{};
     QAudioOutput *audio_{};
