@@ -3849,7 +3849,7 @@ index 86fb574..445103a 100644
                          request = it.copy(played = true, film = film)
                      }
                  }
-@@ -237,9 +290,220 @@ class Media3Engine(
+@@ -237,9 +290,227 @@class Media3Engine(
      }
  
      // Declared after the listener/runnables above: Kotlin initialises properties in order.
@@ -3953,17 +3953,24 @@ index 86fb574..445103a 100644
 +        if (r?.drm != null) return Out.MEDIA3 // only Media3 plays DRM
 +        val remembered = r?.channelKey?.let { engineMemory.getString(it, null) }
 +            ?.let { runCatching { app.tiviate.data.PlayerChoice.valueOf(it) }.getOrNull() } ?: settings.player
-+        return when (remembered) {
-+            app.tiviate.data.PlayerChoice.MEDIA3 -> Out.MEDIA3
-+            app.tiviate.data.PlayerChoice.VLC -> if (vlcBroken || (r != null && r.url in vlcUnsupported)) Out.MEDIA3 else Out.VLC
-+            app.tiviate.data.PlayerChoice.LITE -> when {
-+                r != null && liteEligible(r) && r.url !in liteUnsupported -> Out.LITE
-+                !vlcBroken -> Out.VLC
-+                else -> Out.MEDIA3
++        val order = when (remembered) {
++            app.tiviate.data.PlayerChoice.VLC -> listOf(app.tiviate.data.PlayerChoice.VLC, app.tiviate.data.PlayerChoice.MEDIA3, app.tiviate.data.PlayerChoice.LITE)
++            app.tiviate.data.PlayerChoice.MEDIA3 -> listOf(app.tiviate.data.PlayerChoice.MEDIA3, app.tiviate.data.PlayerChoice.VLC, app.tiviate.data.PlayerChoice.LITE)
++            app.tiviate.data.PlayerChoice.LITE -> listOf(app.tiviate.data.PlayerChoice.LITE, app.tiviate.data.PlayerChoice.VLC, app.tiviate.data.PlayerChoice.MEDIA3)
++        }
++        val target = order.firstOrNull { choice ->
++            if (!engineMemory.getBoolean("engine_enabled_${choice.name}", true)) false else when (choice) {
++                app.tiviate.data.PlayerChoice.MEDIA3 -> true
++                app.tiviate.data.PlayerChoice.VLC -> !vlcBroken && (r == null || r.url !in vlcUnsupported)
++                app.tiviate.data.PlayerChoice.LITE -> r != null && liteEligible(r) && r.url !in liteUnsupported
 +            }
++        } ?: app.tiviate.data.PlayerChoice.MEDIA3
++        return when (target) {
++            app.tiviate.data.PlayerChoice.MEDIA3 -> Out.MEDIA3
++            app.tiviate.data.PlayerChoice.VLC -> Out.VLC
++            app.tiviate.data.PlayerChoice.LITE -> Out.LITE
 +        }
 +    }
-+
 +    /** Hands the stream and the picture from one player to another: one at a time holds them. */
 +    private fun switchTo(target: Out) {
 +        if (target == out) return
@@ -8531,12 +8538,25 @@ index 56d31d3..86960a8 100644
  @Composable
  private fun PlayerSection() {
      val graph = LocalGraph.current
-@@ -1116,6 +1254,8 @@ private fun PlayerSection() {
+@@ -1116,6 +1254,21 @@private fun PlayerSection() {
              }
          }
          Caption(t("A bigger buffer helps if channels often pause to load; a smaller one changes channels faster on a good connection."))
 +        ValueRow(t("Player"), settings.player.label, "setting_player") { update { it.copy(player = app.tiviate.data.PlayerChoice.entries.after(it.player)) } }
 +        Caption(t("VLC: smooth on most boxes (as in Televizo). Tiviate Lite: Tiviate's own light player for live channels, straight on the box's hardware decoders; anything it can't play goes to VLC. Built-in: the Media3 player. Films and channels with DRM use the built-in player when needed."))
++        val enginePrefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("player_engine_memory", android.content.Context.MODE_PRIVATE)
++        var enabledPlayers by remember { mutableStateOf(app.tiviate.data.PlayerChoice.entries.filter { enginePrefs.getBoolean("engine_enabled_${it.name}", true) }.toSet()) }
++        app.tiviate.data.PlayerChoice.entries.forEach { choice ->
++            ToggleRow(tf("Enable %s", choice.label), choice in enabledPlayers, {
++                if (enabledPlayers.size > 1 || choice !in enabledPlayers) {
++                    val next = if (choice in enabledPlayers) enabledPlayers - choice else enabledPlayers + choice
++                    enabledPlayers = next
++                    enginePrefs.edit().putBoolean("engine_enabled_${choice.name}", choice in next).apply()
++                    graph.appScope.launch { graph.player.retry() }
++                }
++            }, tag = "setting_engine_${choice.name.lowercase()}")
++        }
++        Caption(t("At least one playback engine must remain enabled."))
          ToggleRow(t("Prefer software video decoder"), settings.preferSoftwareDecoder, { update { it.copy(preferSoftwareDecoder = !it.preferSoftwareDecoder) } }, tag = "setting_software")
          ToggleRow(t("Prefer software audio decoder"), settings.preferSoftwareAudio, { update { it.copy(preferSoftwareAudio = !it.preferSoftwareAudio) } }, tag = "setting_software_audio")
          Caption(t("Turn on if a channel plays without sound or the sound stutters."))
