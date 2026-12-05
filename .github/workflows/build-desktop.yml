@@ -7,6 +7,12 @@ on:
       - 'desktop/**'
       - '.github/workflows/build-desktop.yml'
   workflow_dispatch:
+    inputs:
+      publish_preview:
+        description: 'Publish the desktop preview release after both builds pass'
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -22,7 +28,7 @@ jobs:
           host: windows
           target: desktop
           arch: win64_msvc2022_64
-          modules: 'qtmultimedia qtgamepad'
+          modules: 'qtmultimedia'
           cache: true
       - uses: ilammy/msvc-dev-cmd@v1
       - name: Configure
@@ -78,6 +84,7 @@ jobs:
           path: Tiviate-Desktop-x86_64.flatpak
 
   publish-preview:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_preview == true
     needs: [windows, linux-flatpak]
     runs-on: ubuntu-latest
     steps:
