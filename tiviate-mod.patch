@@ -3736,7 +3736,7 @@ diff --git a/app/src/main/java/app/tiviate/player/Media3Engine.kt b/app/src/main
 index 86fb574..445103a 100644
 --- a/app/src/main/java/app/tiviate/player/Media3Engine.kt
 +++ b/app/src/main/java/app/tiviate/player/Media3Engine.kt
-@@ -28,7 +28,6 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+@@ -28,7 +517,6 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
  import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
  import androidx.media3.extractor.DefaultExtractorsFactory
  import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
@@ -3744,7 +3744,7 @@ index 86fb574..445103a 100644
  import app.tiviate.data.AppSettings
  import java.util.Locale
  import kotlinx.coroutines.flow.MutableStateFlow
-@@ -95,6 +94,58 @@ class Media3Engine(
+@@ -95,6 +532,58 @@ class Media3Engine(
      private var unbufferable: String? = null
      private val bufferScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
  
@@ -3803,7 +3803,7 @@ index 86fb574..445103a 100644
      /** Reddit (Mi Box S): MPEG-TS streams don't state their frame rate, so "Match refresh rate" measures it. */
      private val frameRateMeter = FrameRateMeter()
  
-@@ -148,7 +190,9 @@ class Media3Engine(
+@@ -148,7 +583,9 @@ class Media3Engine(
      var startCount: Int = 0
          private set
      private var pausedAtMs: Long? = null
@@ -3814,7 +3814,7 @@ index 86fb574..445103a 100644
  
      private val retryRunnable = Runnable { startCurrent(keepPlace = true) }
      private val reconnector: Reconnector = Reconnector(
-@@ -163,6 +207,7 @@ class Media3Engine(
+@@ -163,6 +597,7 @@ class Media3Engine(
      internal fun gaveUp(issue: PlaybackIssue, detail: String?) {
          handingOver = true // set before stop(): its idle event must not hide the spinner
          player.stop() // a stalled stream still holds the account's connection
@@ -3822,7 +3822,7 @@ index 86fb574..445103a 100644
          when {
              onGiveUp?.invoke(issue, detail) != true -> showIssue(issue, detail)
              handingOver -> _state.update { it.copy(isBuffering = true, retrying = 0, notice = null) } // not answered at once: still looking
-@@ -180,8 +225,18 @@ class Media3Engine(
+@@ -180,8 +604,18 @@ class Media3Engine(
      private val tick = object : Runnable {
          override fun run() {
              val p = player
@@ -3842,7 +3842,7 @@ index 86fb574..445103a 100644
              }
              main.postDelayed(this, 1_000)
          }
-@@ -203,7 +257,7 @@ class Media3Engine(
+@@ -203,7 +627,7 @@ class Media3Engine(
                  request?.let {
                      if (!it.played) {
                          app.tiviate.data.EventLog.note("Player", "Playing ${app.tiviate.data.Logs.archiveForm(it.url)}")
@@ -3851,7 +3851,7 @@ index 86fb574..445103a 100644
                          request = it.copy(played = true, film = film)
                      }
                  }
-@@ -237,9 +291,227 @@class Media3Engine(
+@@ -237,9 +443,227 @@class Media3Engine(
      }
  
      // Declared after the listener/runnables above: Kotlin initialises properties in order.
@@ -4080,7 +4080,7 @@ index 86fb574..445103a 100644
      init {
          applyPreferences(settings)
          main.post(tick)
-@@ -261,7 +523,9 @@ class Media3Engine(
+@@ -261,7 +465,9 @@ class Media3Engine(
              .build()
      }
  
@@ -4091,7 +4091,7 @@ index 86fb574..445103a 100644
          val renderers = object : DefaultRenderersFactory(context) {
              // Audio sync: the picture follows the audio clock, so shifting the reported clock shifts sound against picture.
              override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink? {
-@@ -286,12 +550,15 @@ class Media3Engine(
+@@ -286,12 +487,15 @@ class Media3Engine(
              .setEnableDecoderFallback(true)
              // FFmpeg audio only when the device has no decoder for the track (AC3/DTS on many TV chips).
              .setExtensionRendererMode(if (s.preferSoftwareAudio) DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER else DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
@@ -4109,7 +4109,7 @@ index 86fb574..445103a 100644
              .build()
          val trackSelector = DefaultTrackSelector(context).apply {
              setParameters(buildUponParameters().setTunnelingEnabled(s.tunneling && !s.videoTextureView)) // tunnelling needs a SurfaceView
-@@ -306,7 +573,9 @@ class Media3Engine(
+@@ -306,7 +505,9 @@ class Media3Engine(
              .setWakeMode(C.WAKE_MODE_NETWORK)
              .build()
              .apply {
@@ -4120,7 +4120,7 @@ index 86fb574..445103a 100644
                  // shortcut: tunnelled playback reports no frames here, so a TS stream's rate stays unknown with tunnelling on.
                  setVideoFrameMetadataListener { presentationTimeUs, _, format, _ ->
                      if (format.frameRate <= 0) frameRateMeter.onFrame(presentationTimeUs)?.let { fps ->
-@@ -314,23 +583,102 @@ class Media3Engine(
+@@ -314,23 +433,103 @@ class Media3Engine(
                      }
                  }
                  playWhenReady = true
@@ -4225,7 +4225,7 @@ index 86fb574..445103a 100644
          settings = newSettings
          if (!needsRebuild) {
              if (prefsChanged) applyPreferences(newSettings)
-@@ -338,10 +686,10 @@ class Media3Engine(
+@@ -338,10 +457,10 @@ class Media3Engine(
          }
          player.removeListener(listener)
          player.release()
@@ -4239,7 +4239,7 @@ index 86fb574..445103a 100644
      }
  
      override fun play(
-@@ -360,6 +708,8 @@ class Media3Engine(
+@@ -360,6 +477,8 @@ class Media3Engine(
          surroundChecked = false
          subtitlesChecked = false
          frameRateMeter.reset()
@@ -4248,7 +4248,7 @@ index 86fb574..445103a 100644
          if (player.playbackParameters.speed != 1f) player.setPlaybackSpeed(1f) // a film's speed never carries over
          _state.value = PlaybackState(channelKey = channelKey, isBuffering = true)
          startCurrent()
-@@ -370,6 +720,7 @@ class Media3Engine(
+@@ -370,6 +486,7 @@ class Media3Engine(
  
      private fun startCurrent(keepPlace: Boolean = false) {
          val r = request ?: return
@@ -4256,7 +4256,7 @@ index 86fb574..445103a 100644
          handingOver = false
          // A film reconnecting mid-way carries on where it was (at its end it starts again, as before).
          val place = if (keepPlace && isFilm() && player.playbackState != Player.STATE_ENDED) player.currentPosition
-@@ -395,6 +746,19 @@ class Media3Engine(
+@@ -395,6 +498,19 @@ class Media3Engine(
          }
          // Rewind live TV: an ordinary live link plays from the buffer once it has a few seconds (else as usual).
          val local = if (bufferable(r)) bufferedLocal?.takeIf { bufferedLink == r.url && liveBuffer?.alive == true } ?: run { startBuffer(r); return } else null
@@ -4276,7 +4276,7 @@ index 86fb574..445103a 100644
          val item = MediaItem.Builder()
              .setUri(local ?: r.url)
              .setMimeType(if (local != null) androidx.media3.common.MimeTypes.APPLICATION_M3U8 else r.forcedMime ?: r.manifestMime ?: StreamType.mimeFromUrl(r.url))
-@@ -411,7 +775,8 @@ class Media3Engine(
+@@ -411,7 +513,8 @@ class Media3Engine(
                  }
              }
              .build()
@@ -4286,12 +4286,9 @@ index 86fb574..445103a 100644
          r.drm?.let { spec -> val manager = DrmSupport.sessionManager(spec, network); factory.setDrmSessionManagerProvider { manager } }
          val source = factory.createMediaSource(item)
          if (place != null) player.setMediaSource(source, place) else player.setMediaSource(source, /* resetPosition = */ true)
-@@ -475,22 +840,35 @@ class Media3Engine(
-         if (r.triedOtherFormat && !r.played) {
-             // The other format failed too: reconnect attempts (and "Try again") use the channel's own link.
-             workingUrl.remove(r.channelKey)
-             request = r.copy(url = r.originalUrl, forcedMime = null)
-         }
+@@ -475,5 +569,13 @@ class Media3Engine(
+            request = r.copy(url = r.originalUrl, forcedMime = null)
+        }
 +        if (!r.played && out == Out.MEDIA3 && (error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED || error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED)) {
 +            media3Unsupported += r.url
 +            if (wantedOut() != Out.MEDIA3) {
@@ -4300,11 +4297,11 @@ index 86fb574..445103a 100644
 +                return
 +            }
 +        }
-+        app.tiviate.data.EventLog.note("Player", "${app.tiviate.data.Logs.archiveForm(r.url)}: ${status?.let { "HTTP $it" } ?: error.errorCodeName} (${issue.name}), played=${r.played}")
-+        reconnector.onIssue(issue, status?.let { "HTTP $it" } ?: error.errorCodeName)
-+    }
-+
-+    override fun togglePause() {
+        app.tiviate.data.EventLog.note("Player", "${app.tiviate.data.Logs.archiveForm(r.url)}: ${status?.let { "HTTP $it" } ?: error.errorCodeName} (${issue.name}), played=${r.played}")
+        reconnector.onIssue(issue, status?.let { "HTTP $it" } ?: error.errorCodeName)
+    }
+@@ -482,18 +576,18 @@ class Media3Engine(
+     override fun togglePause() {
          if (request == null) return
          val paused = pausedAtMs
          if (paused == null) {
@@ -4325,7 +4322,7 @@ index 86fb574..445103a 100644
              }
          }
      }
-@@ -532,6 +905,15 @@ class Media3Engine(
+@@ -532,6 +617,15 @@ class Media3Engine(
      @Volatile var archiveSpan: Pair<Long, Long>? = null
  
      override fun seekInfo(): SeekInfo? {
@@ -4341,7 +4338,7 @@ index 86fb574..445103a 100644
          val p = player
          // An archive knows its own span before the player has parsed anything: the bar is there from the
          // first moment of the stretch, so it does not blink away between one stretch and the next.
-@@ -551,6 +933,8 @@ class Media3Engine(
+@@ -551,6 +634,8 @@ class Media3Engine(
  
      override fun seekTo(positionMs: Long) {
          val info = seekInfo() ?: return
@@ -4350,7 +4347,7 @@ index 86fb574..445103a 100644
          val target = positionMs.coerceIn(0, info.durationMs)
          if (archiveSpan != null) app.tiviate.data.EventLog.note("Player", "Archive seek ${info.positionMs / 1000}s → ${target / 1000}s of ${info.durationMs / 1000}s")
          // Forward into the live end of a rewind window: back to the live edge (going back always goes back, even in a short window).
-@@ -561,9 +945,9 @@ class Media3Engine(
+@@ -561,9 +644,9 @@ class Media3Engine(
          seekInfo()?.let { seekTo(it.positionMs + deltaMs) }
      }
  
@@ -4362,7 +4359,7 @@ index 86fb574..445103a 100644
  
      override fun stop() {
          // Callers may arrive from a background coroutine (e.g. after a playlist sync): the player only runs on its own thread.
-@@ -574,6 +958,8 @@ class Media3Engine(
+@@ -574,6 +655,8 @@ class Media3Engine(
          handingOver = false
          player.stop()
          player.clearMediaItems()
@@ -4371,7 +4368,7 @@ index 86fb574..445103a 100644
          _state.value = PlaybackState()
          liveBuffer?.clear()
          bufferedLink = null
-@@ -584,13 +970,32 @@ class Media3Engine(
+@@ -584,13 +646,32 @@ class Media3Engine(
          liveBuffer?.clear()
          player.removeListener(listener)
          player.release()
@@ -4407,7 +4404,7 @@ index 86fb574..445103a 100644
          val builder = player.trackSelectionParameters.buildUpon()
          if (option == null) {
              builder.clearOverridesOfType(C.TRACK_TYPE_VIDEO)
-@@ -605,6 +1010,21 @@ class Media3Engine(
+@@ -605,6 +652,21 @@ class Media3Engine(
      fun isAutoQuality(): Boolean = player.trackSelectionParameters.overrides.values.none { it.type == C.TRACK_TYPE_VIDEO }
  
      override fun stats(): PlaybackStats {
@@ -4429,7 +4426,7 @@ index 86fb574..445103a 100644
          val v = player.videoFormat
          val a = player.audioFormat
          return PlaybackStats(
-@@ -626,6 +1046,8 @@ class Media3Engine(
+@@ -626,6 +671,8 @@ class Media3Engine(
          (f.codecs?.substringBefore('.')?.takeIf { it.isNotBlank() } ?: f.sampleMimeType?.substringAfter('/') ?: "?").uppercase(Locale.ROOT)
  
      override fun selectAudio(option: TrackOption) {
@@ -4438,7 +4435,7 @@ index 86fb574..445103a 100644
          val group = player.currentTracks.groups.getOrNull(option.groupIndex) ?: return
          player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
              .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
-@@ -634,6 +1056,8 @@ class Media3Engine(
+@@ -634,6 +677,8 @@ class Media3Engine(
      }
  
      override fun selectText(option: TrackOption?) {
@@ -4447,7 +4444,7 @@ index 86fb574..445103a 100644
          val builder = player.trackSelectionParameters.buildUpon()
          if (option == null) {
              builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-@@ -645,9 +1069,13 @@ class Media3Engine(
+@@ -645,9 +684,13 @@ class Media3Engine(
          player.trackSelectionParameters = builder.build()
      }
  
@@ -4463,7 +4460,7 @@ index 86fb574..445103a 100644
      }
  
      private fun options(type: Int): List<TrackOption> {
-@@ -700,6 +1128,18 @@ class Media3Engine(
+@@ -700,6 +727,18 @@ class Media3Engine(
              .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS)
              .setConstantBitrateSeekingEnabled(true)
  
@@ -4482,7 +4479,7 @@ index 86fb574..445103a 100644
          private val SOFTWARE_FIRST = MediaCodecSelector { mimeType, secure, tunneling ->
              MediaCodecUtil.getDecoderInfos(mimeType, secure, tunneling).sortedBy { it.hardwareAccelerated }
          }
-@@ -739,3 +1179,30 @@ internal fun autoSubtitles(audioLanguage: String?, enabled: Boolean, forAll: Boo
+@@ -739,3 +739,30 @@ internal fun autoSubtitles(audioLanguage: String?, enabled: Boolean, forAll: Boo
  /** Which subtitle track: English first, then one without a language; none otherwise. */
  internal fun pickSubtitle(languages: List<String?>): Int? =
      languages.indexOfFirst(::isEnglish).takeIf { it >= 0 } ?: languages.indexOfFirst { it == null || it == "und" }.takeIf { it >= 0 }
