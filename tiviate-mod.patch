@@ -4286,7 +4286,7 @@ index 86fb574..445103a 100644
          r.drm?.let { spec -> val manager = DrmSupport.sessionManager(spec, network); factory.setDrmSessionManagerProvider { manager } }
          val source = factory.createMediaSource(item)
          if (place != null) player.setMediaSource(source, place) else player.setMediaSource(source, /* resetPosition = */ true)
-@@ -482,18 +576,18 @@ class Media3Engine(
+@@ -482,18 +868,18 @@ class Media3Engine(
      override fun togglePause() {
          if (request == null) return
          val paused = pausedAtMs
