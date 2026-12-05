@@ -3,6 +3,8 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QUrl>
+#include <QUrlQuery>
+#include <QRegularExpression>
 #include <QLineEdit>
 #include <QInputDialog>
 #include <QJsonArray>
@@ -62,6 +64,14 @@ SavedPlaylistManager::SavedPlaylistManager(std::function<void(const QJsonObject 
 void SavedPlaylistManager::remember(const QString &type, const QString &name,
                                     const QString &location, const QString &username) {
     if (type.isEmpty() || location.isEmpty()) return;
+    if (type == "url") {
+        const QUrl parsed(location);
+        const QUrlQuery query(parsed);
+        const QStringList sensitiveKeys = {"password", "pass", "token", "auth", "authorization", "key", "api_key"};
+        for (const QString &key : sensitiveKeys)
+            if (query.hasQueryItem(key)) return;
+        if (!parsed.userName().isEmpty() || !parsed.password().isEmpty()) return;
+    }
     QJsonArray sources = savedSources();
     for (int i = 0; i < sources.size(); ++i) {
         const auto item = sources.at(i).toObject();
@@ -114,6 +124,16 @@ void SavedPlaylistManager::addUrl() {
     const QString name = QInputDialog::getText(this, "Playlist name", "Name:",
         QLineEdit::Normal, QUrl(url).host());
     if (name.trimmed().isEmpty()) return;
+    const QUrl parsed(url.trimmed());
+    const QUrlQuery query(parsed);
+    const QStringList sensitiveKeys = {"password", "pass", "token", "auth", "authorization", "key", "api_key"};
+    for (const QString &key : sensitiveKeys) {
+        if (query.hasQueryItem(key) || !parsed.userName().isEmpty() || !parsed.password().isEmpty()) {
+            QMessageBox::warning(this, "Cannot save URL",
+                "This playlist URL contains credentials or an access token. It will not be saved to application settings.");
+            return;
+        }
+    }
     remember("url", name.trimmed(), url.trimmed());
     reload();
 }
