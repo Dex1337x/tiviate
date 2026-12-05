@@ -236,9 +236,25 @@ void MainWindow::importPlaylist() {
         return;
     }
 
+    // Some playlist hosts protect the M3U endpoint with HTTP Basic authentication.
+    // Keep credentials out of the URL and only attach them to this HTTPS/HTTP request.
+    const QString username = QInputDialog::getText(this, "Playlist authentication",
+        "Username (leave blank if not required):", QLineEdit::Normal, QString(), &accepted);
+    if (!accepted) return;
+    QString password;
+    if (!username.trimmed().isEmpty()) {
+        password = QInputDialog::getText(this, "Playlist authentication", "Password:",
+                                         QLineEdit::Password, QString(), &accepted);
+        if (!accepted) return;
+    }
+
     status_->setText("Downloading playlist…");
     QNetworkRequest request(url);
     request.setHeader(QNetworkRequest::UserAgentHeader, "Tiviate Desktop");
+    if (!username.trimmed().isEmpty()) {
+        const QByteArray credentials = (username + ":" + password).toUtf8().toBase64();
+        request.setRawHeader("Authorization", "Basic " + credentials);
+    }
     request.setTransferTimeout(30000);
     auto *reply = network_->get(request);
     connect(reply, &QNetworkReply::finished, this, [this, reply, url]() {
