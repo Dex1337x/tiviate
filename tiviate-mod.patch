@@ -8274,12 +8274,14 @@ index 567f72c..0106ad9 100644
  import androidx.compose.runtime.Composable
  import androidx.compose.runtime.LaunchedEffect
  import androidx.compose.ui.Alignment
-@@ -47,3 +47,2 @@ fun ZapBanner(
+@@ -46,5 +46,4 @@ fun ZapBanner(
+     source: String? = null,
 -    /** The seek bar, drawn right above the channel info inside the fade: above the whole banner it floated over the
 -     *  fade's empty top, mid-screen on a phone held sideways (owner, 3 Dec). */
 -    above: @Composable () -> Unit = {},
 +    /** The rewind bar, shown below the channel and programme information. */
 +    above: @Composable () -> Unit = {},
+ ) {
 @@ -60,5 +59,5 @@ fun ZapBanner(
              .testTag("zap_banner"),
      ) {
