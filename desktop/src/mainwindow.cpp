@@ -165,6 +165,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     video_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     auto *controls = new QHBoxLayout;
     auto *playPause = new QPushButton("▶  Play / Pause", videoPanel);
+    playPauseButton_ = playPause;
     auto *stopPlayback = new QPushButton("■  Stop", videoPanel);
     auto *mute = new QPushButton("Mute", videoPanel);
     auto *fullscreen = new QPushButton("Fullscreen", videoPanel);
@@ -232,7 +233,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
         status_->setText("Qt Multimedia playback active. Install VLC/libVLC to enable the libVLC backend.");
     }
     player_->setAudioOutput(audio_);
-    player_->setVideoOutput(video_);
+    if (!vlc_ || !vlc_->available()) player_->setVideoOutput(video_);
     audio_->setVolume(1.0);
     connect(playPause,&QPushButton::clicked,this,[this]{
         if (vlc_ && vlc_->available()) {
@@ -994,6 +995,7 @@ void MainWindow::loadEpgFromUrl(const QString &address) {
     if (!url.isValid() || url.host().isEmpty()) return;
     QNetworkRequest request(url);
     request.setHeader(QNetworkRequest::UserAgentHeader, "Tiviate Desktop");
+    request.setRawHeader("Accept-Encoding", "gzip, deflate");
     request.setTransferTimeout(60000);
     status_->setText("Downloading XMLTV programme guide…");
     auto *reply = network_->get(request);
@@ -1196,6 +1198,7 @@ void MainWindow::playSelected(int row) {
         player_->stop();
         vlcActive_ = vlc_->play(channel.url);
         vlcPaused_ = false;
+        if (playPauseButton_) playPauseButton_->setText(vlcActive_ ? "Ⅱ  Pause" : "▶  Play");
         if (!vlcActive_) status_->setText("libVLC playback failed: " + vlc_->errorString());
         else status_->setText("Opening with libVLC: " + channel.name);
     } else {
@@ -1251,6 +1254,7 @@ void MainWindow::playResolvedStalker(const QString &command, int row) {
             player_->stop();
             vlcActive_ = vlc_->play(stream);
             vlcPaused_ = false;
+            if (playPauseButton_) playPauseButton_->setText(vlcActive_ ? "Ⅱ  Pause" : "▶  Play");
             status_->setText(vlcActive_ ? "Opening with libVLC: " + channels_.value(row).name
                                         : "libVLC playback failed: " + vlc_->errorString());
         } else {
