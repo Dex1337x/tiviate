@@ -36,6 +36,18 @@ These are acceptance requirements, not claims that the current migration foundat
 already satisfies them. Verify them on clean Windows and Linux machines before
 calling the desktop app finished.
 
+## Feature parity
+
+The Android feature reference and desktop implementation priorities are tracked in
+[FEATURE_PARITY.md](FEATURE_PARITY.md). This includes a full settings experience,
+multiple EPG feeds and an explicit switch to disable a playlist/provider's built-in
+guide, playback controls, library features, organisation, profiles, parental
+controls, diagnostics and network support.
+
+A built-in VPN service is not assumed: the Android feature reference does not list
+one, and a real VPN client requires a provider and supported protocol. Viviate will
+first support normal OS-level VPN routing and investigate HTTP/SOCKS5 proxy settings.
+
 ## Why this foundation
 
 The upstream project already has desktop implementations for Windows and Linux and
