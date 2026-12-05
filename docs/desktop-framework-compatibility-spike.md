@@ -74,3 +74,10 @@ Implement a desktop `PlaybackEngine` equivalent backed by libVLC. Port the engin
 Use VLC as the embedded desktop playback engine rather than requiring users to install VLC separately. Keep an optional external-player hand-off as a later convenience, not the main playback path. Preserve the existing Android implementation unchanged.
 
 The current Android player includes DRM-aware request fields and DASH support. Treat protected DRM playback as a separately tested capability: libVLC cannot be assumed to reproduce Android Media3/DRM behaviour simply because both can play HLS or MPEG-TS.
+
+
+## Playback decision and performance baseline
+
+The desktop port will proceed with embedded libVLC as the first playback backend. The existing Tiviate Lite player is reported by the project owner to be extremely fast and works well in the Android app; preserve it as a performance and responsiveness reference when tuning the desktop player. Do not remove, replace or regress the Android Lite player.
+
+Keep the desktop playback interface backend-neutral so a second, lightweight desktop engine can be evaluated later if there is a suitable implementation and a measurable benefit. For the initial milestone, avoid splitting effort across multiple desktop engines: validate libVLC playback first, then compare startup time, channel tune time, memory use and stability against the Lite-player experience where comparable measurements are available.
