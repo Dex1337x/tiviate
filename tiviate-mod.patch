@@ -3270,9 +3270,9 @@ index 9d14c7a..5769c3e 100644
 +
 +/** Tiviate Mod: the players to choose from (Settings → Playback → Player). */
 +enum class PlayerChoice(override val english: String) : Labelled {
-+    LITE("Tiviate Lite"),
 +    VLC("VLC"),
 +    MEDIA3("Built-in (Media3)"),
++    LITE("Tiviate Lite"),
  }
  
  /** What a playlist opens on when you switch to it. */
@@ -3288,8 +3288,8 @@ index 9d14c7a..5769c3e 100644
      val activePlaylistId: Long? = null,
      val bufferPreset: BufferPreset = BufferPreset.MEDIUM,
      val preferSoftwareDecoder: Boolean = false,
-+    /** Tiviate Mod: which player plays the channels (Tiviate Lite, with VLC for what it can't play, unless chosen otherwise). */
-+    val player: PlayerChoice = PlayerChoice.LITE,
++    /** Vivate: preferred player and fallback order: VLC, Media3, then Lite where the stream is supported. */
++    val player: PlayerChoice = PlayerChoice.VLC,
 +    /** Tiviate Mod: simple mode: fullscreen TV only, Up/Down change channel, Left/Right change the volume. */
 +    val simpleMode: Boolean = false,
 +    /** Tiviate Mod: how big simple mode's writing is, and how long its channel banner stays after a change (s). */
