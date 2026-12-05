@@ -1,5 +1,6 @@
 #pragma once
 #include "m3uplaylist.h"
+#include "libvlcplayer.h"
 #include <QMainWindow>
 #include <QMediaPlayer>
 #include <QAudioOutput>
@@ -12,7 +13,14 @@ class QLabel;
 class QTableWidget;
 class QVideoWidget;
 
-struct EpgProgramme { qint64 startUtcMs{}; qint64 stopUtcMs{}; QString title; };
+struct EpgProgramme {
+    qint64 startUtcMs{};
+    qint64 stopUtcMs{};
+    QString title;
+    QString subtitle;
+    QString description;
+    QString category;
+};
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -23,6 +31,8 @@ private:
     void importPlaylist();
     void importXtream();
     void importStalker();
+    void showVodBrowser();
+    void showFullEpg();
     void playResolvedStalker(const QString &command, int row);
     void askForEpgUrl();
     void loadEpgFromUrl(const QString &url);
@@ -49,6 +59,11 @@ private:
     QVideoWidget *video_{};
     QMediaPlayer *player_{};
     QAudioOutput *audio_{};
+    LibVlcPlayer *vlc_{};
+    QString xtreamServer_;
+    QString xtreamUsername_;
+    QString xtreamPassword_;
+    QHash<QString, QStringList> epgChannelAliases_;
     QNetworkAccessManager *network_{};
     QString stalkerPortal_;
     QString stalkerMac_;
