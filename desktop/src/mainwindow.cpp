@@ -80,6 +80,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
         restoreGeometry(windowSettings.value("desktop/windowGeometry").toByteArray());
     setStyleSheet(STYLE);
     loadPersonalLists();
+    QSettings epgSettings;
+    epgUrl_ = epgSettings.value("desktop/epgUrl").toString();
 
     auto *root = new QWidget(this);
     root->setObjectName("root");
@@ -339,6 +341,14 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     });
     timer->start(1000);
     clock_->setText(QDateTime::currentDateTime().toString("ddd, d MMM  •  HH:mm"));
+    if (!epgUrl_.isEmpty())
+        QTimer::singleShot(1500, this, [this] { loadEpgFromUrl(epgUrl_); });
+    auto *epgRefreshTimer = new QTimer(this);
+    epgRefreshTimer->setInterval(6 * 60 * 60 * 1000);
+    connect(epgRefreshTimer, &QTimer::timeout, this, [this] {
+        if (!epgUrl_.isEmpty()) loadEpgFromUrl(epgUrl_);
+    });
+    epgRefreshTimer->start();
 }
 MainWindow::~MainWindow() {
     QSettings settings;
@@ -709,6 +719,7 @@ void MainWindow::fetchXtreamLive(const QString &server, const QString &username,
     streamsUrl.setQuery(query);
     QNetworkRequest request(streamsUrl);
     request.setHeader(QNetworkRequest::UserAgentHeader, "Tiviate Desktop");
+    request.setRawHeader("Accept-Encoding", "gzip, deflate");
     request.setTransferTimeout(60000);
     status_->setText("Loading Xtream live channels…");
     auto *reply = network_->get(request);
@@ -964,7 +975,7 @@ void MainWindow::loadPlaylist(const QVector<Channel> &loaded, const QString &nam
 void MainWindow::askForEpgUrl() {
     bool accepted = false;
     const QString address = QInputDialog::getText(this, "TV guide", "Optional XMLTV / EPG URL (leave blank to skip):",
-                                                   QLineEdit::Normal, QString(), &accepted);
+                                                   QLineEdit::Normal, epgUrl_, &accepted);
     if (!accepted || address.trimmed().isEmpty()) return;
     const QUrl url(address.trimmed());
     if (!url.isValid() || (url.scheme() != "http" && url.scheme() != "https") || url.host().isEmpty()) {
@@ -976,6 +987,10 @@ void MainWindow::askForEpgUrl() {
 
 void MainWindow::loadEpgFromUrl(const QString &address) {
     const QUrl url(address);
+    if (!url.isValid() || url.host().isEmpty()) return;
+    epgUrl_ = address;
+    QSettings settings;
+    settings.setValue("desktop/epgUrl", epgUrl_);
     if (!url.isValid() || url.host().isEmpty()) return;
     QNetworkRequest request(url);
     request.setHeader(QNetworkRequest::UserAgentHeader, "Tiviate Desktop");
