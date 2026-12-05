@@ -4495,7 +4495,7 @@ index 04b62af..8374291 100644
      fun seekInfo(): SeekInfo?
      fun seekTo(positionMs: Long)
 diff --git a/app/src/main/java/app/tiviate/player/PlayerController.kt b/app/src/main/java/app/tiviate/player/PlayerController.kt
-index e7acbeb..47b2525 100644
+index e7acbeb..ad57567 100644
 --- a/app/src/main/java/app/tiviate/player/PlayerController.kt
 +++ b/app/src/main/java/app/tiviate/player/PlayerController.kt
 @@ -67,6 +67,16 @@ class PlayerController(
@@ -4551,12 +4551,12 @@ index e7acbeb..47b2525 100644
 +    private fun afterVpn(block: () -> Unit) {
 +        vpnWait?.cancel()
 +        val vpn = app.tiviate.vpn.PiaVpn
-+        fun waiting() = vpn.startPending.value || vpn.status.value.state == vpn.State.CONNECTING
++        fun waiting() = vpn.startPending.value || vpn.status.value.state == app.tiviate.vpn.PiaVpn.State.CONNECTING
 +        if (!waiting()) { block(); return }
 +        engine.stop()
 +        vpnWait = scope.launch {
 +            kotlinx.coroutines.withTimeoutOrNull(20_000) {
-+                kotlinx.coroutines.flow.combine(vpn.startPending, vpn.status) { p, s -> p || s.state == vpn.State.CONNECTING }
++                kotlinx.coroutines.flow.combine(vpn.startPending, vpn.status) { p, s -> p || s.state == app.tiviate.vpn.PiaVpn.State.CONNECTING }
 +                    .first { !it }
 +            }
 +            if (foreground) block()
