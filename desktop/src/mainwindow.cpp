@@ -157,7 +157,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     outer->addLayout(body,1);
     setCentralWidget(root);
 
-    network_ = new QNetworkAccessManager(this);\n    player_ = new QMediaPlayer(this);
+    network_ = new QNetworkAccessManager(this);
+    player_ = new QMediaPlayer(this);
     audio_ = new QAudioOutput(this);
     player_->setAudioOutput(audio_);
     player_->setVideoOutput(video_);
