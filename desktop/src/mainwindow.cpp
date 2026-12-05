@@ -442,7 +442,8 @@ void MainWindow::loadSavedPlaylist(const QJsonObject &source) {
 
     bool accepted = false;
     const QString username = QInputDialog::getText(this, "Playlist authentication",
-        "Username (leave blank if not required):", QLineEdit::Normal, QString(), &accepted);
+        "Username (leave blank if not required):", QLineEdit::Normal,
+        source.value("username").toString(), &accepted);
     if (!accepted) return;
     QString password;
     if (!username.isEmpty()) {
