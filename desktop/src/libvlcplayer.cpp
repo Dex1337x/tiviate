@@ -51,6 +51,8 @@ bool LibVlcPlayer::load() {
     VLC_SYMBOL(playerSetHwnd_, "libvlc_media_player_set_hwnd")
 #elif defined(Q_OS_LINUX)
     VLC_SYMBOL(playerSetXwindow_, "libvlc_media_player_set_xwindow")
+#elif defined(Q_OS_MACOS)
+    VLC_SYMBOL(playerSetNSObject_, "libvlc_media_player_set_nsobject")
 #endif
 #undef VLC_SYMBOL
 
@@ -79,6 +81,8 @@ void LibVlcPlayer::setVideoWidget(QWidget *widget) {
     if (playerSetHwnd_) playerSetHwnd_(player_, reinterpret_cast<void *>(id));
 #elif defined(Q_OS_LINUX)
     if (playerSetXwindow_) playerSetXwindow_(player_, static_cast<unsigned int>(id));
+#elif defined(Q_OS_MACOS)
+    if (playerSetNSObject_) playerSetNSObject_(player_, reinterpret_cast<void *>(id));
 #endif
 }
 
