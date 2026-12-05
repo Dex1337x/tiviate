@@ -3744,7 +3744,7 @@ index 86fb574..445103a 100644
  import app.tiviate.data.AppSettings
  import java.util.Locale
  import kotlinx.coroutines.flow.MutableStateFlow
-@@ -95,6 +94,49 @@ class Media3Engine(
+@@ -95,6 +94,50 @@ class Media3Engine(
      private var unbufferable: String? = null
      private val bufferScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
  
@@ -8065,7 +8065,12 @@ diff --git a/app/src/main/java/app/tiviate/ui/player/PlayerScreen.kt b/app/src/m
 index c0ae88f..b1454a5 100644
 --- a/app/src/main/java/app/tiviate/ui/player/PlayerScreen.kt
 +++ b/app/src/main/java/app/tiviate/ui/player/PlayerScreen.kt
-@@ -252,0 +253,11 @@ fun PlayerScreen() {
+@@ -245,6 +245,17 @@ fun PlayerScreen() {
+             ch?.let {
+                 OptionItem("option_external", t("Other player"), null) {
+                     if (!ExternalPlayer.open(context, (served ?: it).streamUrl, it.name)) vm.showToast(t("No other video player is installed"))
+                 }
+             },
 +            ch?.let {
 +                OptionItem("option_engine", t("Open with another player"), settings.player.label) {
 +                    graph.appScope.launch {
