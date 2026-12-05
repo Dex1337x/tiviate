@@ -7500,7 +7500,7 @@ index fb2c6dd..989d024 100644
  import kotlinx.coroutines.launch
  
  /** The screens a kids profile reaches without the PIN. */
-@@ -87,11 +90,59 @@ fun AppRoot() {
+@@ -87,11 +90,64 @@ fun AppRoot() {
          }
      }
  
@@ -7555,6 +7555,11 @@ index fb2c6dd..989d024 100644
 +
 +    // Tiviate Mod: every time the app starts, is there a newer build on GitHub Releases?
      LaunchedEffect(Unit) {
++        val pipPrefs = context.getSharedPreferences("vivate_update_session", android.content.Context.MODE_PRIVATE)
++        if (pipPrefs.getBoolean("restore_pip", false)) {
++            graph.settings.update { it.copy(pipOnHome = true) }
++            pipPrefs.edit().remove("restore_pip").apply()
++        }
          val s = graph.settings.settings.first()
          val now = System.currentTimeMillis()
 -        if (app.tiviate.BuildConfig.SELF_UPDATE && app.tiviate.data.update.UpdateChecker.dueForCheck(s.checkUpdates, s.lastUpdateCheck, now)) {
@@ -7590,9 +7595,13 @@ index fb2c6dd..989d024 100644
                  Screen.Guide -> if (phoneLayout) app.tiviate.ui.phone.PhoneGuide() else GuideScreen()
                  Screen.Search -> SearchScreen()
                  Screen.Sports -> SearchScreen(sports = true)
-@@ -98,2 +146,3 @@ fun AppRoot() {
+@@ -98,2 +146,7 @@ fun AppRoot() {
                  app.tiviate.ui.components.UpdatePrompt.release = latest
 +                app.tiviate.data.update.UpdateSession.updateDetected = true
++                if (s.pipOnHome) {
++                    context.getSharedPreferences("vivate_update_session", android.content.Context.MODE_PRIVATE).edit().putBoolean("restore_pip", true).apply()
++                    graph.settings.update { it.copy(pipOnHome = false) }
++                }
              }
 diff --git a/app/src/main/java/app/tiviate/ui/components/BottomSheet.kt b/app/src/main/java/app/tiviate/ui/components/BottomSheet.kt
 index 62d28c4..70d6483 100644
@@ -10916,14 +10925,6 @@ index 0000000..0000000
 +        )
 +    }
 +}
-diff --git a/app/src/main/java/app/tiviate/MainActivity.kt b/app/src/main/java/app/tiviate/MainActivity.kt
-index df8501c..0000000 100644
---- a/app/src/main/java/app/tiviate/MainActivity.kt
-+++ b/app/src/main/java/app/tiviate/MainActivity.kt
-@@ -120,1 +120,2 @@
-         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
-+        if (app.tiviate.data.update.UpdateSession.updateDetected) return false
-
 diff --git a/app/src/main/java/app/tiviate/data/update/UpdateSession.kt b/app/src/main/java/app/tiviate/data/update/UpdateSession.kt
 new file mode 100644
 index 0000000..0000000
@@ -10936,3 +10937,15 @@ index 0000000..0000000
 +object UpdateSession {
 +    @Volatile var updateDetected: Boolean = false
 +}
+diff --git a/app/src/main/java/app/tiviate/ui/player/PlayerScreen.kt b/app/src/main/java/app/tiviate/ui/player/PlayerScreen.kt
+index c0ae88f..0000000 100644
+--- a/app/src/main/java/app/tiviate/ui/player/PlayerScreen.kt
++++ b/app/src/main/java/app/tiviate/ui/player/PlayerScreen.kt
+@@ -208,5 +208,6 @@
+             OptionItem("option_pip", t("Picture-in-picture"), null) {
+                 vm.lastOptionTag = "option_pip"
+                 vm.close()
+-                if ((context as? app.tiviate.MainActivity)?.enterPip() != true) vm.showToast(t("This TV doesn't support picture-in-picture"))
++                if (app.tiviate.data.update.UpdateSession.updateDetected) vm.showToast("Picture-in-picture is paused until the next app launch")
++                else if ((context as? app.tiviate.MainActivity)?.enterPip() != true) vm.showToast(t("This TV doesn't support picture-in-picture"))
+             },
