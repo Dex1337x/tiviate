@@ -1,0 +1,36 @@
+app-id: com.tiviate.desktop
+runtime: org.freedesktop.Platform
+runtime-version: '24.08'
+sdk: org.freedesktop.Sdk
+command: tiviate
+
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=pulseaudio
+  - --device=dri
+  - --talk-name=org.freedesktop.secrets
+  - --filesystem=xdg-download
+
+modules:
+  - name: tiviate
+    buildsystem: simple
+    build-commands:
+      - install -d /app/bin /app/share/iptvs /app/share/applications /app/share/icons/hicolor/512x512/apps
+      - install -Dm755 bin/tiviate /app/bin/tiviate-bin
+      - cp -a bin/data /app/bin/data
+      - cp -a bin/lib /app/bin/lib
+      - cp -a share/iptvs/. /app/share/iptvs/
+      - install -Dm644 share/applications/com.tiviate.desktop.desktop /app/share/applications/com.tiviate.desktop.desktop
+      - install -Dm644 share/icons/hicolor/512x512/apps/com.tiviate.desktop.png /app/share/icons/hicolor/512x512/apps/com.tiviate.desktop.png
+      - |
+        cat > /app/bin/tiviate <<'LAUNCHER'
+        #!/bin/sh
+        exec /app/bin/tiviate-bin "$@"
+        LAUNCHER
+        chmod 0755 /app/bin/tiviate
+    sources:
+      - type: dir
+        path: .build-context
