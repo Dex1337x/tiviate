@@ -8274,6 +8274,14 @@ index 567f72c..0106ad9 100644
  import androidx.compose.runtime.Composable
  import androidx.compose.runtime.LaunchedEffect
  import androidx.compose.ui.Alignment
+@@ -59,6 +58,6 @@ fun ZapBanner(
+     ) {
+         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+-            above()
+             ChannelInfo(channel, info, playback, showNumber, now, source)
++            above()
+         }
+     }
 @@ -84,8 +85,9 @@ fun ChannelInfo(channel: ChannelEntity, info: NowNext?, playback: PlaybackState,
                      Text(current.title, style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize, fontWeight = FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
                  }
