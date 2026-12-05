@@ -1,6 +1,9 @@
 #include "savedplaylistmanager.h"
 
 #include <QFileDialog>
+#include <QFileInfo>
+#include <QUrl>
+#include <QLineEdit>
 #include <QInputDialog>
 #include <QJsonArray>
 #include <QJsonDocument>
