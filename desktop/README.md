@@ -11,12 +11,14 @@ Desktop must support all four source types currently available in Android Tiviat
 - **Local M3U/M3U8 file** — import from disk, with optional external EPG.
 - **Stalker/Ministra portal** — portal address and registered MAC address.
 
-These are product requirements for a usable desktop release. The current prototype only imports local M3U/M3U8 files. It does not yet implement the other three source types, provider authentication/synchronisation, XMLTV guide ingestion, or full VOD support. Do not treat this preview as feature complete.
+These are product requirements for a usable desktop release. The desktop branch now implements M3U/M3U8 file and URL imports, Xtream Codes live login/loading, and Stalker/Ministra live portal login/loading. XMLTV guide ingestion, VOD, persistent source management, and several other Android features remain outstanding. Provider-specific Stalker behavior still needs live testing against representative portals. Do not treat this preview as feature complete.
 
 ## Current prototype
 
 - Tiviate-inspired dark navy/cyan desktop layout.
-- Local M3U/M3U8 import, channel browsing, basic group filtering and name search.
+- Local and remote M3U/M3U8 import, channel browsing, provider-group filtering and name search.
+- Xtream Codes login, account authorization check, live category/channel loading and provider stream URL generation.
+- Stalker/Ministra MAG handshake, portal profile request, channel lineup loading and fresh on-demand playback-link requests.
 - Basic stream preview through Qt Multimedia.
 
 ## Remaining work before a feature-complete release

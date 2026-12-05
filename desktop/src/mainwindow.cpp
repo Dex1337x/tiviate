@@ -26,6 +26,9 @@
 #include <QFrame>
 #include <QFont>
 #include <QScrollBar>
+#include <QRegularExpression>
+#include <functional>
+#include <memory>
 
 namespace {
 const char *STYLE = R"(
