@@ -279,6 +279,12 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     timer->start(1000);
     clock_->setText(QDateTime::currentDateTime().toString("ddd, d MMM  •  HH:mm"));
 }
+MainWindow::~MainWindow() {
+    QSettings settings;
+    settings.setValue("desktop/windowGeometry", saveGeometry());
+    settings.sync();
+}
+
 void MainWindow::importPlaylist() {
     const QStringList sources = {"Local M3U/M3U8 file", "M3U/M3U8 URL", "Xtream Codes", "Stalker / Ministra portal"};
     bool accepted = false;
