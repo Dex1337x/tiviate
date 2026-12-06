@@ -19,11 +19,11 @@ class AppIconsTest {
 
     @Test
     fun aChosenIconWaitsUntilTheAppLeavesTheScreen() {
-        assertEquals("classic", AppIcons.current(context).key)
+        assertEquals("dark", AppIcons.current(context).key)
         val tv = AppIcons.all.first { it.key == "tv" }
         AppIcons.choose(context, tv)
         assertEquals(tv, AppIcons.pending(context))
-        assertEquals("not switched while Tiviate is on the screen", listOf("app.tiviate.MainActivity"), launcherEntries())
+        assertEquals("not switched while Vivate is on the screen", listOf("app.tiviate.icon.Dark"), launcherEntries())
 
         AppIcons.applyPending(context)
         assertEquals(tv, AppIcons.current(context))
@@ -37,6 +37,6 @@ class AppIconsTest {
         AppIcons.choose(context, AppIcons.all.first())
         assertNull(AppIcons.pending(context))
         AppIcons.applyPending(context)
-        assertEquals(listOf("app.tiviate.MainActivity"), launcherEntries())
+        assertEquals(listOf("app.tiviate.icon.Dark"), launcherEntries())
     }
 }
