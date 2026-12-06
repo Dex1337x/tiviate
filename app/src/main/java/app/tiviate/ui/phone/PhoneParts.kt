@@ -158,8 +158,8 @@ private fun Pill(label: String, selected: Boolean, modifier: Modifier = Modifier
 
 /** Channels · This channel · TV guide: what the Live screen shows below the video. */
 @Composable
-fun ViewChips(selected: PhoneView, guide: Boolean = true) {
-    Row(Modifier.fillMaxWidth().background(Tokens.Background).padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+fun ViewChips(selected: PhoneView, guide: Boolean = true, trailing: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth().background(Tokens.Background).padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         for ((view, label, tag) in listOf(
             Triple(PhoneView.CHANNELS, t("Channels"), "phone_view_channels"),
             Triple(PhoneView.PROGRAMMES, t("This channel"), "phone_view_programmes"),
@@ -167,5 +167,6 @@ fun ViewChips(selected: PhoneView, guide: Boolean = true) {
         ).filterNotNull()) {
             Pill(label, view == selected, Modifier.testTag(tag)) { if (view == PhoneView.PROGRAMMES) PhoneHomeView.showProgrammes(null) else PhoneHomeView.current = view }
         }
+        trailing?.invoke(this)
     }
 }

@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -179,14 +181,7 @@ fun PhoneHome() {
 
         // ---- Below the video: the channels, this channel's programmes or the guide (the video keeps playing) ----
         val view = PhoneHomeView.current
-        ViewChips(view, guide = settings.guideScreen)
-        if (view == PhoneView.GUIDE) {
-            PhoneGuide(Modifier.weight(1f).fillMaxWidth(), embedded = true)
-        } else if (view == PhoneView.PROGRAMMES) {
-            ThisChannel(vm, PhoneHomeView.programmesOf ?: current, current, playlist, settings, now, Modifier.weight(1f).fillMaxWidth())
-        } else {
-        // Vivate: the playlist has its own button (name + arrow) at the start of the group row; tapping it lists
-        // the playlists, instead of "Playlist: …" chips hidden at the end of the groups.
+        // Vivate: a playlist button beside Channels / This channel / TV guide lists the playlists.
         var pickPlaylist by remember { mutableStateOf(false) }
         val switchable = playlists.filter { it.enabled }
         if (pickPlaylist && switchable.size > 1) {
@@ -197,19 +192,24 @@ fun PhoneHome() {
                 onDismiss = { pickPlaylist = false },
             )
         }
-        if (switchable.size > 1) {
+        ViewChips(view, guide = settings.guideScreen, trailing = if (switchable.size < 2) null else ({
             FocusSurface(
                 onClick = { pickPlaylist = true },
-                modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 6.dp).testTag("phone_playlist_button"),
+                modifier = Modifier.weight(1f, fill = false).height(48.dp).testTag("phone_playlist_button"),
                 container = Tokens.Surface, shape = Tokens.PillShape, scale = 1f,
             ) {
-                Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(Icons.Rounded.PlaylistPlay, contentDescription = null, tint = Tokens.Cyan, modifier = Modifier.size(20.dp))
-                    Text(playlist?.name ?: t("Playlist"), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f, fill = false))
-                    Icon(Icons.Rounded.ArrowDropDown, contentDescription = t("Change playlist"), tint = Tokens.TextSecondary, modifier = Modifier.size(22.dp))
+                Row(Modifier.fillMaxHeight().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Icon(Icons.Rounded.PlaylistPlay, contentDescription = t("Change playlist"), tint = Tokens.Cyan, modifier = Modifier.size(20.dp))
+                    Text(playlist?.name ?: t("Playlist"), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = TextStyle(color = Tokens.Text, fontSize = Tokens.CaptionSize, fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f, fill = false))
+                    Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, tint = Tokens.TextSecondary, modifier = Modifier.size(20.dp))
                 }
             }
-        }
+        }))
+        if (view == PhoneView.GUIDE) {
+            PhoneGuide(Modifier.weight(1f).fillMaxWidth(), embedded = true)
+        } else if (view == PhoneView.PROGRAMMES) {
+            ThisChannel(vm, PhoneHomeView.programmesOf ?: current, current, playlist, settings, now, Modifier.weight(1f).fillMaxWidth())
+        } else {
         GroupChips(
             entries = remember(groups, playlists, playlist?.id, customGroups, settings.showAllChannels, settings.showFavoritesGroup, settings.showRecentGroup, settings.favoritesOnly, settings.showCatchupGroup) {
                 groupEntries(groups, playlists, playlist?.id, customGroups, settings.showAllChannels, settings.showFavoritesGroup, settings.showRecentGroup, settings.favoritesOnly, settings.showCatchupGroup)
