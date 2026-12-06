@@ -28,6 +28,6 @@ These are product requirements for a usable desktop release. The current prototy
 - Replace the temporary Qt Multimedia baseline with the planned embedded libVLC backend and validate playback compatibility.
 - Produce Windows installer and portable packages and Linux Flatpak; test supported OS versions.
 
-Windows builds currently target Windows 10/11. Windows 7/8.1 needs a separate compatibility build and testing.
+The current Qt 6.8 build targets Windows 10 (1809) and newer and macOS 12 and newer. It does not meet the requested Windows 7/8.1 or macOS 10.11 minimums; those require a separate legacy toolchain and playback validation. The Linux Flatpak is x86_64.
 
 Android sources and the Android release workflow remain separate and untouched by this desktop branch.
