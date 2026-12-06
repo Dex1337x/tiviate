@@ -206,7 +206,14 @@ fun AddonDetailsScreen(type: String, id: String, name: String, poster: String?) 
                     runCatching { app.tiviate.player.TorrentStream.open(context, s.infoHash, s.fileIdx, s.trackers) }
                         .getOrElse { status = it.message; return@launch }
                 }
-                else -> return@launch
+                // A source that only links to a web page (no stream): open it, or say why nothing plays.
+                else -> {
+                    status = s.external?.let { link ->
+                        runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(link)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                            .fold({ null }, { t("This source only links to a web page, and this device can't open it.") })
+                    } ?: t("This source has no stream to play.")
+                    return@launch
+                }
             }
             status = null
             nav.push(Screen.VodPlayer(app.tiviate.data.VodPlay(
@@ -247,6 +254,9 @@ fun AddonDetailsScreen(type: String, id: String, name: String, poster: String?) 
                 }
                 items(m.videos.filter { it.season == season }, key = { it.id }) { v ->
                     val on = v == video
+                    // One column: the episode, then (once picked) its sources under it. Without it the sources were
+                    // drawn on top of the episode row and looked like a menu that never opened.
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     FocusSurface(onClick = { video = v }, modifier = Modifier.fillMaxWidth(), container = if (on) Tokens.Selected else Tokens.Surface, shape = Tokens.SmallShape, scale = 1f) {
                         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("${v.episode}", Modifier.width(40.dp), style = TextStyle(color = Tokens.Cyan, fontSize = Tokens.BodySize, fontWeight = FontWeight.Bold))
@@ -257,6 +267,7 @@ fun AddonDetailsScreen(type: String, id: String, name: String, poster: String?) 
                         }
                     }
                     if (on) SourceList(streams, status, ::play)
+                    }
                 }
             } else if (type != "series") {
                 item { SourceList(streams, status, ::play) }
