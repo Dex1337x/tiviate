@@ -70,7 +70,7 @@ android {
         unitTests.isIncludeAndroidResources = true
         unitTests.isReturnDefaultValues = true
         // Isolate JVM state and non-daemon test servers so one test class cannot kill the suite worker.
-        unitTests.all { forkEvery = 1 }
+        unitTests.all { it.forkEvery = 1 }
         execution = "ANDROIDX_TEST_ORCHESTRATOR"
         animationsDisabled = true
     }
