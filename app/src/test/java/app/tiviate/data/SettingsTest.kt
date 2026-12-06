@@ -89,7 +89,8 @@ class SettingsTest {
 
         val d = store.settings.first()
         assertTrue("exit asks for a second Back", d.confirmExit)
-        assertEquals(UpDownMode.UP_NEXT_DOWN_OPTIONS, d.upDownMode)
+        assertEquals(UpDownMode.ZAP, d.upDownMode)
+        assertFalse("animations are off by default", d.animations)
         assertNull(d.preferredAudioLanguage)
         assertFalse(d.subtitlesForAll)
         assertNull(d.preferredTextLanguage)
