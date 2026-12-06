@@ -33,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -114,6 +115,9 @@ fun GuideScreen() {
     LaunchedEffect(side) { if (side == SideNav.GRID) railStart = RailItem.TV }
     val playlists by vm.playlists.collectAsStateWithLifecycle()
     var playlistPickerOpen by remember { mutableStateOf(false) }
+    // Vivate: bumping this rebuilds the side menu so it takes the focus again (after the Playlists picker, or Left from
+    // the groups while the menu is already open): the focus had stayed in the groups with no way back to the menu.
+    var railKey by remember { mutableIntStateOf(0) }
     val playlist by vm.playlist.collectAsStateWithLifecycle()
     // Keep a route to the TV menu even when a playlist was removed or cannot be restored.
     LaunchedEffect(ready, playlist?.id) { if (ready && playlist == null) { side = SideNav.RAIL; railStart = RailItem.TV } }
@@ -460,7 +464,7 @@ fun GuideScreen() {
     Row(Modifier.fillMaxSize()) {
     if (side != SideNav.GRID) {
         Row(Modifier.fillMaxHeight().background(Tokens.Background)) {
-            if (side == SideNav.RAIL) {
+            if (side == SideNav.RAIL) key(railKey) {
                 NavRail(
                     onSearch = { side = SideNav.GRID; nav.push(Screen.Search) },
                     onTv = { side = SideNav.GROUPS },
@@ -491,7 +495,7 @@ fun GuideScreen() {
                     }
                 },
                 onSwitch = { p -> browsing = null; side = SideNav.GRID; vm.switchPlaylist(p.id) },
-                onLeft = { side = SideNav.RAIL },
+                onLeft = { if (side == SideNav.RAIL) railKey++ else side = SideNav.RAIL },
                 onRight = { commitBrowse(); side = SideNav.GRID },
                 onBrowse = { browsing = it },
                 onHold = { c -> playlist?.id?.let { sheet = SheetTarget(it, null, c) } },
@@ -639,10 +643,11 @@ fun GuideScreen() {
                 app.tiviate.ui.player.Choice(p.name, p.id == playlist?.id) {
                     playlistPickerOpen = false
                     vm.switchPlaylist(p.id)
+                    side = SideNav.RAIL; railKey++
                 }
             },
             tag = "rail_playlists_picker",
-            onDismiss = { playlistPickerOpen = false },
+            onDismiss = { playlistPickerOpen = false; railKey++ },
         )
     }
     toast?.let { app.tiviate.ui.player.Toast(it) }
