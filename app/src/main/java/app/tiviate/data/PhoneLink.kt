@@ -161,6 +161,10 @@ class PhoneLink(
                 <h2 style="font-size:18px;margin:26px 0 0">VPN (PIA, optional)</h2>
                 ${field("PIA username", "piaUser", "text", "p1234567")}${field("PIA password", "piaPass", "password")}
                 <label class="check"><input type="checkbox" name="piaAuto" value="1" checked><span>Connect the VPN automatically when Vivate starts</span></label>
+                <h2 style="font-size:18px;margin:26px 0 0">Addons (optional)</h2>
+                <p style="margin:6px 0 0">Stremio-style addon links (manifest.json or stremio://), one per line. Their movies and series appear in Movies &amp; Series.</p>
+                <textarea name="addons" rows="3" style="width:100%;box-sizing:border-box;margin-top:8px" placeholder="https://…/manifest.json"></textarea>
+                <label class="check"><input type="checkbox" name="p2p" value="1"><span>P2P sources (torrents)</span></label>
                 </div>
             """
             Form.KEYS -> field("TMDB", "tmdb") + field("OMDb", "omdb") + field("OpenSubtitles", "opensubtitles")

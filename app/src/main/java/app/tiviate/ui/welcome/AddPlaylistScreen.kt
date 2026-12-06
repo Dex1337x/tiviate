@@ -147,6 +147,12 @@ fun AddPlaylistScreen(type: PlaylistType, editId: Long? = null) {
             f["piaPass"]?.takeIf { it.isNotEmpty() }?.let { p.pass = it; p.forgetToken() }
             p.autoConnect = f["piaAuto"] == "1"
         }
+        // Vivate: addon links sent with the playlist, added in the background.
+        f["addons"]?.lines()?.map { it.trim() }?.filter { it.isNotEmpty() }?.takeIf { it.isNotEmpty() }?.let { links ->
+            val appCtx = context.applicationContext
+            app.tiviate.data.addons.Addons.setP2p(appCtx, f["p2p"] == "1")
+            graph.appScope.launch { links.forEach { runCatching { app.tiviate.data.addons.Addons.install(appCtx, graph.http, it) } } }
+        }
         val given = f["name"].orEmpty().trim()
         val id = when (f["type"]) {
             "xtream" -> {
