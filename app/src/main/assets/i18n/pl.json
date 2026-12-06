@@ -1060,5 +1060,7 @@
 "Loading TV guides and films": "Wczytywanie przewodnika i filmów",
 "Done, starting Vivate": "Gotowe, uruchamianie Vivate",
 "Restoring backup": "Przywracanie kopii zapasowej",
-"Keep Vivate open. It restarts when it's done.": "Nie zamykaj Vivate. Uruchomi się ponownie po zakończeniu."
+"Keep Vivate open. It restarts when it's done.": "Nie zamykaj Vivate. Uruchomi się ponownie po zakończeniu.",
+"Low-performance mode": "Tryb dla słabszych urządzeń",
+"For older or slower boxes: turns off animations, the small video previews, live rewind, sports extras, the weather and guide descriptions. Turn it off to put them back.": "Dla starszych lub wolniejszych urządzeń: wyłącza animacje, małe podglądy wideo, przewijanie na żywo, dodatki sportowe, pogodę i opisy w przewodniku. Wyłącz, aby je przywrócić."
 }

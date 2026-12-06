@@ -1625,8 +1625,36 @@ private fun AppearanceSection() {
     val scope = rememberCoroutineScope()
     val settings by graph.settings.settings.collectAsStateWithLifecycle(AppSettings())
     fun update(transform: (AppSettings) -> AppSettings) = scope.launch { graph.settings.update(transform) }
+    val lowPrefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("vivate_low_perf", android.content.Context.MODE_PRIVATE)
+    var lowPerf by remember { mutableStateOf(lowPrefs.getString("saved", null) != null) }
     SectionColumn {
         Heading(t("Appearance"))
+        // Vivate: for old or slow boxes (Fire TV Stick, first Chromecasts): the extras that cost the most go off
+        // together; turning it off puts back what was on before.
+        ToggleRow(t("Low-performance mode"), lowPerf, {
+            if (!lowPerf) {
+                val o = org.json.JSONObject().put("animations", settings.animations).put("liveRewind", settings.liveRewind)
+                    .put("sportsPreview", settings.sportsPreview).put("listPreview", settings.listPreview).put("guideSmallPreview", settings.guideSmallPreview)
+                    .put("pipOnHome", settings.pipOnHome).put("sportsScores", settings.sportsScores).put("homeWatchNext", settings.homeWatchNext)
+                    .put("clockWeather", settings.clockWeather).put("guideDescriptions", settings.guideDescriptions)
+                lowPrefs.edit().putString("saved", o.toString()).apply()
+                update { it.copy(animations = false, liveRewind = false, sportsPreview = false, listPreview = false, guideSmallPreview = false, pipOnHome = false, sportsScores = false, homeWatchNext = false, clockWeather = false, guideDescriptions = false) }
+            } else {
+                val o = runCatching { org.json.JSONObject(lowPrefs.getString("saved", "{}")!!) }.getOrDefault(org.json.JSONObject())
+                lowPrefs.edit().remove("saved").apply()
+                update {
+                    it.copy(
+                        animations = o.optBoolean("animations", it.animations), liveRewind = o.optBoolean("liveRewind", it.liveRewind),
+                        sportsPreview = o.optBoolean("sportsPreview", it.sportsPreview), listPreview = o.optBoolean("listPreview", it.listPreview),
+                        guideSmallPreview = o.optBoolean("guideSmallPreview", it.guideSmallPreview), pipOnHome = o.optBoolean("pipOnHome", it.pipOnHome),
+                        sportsScores = o.optBoolean("sportsScores", it.sportsScores), homeWatchNext = o.optBoolean("homeWatchNext", it.homeWatchNext),
+                        clockWeather = o.optBoolean("clockWeather", it.clockWeather), guideDescriptions = o.optBoolean("guideDescriptions", it.guideDescriptions),
+                    )
+                }
+            }
+            lowPerf = !lowPerf
+        }, tag = "setting_low_perf")
+        Caption(t("For older or slower boxes: turns off animations, the small video previews, live rewind, sports extras, the weather and guide descriptions. Turn it off to put them back."))
         ValueRow(t("Accent colour"), settings.accent.label, "setting_accent") { update { it.copy(accent = app.tiviate.data.AccentColor.entries.after(it.accent)) } }
         ValueRow(t("Background"), settings.backgroundTheme.label, "setting_background") { update { it.copy(backgroundTheme = app.tiviate.data.BackgroundTheme.entries.after(it.backgroundTheme)) } }
         ValueRow(t("Font size"), settings.fontSize.label, "setting_font_size") { update { it.copy(fontSize = app.tiviate.data.FontSize.entries.after(it.fontSize)) } }
