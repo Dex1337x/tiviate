@@ -75,6 +75,9 @@ fun UpdateDialog(release: Release, onClose: () -> Unit) {
                         runCatching {
                             progress = 0
                             val apk = UpdateChecker.download(context, graph.http, release) { progress = it }
+                            // Vivate: close the stream before the update replaces the app. Killed mid-stream, the
+                            // provider kept counting the connection, so after the update the account showed as busy.
+                            graph.player.stopVod(); graph.player.stop()
                             if (!UpdateChecker.install(context, apk)) {
                                 message = t("Allow Vivate to install apps, then press Install again.") +
                                     "\n" + t("Fire TV: Settings → My Fire TV → Developer options → Install unknown apps → Vivate.")

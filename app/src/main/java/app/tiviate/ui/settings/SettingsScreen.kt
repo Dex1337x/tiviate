@@ -2026,11 +2026,23 @@ internal fun restoreBackup(graph: app.tiviate.AppGraph, activity: android.app.Ac
 
 /** A backup's data, settings and channels; then the guides and films in the background. */
 internal suspend fun restoreJson(graph: app.tiviate.AppGraph, json: String) {
+    // Vivate: runs in the app's own scope, so "Continue" (start using Vivate while the playlists load) can restart the
+    // screen without cutting the restore short.
+    app.tiviate.ui.RestoreProgress.skipped = false
+    with(kotlinx.coroutines.CoroutineScope(graph.appScope.coroutineContext)) { kotlinx.coroutines.async { restoreJsonNow(graph, json) } }.await()
+}
+
+private suspend fun restoreJsonNow(graph: app.tiviate.AppGraph, json: String) {
     // Vivate: a progress screen while it runs (loading every playlist again can take a minute).
-    val progress = app.tiviate.ui.RestoreProgress.state
+    val progress = object {
+        // After "Continue" the screen stays away; the restore carries on unseen.
+        var value: Pair<String, Float>?
+            get() = app.tiviate.ui.RestoreProgress.state.value
+            set(v) { if (!app.tiviate.ui.RestoreProgress.skipped || v == null) app.tiviate.ui.RestoreProgress.state.value = v }
+    }
     val total = runCatching { org.json.JSONObject(json).getJSONObject("tables").optJSONArray("playlist")?.length() ?: 0 }.getOrDefault(0)
     var done = 0
-    progress.value = t("Restoring your setup") to 0.05f
+    progress.value = t("Restoring your setup") to 0.02f
     try {
         graph.player.stop()
         app.tiviate.data.backup.Backup(graph.db, graph.settings, BuildConfig.VERSION_NAME, graph.appContext).restore(json) { id ->

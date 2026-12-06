@@ -516,7 +516,11 @@ private fun RemoteSetupPrompt() {
 }
 
 /** Vivate: how far a backup restore has got (text, 0..1); null when none runs. */
-object RestoreProgress { val state = kotlinx.coroutines.flow.MutableStateFlow<Pair<String, Float>?>(null) }
+object RestoreProgress {
+    val state = kotlinx.coroutines.flow.MutableStateFlow<Pair<String, Float>?>(null)
+    /** "Continue" was pressed: the restore goes on in the background. */
+    @Volatile var skipped = false
+}
 
 @Composable
 private fun RestoreProgressScreen() {
@@ -537,6 +541,17 @@ private fun RestoreProgressScreen() {
             androidx.tv.material3.Text(text, style = androidx.compose.ui.text.TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize))
             androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxWidth().height(8.dp).background(Tokens.Raised, Tokens.PillShape)) {
                 androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxWidth(shown.coerceIn(0f, 1f)).fillMaxHeight().background(Tokens.Cyan, Tokens.PillShape))
+            }
+            // Once the setup itself is back (playlists still loading), Vivate can be used straight away.
+            if (fraction > 0.05f) {
+                val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
+                val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+                app.tiviate.ui.components.ActionButton(t("Continue (keep loading in the background)"), {
+                    RestoreProgress.skipped = true
+                    RestoreProgress.state.value = null
+                    activity?.recreate()
+                }, modifier = androidx.compose.ui.Modifier.focusRequester(focus), primary = true, tag = "restore_continue")
+                LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
             }
             androidx.tv.material3.Text(t("Keep Vivate open. It restarts when it's done."), style = androidx.compose.ui.text.TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize))
         }
