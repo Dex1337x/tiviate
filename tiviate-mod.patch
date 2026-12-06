@@ -3349,13 +3349,11 @@ index 9d14c7a..5769c3e 100644
      val backgroundTheme: BackgroundTheme = BackgroundTheme.DARK,
      val fontSize: FontSize = FontSize.MEDIUM,
      /** Panel transparency, 0 (solid) to 60 %. */
-@@ -347,5 +347,5 @@ data class AppSettings(
-     /** Guide time per guide channel (an imd-tv idea): "sourceId:xmltvId␟minutes" (␟ = \u001f). */
+@@ -348,3 +348,3 @@
      val guideOffsets: Set<String> = emptySet(),
 -    val animations: Boolean = true,
 +    val animations: Boolean = false,
      /** UI language tag, null = the TV's language. */
-     val language: String? = null,
 @@ -406,6 +462,27 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
              p.setOrRemove(ACTIVE_PLAYLIST, next.activePlaylistId)
              p[BUFFER] = next.bufferPreset.name
