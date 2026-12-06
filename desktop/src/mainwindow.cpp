@@ -26,6 +26,10 @@
 #include <QNetworkRequest>
 #include <QTemporaryFile>
 #include <QSettings>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QUrlQuery>
 
 namespace {
 const char *STYLE = R"(
@@ -80,6 +84,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     auto *importMenu = new QMenu(import);
     auto *importFile = importMenu->addAction("From a file…");
     auto *importUrl = importMenu->addAction("From a playlist URL…");
+    auto *importXtream = importMenu->addAction("From an Xtream Codes account…");
     import->setMenu(importMenu);
     import->setStyleSheet("QPushButton{background:#123342;color:#16d9e3;font-weight:700;padding:10px 16px;} QPushButton:hover{background:#17495a;}");
     clock_ = new QLabel(header); clock_->setObjectName("muted");
@@ -174,6 +179,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
 
     connect(importFile,&QAction::triggered,this,&MainWindow::importPlaylist);
     connect(importUrl,&QAction::triggered,this,&MainWindow::importPlaylistUrl);
+    connect(importXtream,&QAction::triggered,this,&MainWindow::importXtreamPlaylist);
     network_ = new QNetworkAccessManager(this);
     connect(guide_,&QTableWidget::cellClicked,this,[this](int row,int){playSelected(row);});
     connect(guide_,&QTableWidget::itemSelectionChanged,this,[this]{const int row=guide_->currentRow(); if(row>=0) nowTitle_->setText(channels_.value(row).name); updateFavoriteButton();});
@@ -239,6 +245,83 @@ void MainWindow::importPlaylistUrl() {
             if(stream.isRelative()) channel.url=url.resolved(stream).toString();
         }
         applyPlaylist(loaded,url.host());
+    });
+}
+void MainWindow::importXtreamPlaylist() {
+    bool accepted=false;
+    const QString serverText=QInputDialog::getText(this,"Xtream Codes","Server URL (including port, if required)",QLineEdit::Normal,QString(),&accepted).trimmed();
+    if(!accepted || serverText.isEmpty()) return;
+    QUrl server(serverText);
+    if(!server.isValid() || (server.scheme()!=QStringLiteral("http") && server.scheme()!=QStringLiteral("https")) || server.host().isEmpty()) {
+        QMessageBox::warning(this,"Xtream Codes","Enter a valid HTTP or HTTPS server URL.");
+        return;
+    }
+    const QString username=QInputDialog::getText(this,"Xtream Codes","Username",QLineEdit::Normal,QString(),&accepted).trimmed();
+    if(!accepted || username.isEmpty()) return;
+    const QString password=QInputDialog::getText(this,"Xtream Codes","Password",QLineEdit::Password,QString(),&accepted);
+    if(!accepted || password.isEmpty()) return;
+
+    QUrl apiUrl=server;
+    QString apiPath=apiUrl.path();
+    if(!apiPath.endsWith('/')) apiPath+='/';
+    apiUrl.setPath(apiPath+QStringLiteral("player_api.php"));
+    QUrlQuery query;
+    query.addQueryItem(QStringLiteral("username"),username);
+    query.addQueryItem(QStringLiteral("password"),password);
+    query.addQueryItem(QStringLiteral("action"),QStringLiteral("get_live_streams"));
+    apiUrl.setQuery(query);
+    status_->setText("Loading live channels from your provider…");
+    auto *reply=network_->get(QNetworkRequest(apiUrl));
+    connect(reply,&QNetworkReply::finished,this,[this,reply,server,username,password]{
+        const QByteArray data=reply->readAll();
+        const auto networkError=reply->error();
+        const QString errorText=reply->errorString();
+        reply->deleteLater();
+        if(networkError!=QNetworkReply::NoError) {
+            status_->setText("Xtream Codes connection failed.");
+            QMessageBox::warning(this,"Xtream Codes",errorText);
+            return;
+        }
+        QJsonParseError parseError;
+        const QJsonDocument document=QJsonDocument::fromJson(data,&parseError);
+        if(parseError.error!=QJsonParseError::NoError || !document.isArray()) {
+            status_->setText("The provider returned an unreadable channel list.");
+            QMessageBox::warning(this,"Xtream Codes","The server did not return a valid live channel list. Check the URL and account details.");
+            return;
+        }
+        QVector<Channel> loaded;
+        const QJsonArray streams=document.array();
+        loaded.reserve(streams.size());
+        for(const auto &value:streams) {
+            if(!value.isObject()) continue;
+            const QJsonObject stream=value.toObject();
+            const QString id=stream.value(QStringLiteral("stream_id")).toVariant().toString();
+            const QString name=stream.value(QStringLiteral("name")).toString().trimmed();
+            if(id.isEmpty() || name.isEmpty()) continue;
+            QString extension=stream.value(QStringLiteral("container_extension")).toString().trimmed();
+            if(extension.isEmpty()) extension=QStringLiteral("ts");
+            QUrl streamUrl=server;
+            QString streamPath=streamUrl.path();
+            if(!streamPath.endsWith('/')) streamPath+='/';
+            streamUrl.setPath(streamPath+QStringLiteral("live/%1/%2/%3.%4")
+                .arg(QString::fromLatin1(QUrl::toPercentEncoding(username)),
+                     QString::fromLatin1(QUrl::toPercentEncoding(password)),
+                     id,
+                     extension));
+            streamUrl.setQuery(QString());
+            Channel channel;
+            channel.name=name;
+            channel.url=streamUrl.toString(QUrl::FullyEncoded);
+            channel.group=stream.value(QStringLiteral("category_name")).toString(QStringLiteral("Live TV"));
+            channel.logo=stream.value(QStringLiteral("stream_icon")).toString();
+            loaded.push_back(channel);
+        }
+        if(loaded.isEmpty()) {
+            status_->setText("No live channels were returned.");
+            QMessageBox::information(this,"Xtream Codes","The account returned no live channels.");
+            return;
+        }
+        applyPlaylist(loaded,server.host()+" · "+username);
     });
 }
 void MainWindow::applyPlaylist(QVector<Channel> loaded,const QString &name) {
