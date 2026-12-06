@@ -62,12 +62,33 @@ object Logs {
     suspend fun reportText(context: Context, maxSystemLog: Int = 500_000): String = withContext(Dispatchers.IO) {
         val crash = lastCrash(context.filesDir)
         val log = runCatching {
-            ProcessBuilder("logcat", "-d", "-v", "time", "--pid=${android.os.Process.myPid()}")
+            // Vivate: the whole app's log, not just this run's: after a crash the app restarts with a new process id,
+            // and the lines from the run that crashed are the ones that matter (Android shows an app only its own).
+            ProcessBuilder("logcat", "-d", "-v", "time", "-t", "6000")
                 .redirectErrorStream(true).start().inputStream.bufferedReader().use { it.readText() }
+        }.getOrDefault("")
+        // Vivate: why the app last closed (crash in native code, out of memory, killed by Android), from Android itself.
+        val exits = runCatching {
+            if (Build.VERSION.SDK_INT < 30) "" else {
+                val am = context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+                am.getHistoricalProcessExitReasons(context.packageName, 0, 5).joinToString("\n") { e ->
+                    val tomb = if (e.reason == android.app.ApplicationExitInfo.REASON_CRASH_NATIVE)
+                        runCatching { e.traceInputStream?.use { it.readBytes().size.toString() + " bytes of native trace" } }.getOrNull() else null
+                    "${java.util.Date(e.timestamp)}: reason ${e.reason} (${exitName(e.reason)}), importance ${e.importance}, pss ${e.pss / 1024} MB, rss ${e.rss / 1024} MB" +
+                        (e.description?.let { " · $it" } ?: "") + (tomb?.let { " · $it" } ?: "")
+                }
+            }
         }.getOrDefault("")
         "Vivate ${BuildConfig.VERSION_NAME} · Android ${Build.VERSION.RELEASE} · ${Build.MANUFACTURER} ${Build.MODEL}\n\n" +
             (crash?.let { "Last crash:\n$it\n\n" } ?: "") +
+            (exits.takeIf { it.isNotBlank() }?.let { "Why Vivate last closed:\n$it\n\n" } ?: "") +
             "Vivate events:\n${EventLog.text()}\n\nSystem log:\n" + clean(log).takeLast(maxSystemLog)
+    }
+
+    private fun exitName(r: Int) = when (r) {
+        1 -> "exited itself"; 2 -> "signaled"; 3 -> "low memory"; 4 -> "crash"; 5 -> "native crash"; 6 -> "not responding (ANR)"
+        7 -> "initialisation failure"; 8 -> "permission change"; 9 -> "excessive resources"; 10 -> "user requested"; 11 -> "user stopped"
+        12 -> "dependency died"; 13 -> "other"; 14 -> "freezer"; 15 -> "package state change"; 16 -> "package updated"; else -> "unknown"
     }
 
     /** Opens the share sheet with the log (and the last crash, once); false when the log couldn't be written or nothing can receive it. */
