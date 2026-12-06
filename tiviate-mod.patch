@@ -8019,7 +8019,7 @@ index eab4f2b..6ed0bc2 100644
 +                                style = TextStyle(color = if (active) Tokens.Cyan else Tokens.TextSecondary, fontSize = Tokens.CaptionSize, fontWeight = FontWeight.SemiBold),
                                  modifier = Modifier.background(Tokens.Raised, Tokens.PillShape).padding(horizontal = 9.dp, vertical = 2.dp),
                              )
-@@ -313,8 +316,14 @@ private fun RailRow(icon: ImageVector, label: String, tag: String, onClick: () -> Unit, modifier: Modifier = Modifier, selected: Boolean = false) {
+@@ -313,7 +316,13 @@ private fun RailRow(icon: ImageVector, label: String, tag: String, onClick: () -> Unit, modifier: Modifier = Modifier, selected: Boolean = false) {
 -    FocusSurface(onClick = onClick, modifier = modifier.fillMaxWidth().testTag(tag), container = if (selected) Tokens.Selected else Color.Transparent, shape = Tokens.SmallShape, scale = 1.02f) {
 +    var focused by remember { androidx.compose.runtime.mutableStateOf(false) }
 +    val active = selected || focused
@@ -11397,7 +11397,7 @@ diff --git a/app/src/main/java/app/tiviate/ui/guide/GuideViewModel.kt b/app/src/
 index bde792b71c6fa6c12072f2fb3399ce7f7d26c954..a79cffbe6428cc93e94e1d7f00afda6c8b6dcb65 100644
 --- a/app/src/main/java/app/tiviate/ui/guide/GuideViewModel.kt
 +++ b/app/src/main/java/app/tiviate/ui/guide/GuideViewModel.kt
-@@ -69,11 +69,22 @@ class GuideViewModel(private val graph: AppGraph) : ViewModel() {
+@@ -69,10 +69,21 @@ class GuideViewModel(private val graph: AppGraph) : ViewModel() {
      /** Called each time the guide opens: picks up the active playlist, group and playing channel. */
      fun open() {
          _ready.value = false
