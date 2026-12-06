@@ -46,7 +46,7 @@ jobs:
                       old.append(item[1:])
                   elif item.startswith("+"):
                       new.append(item[1:])
-                  elif item.startswith("\\\\"):
+                  elif item.startswith(chr(92)):
                       continue
                   else:
                       break
