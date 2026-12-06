@@ -63,6 +63,9 @@ import app.tiviate.ui.components.progressOf
 import app.tiviate.ui.components.rememberNow
 import app.tiviate.ui.guide.FollowCustomGroup
 import app.tiviate.ui.guide.groupEntries
+import app.tiviate.ui.guide.GroupEntry
+import androidx.compose.material.icons.rounded.PlaylistPlay
+import androidx.compose.material.icons.rounded.ArrowDropDown
 import app.tiviate.ui.organise.ChannelSheet
 import app.tiviate.ui.organise.SheetTarget
 import app.tiviate.ui.player.ChannelRow
@@ -122,7 +125,20 @@ fun PhoneHome() {
         fun touched() { touchedAt = android.os.SystemClock.uptimeMillis() }
         Box(
             Modifier.fillMaxWidth().aspectRatio(16f / 9f).testTag("phone_video")
-                .pointerInput(Unit) { detectTapGestures(onTap = { controls = !controls; touched() }) },
+                .pointerInput(Unit) { detectTapGestures(onTap = { controls = !controls; touched() }) }
+                // Vivate: swipe the video left for the next channel, right for the previous one.
+                .pointerInput(Unit) {
+                    var dx = 0f
+                    androidx.compose.foundation.gestures.detectHorizontalDragGestures(
+                        onDragStart = { dx = 0f },
+                        onDragEnd = {
+                            if (kotlin.math.abs(dx) > 64.dp.toPx()) {
+                                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                vm.zap(forward = dx < 0)
+                            }
+                        },
+                    ) { change, amount -> change.consume(); dx += amount }
+                },
             contentAlignment = Alignment.Center,
         ) {
             val key = current?.let { "${it.playlistId}:${it.stableKey}" }
@@ -169,9 +185,35 @@ fun PhoneHome() {
         } else if (view == PhoneView.PROGRAMMES) {
             ThisChannel(vm, PhoneHomeView.programmesOf ?: current, current, playlist, settings, now, Modifier.weight(1f).fillMaxWidth())
         } else {
+        // Vivate: the playlist has its own button (name + arrow) at the start of the group row; tapping it lists
+        // the playlists, instead of "Playlist: …" chips hidden at the end of the groups.
+        var pickPlaylist by remember { mutableStateOf(false) }
+        val switchable = playlists.filter { it.enabled }
+        if (pickPlaylist && switchable.size > 1) {
+            app.tiviate.ui.player.ChoiceDialog(
+                t("Playlist"),
+                switchable.map { p -> app.tiviate.ui.player.Choice(p.name, p.id == playlist?.id) { pickPlaylist = false; if (p.id != playlist?.id) vm.switchPlaylist(p.id) } },
+                tag = "phone_playlist_picker",
+                onDismiss = { pickPlaylist = false },
+            )
+        }
+        if (switchable.size > 1) {
+            FocusSurface(
+                onClick = { pickPlaylist = true },
+                modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 6.dp).testTag("phone_playlist_button"),
+                container = Tokens.Surface, shape = Tokens.PillShape, scale = 1f,
+            ) {
+                Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(Icons.Rounded.PlaylistPlay, contentDescription = null, tint = Tokens.Cyan, modifier = Modifier.size(20.dp))
+                    Text(playlist?.name ?: t("Playlist"), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f, fill = false))
+                    Icon(Icons.Rounded.ArrowDropDown, contentDescription = t("Change playlist"), tint = Tokens.TextSecondary, modifier = Modifier.size(22.dp))
+                }
+            }
+        }
         GroupChips(
             entries = remember(groups, playlists, playlist?.id, customGroups, settings.showAllChannels, settings.showFavoritesGroup, settings.showRecentGroup, settings.favoritesOnly, settings.showCatchupGroup) {
                 groupEntries(groups, playlists, playlist?.id, customGroups, settings.showAllChannels, settings.showFavoritesGroup, settings.showRecentGroup, settings.favoritesOnly, settings.showCatchupGroup)
+                    .filter { it !is GroupEntry.SwitchPlaylist }
             },
             selected = category,
             onPick = { vm.selectCategory(it) },
