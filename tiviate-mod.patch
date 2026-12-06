@@ -3325,6 +3325,9 @@ index 9d14c7a..5769c3e 100644
      val tunneling: Boolean = false,
      /** Always play the best quality the TV supports; off = automatic (adapts to the connection). */
      val highestQuality: Boolean = true,
+@@ -142 +142 @@
+-    val upDownMode: UpDownMode = UpDownMode.UP_NEXT_DOWN_OPTIONS,
++    val upDownMode: UpDownMode = UpDownMode.ZAP,
 @@ -281,7 +337,7 @@ data class AppSettings(
      /** udpxy-style proxy for udp:// and rtp:// channels ("192.168.1.1:4022"); null = play them directly. */
      val udpProxy: String? = null,
@@ -3343,6 +3346,9 @@ index 9d14c7a..5769c3e 100644
      val backgroundTheme: BackgroundTheme = BackgroundTheme.DARK,
      val fontSize: FontSize = FontSize.MEDIUM,
      /** Panel transparency, 0 (solid) to 60 %. */
+@@ -349 +349 @@
+-    val animations: Boolean = true,
++    val animations: Boolean = false,
 @@ -406,6 +462,27 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
              p.setOrRemove(ACTIVE_PLAYLIST, next.activePlaylistId)
              p[BUFFER] = next.bufferPreset.name
@@ -3399,6 +3405,9 @@ index 9d14c7a..5769c3e 100644
          tunneling = p[TUNNELING] ?: false,
          highestQuality = p[HIGHEST_QUALITY] ?: true,
          matchRefreshRate = p[MATCH_REFRESH] ?: false,
+@@ -568 +568 @@
+-        upDownMode = p[UP_DOWN]?.let { runCatching { UpDownMode.valueOf(it) }.getOrNull() } ?: UpDownMode.UP_NEXT_DOWN_OPTIONS,
++        upDownMode = p[UP_DOWN]?.let { runCatching { UpDownMode.valueOf(it) }.getOrNull() } ?: UpDownMode.ZAP,
 @@ -652,7 +748,7 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
          unlockMinutes = p[UNLOCK_MINUTES] ?: 0,
          pinLockout = p[PIN_LOCKOUT] ?: true,
@@ -3417,6 +3426,9 @@ index 9d14c7a..5769c3e 100644
          backgroundTheme = enumOr(p[BACKGROUND], BackgroundTheme.DARK),
          fontSize = enumOr(p[FONT_SIZE], FontSize.MEDIUM),
          panelTransparency = p[TRANSPARENCY] ?: 0,
+@@ -695 +695 @@
+-        animations = p[ANIMATIONS] ?: true,
++        animations = p[ANIMATIONS] ?: false,
 @@ -707,6 +803,27 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
          private val ACTIVE_PLAYLIST = longPreferencesKey("active_playlist")
          private val BUFFER = stringPreferencesKey("buffer_preset")
@@ -8375,32 +8387,60 @@ diff --git a/app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt b/app/s
 index 56d31d3..86960a8 100644
 --- a/app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt
 +++ b/app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt
-@@ -36,6 +36,9 @@ import androidx.compose.material.icons.rounded.MoreHoriz
+@@ -36,6 +36,10 @@ import androidx.compose.material.icons.rounded.MoreHoriz
  import androidx.compose.material.icons.rounded.SettingsRemote
  import androidx.compose.material.icons.rounded.SportsSoccer
  import androidx.compose.material.icons.rounded.PlayCircle
 +import androidx.compose.material.icons.rounded.VpnKey
++import androidx.compose.ui.focus.onFocusChanged
 +import androidx.compose.foundation.horizontalScroll
 +import androidx.compose.foundation.focusable
  import androidx.compose.material.icons.rounded.PlayArrow
  import androidx.compose.material.icons.rounded.Palette
  import androidx.compose.material.icons.rounded.CalendarMonth
-@@ -123,6 +124,7 @@ private enum class Section(val tag: String, val english: String, val icon: Image
-     SPORTS("section_sports", "Sports", Icons.Rounded.SportsSoccer),
+@@ -123,6 +124,6 @@ private enum class Section(val tag: String, val english: String, val icon: Image
+-    SPORTS("section_sports", "Sports", Icons.Rounded.SportsSoccer),
      APPEARANCE("section_appearance", "Appearance", Icons.Rounded.Palette),
      PLAYER("section_player", "Playback", Icons.Rounded.PlayCircle),
 +    VPN("section_vpn", "VPN", Icons.Rounded.VpnKey),
      REMOTE("section_remote", "Remote control", Icons.Rounded.SettingsRemote),
      RECORDING("section_recording", "Recording", Icons.Rounded.FiberManualRecord),
      PARENTAL("section_parental", "Parental control", Icons.Rounded.Lock),
-@@ -232,6 +234,7 @@ private fun SectionContent(section: Section) {
-                 Section.SPORTS -> SportsSection()
+@@ -230,8 +230,8 @@ private fun SectionContent(section: Section) {
+                 Section.PLAYLISTS -> PlaylistsSection()
+-                Section.GUIDE -> GuideSection()
+-                Section.SPORTS -> SportsSection()
++                Section.GUIDE -> GuideAndSportsSection()
                  Section.APPEARANCE -> AppearanceSection()
                  Section.PLAYER -> PlayerSection()
 +                Section.VPN -> VpnSection()
                  Section.REMOTE -> RemoteSection()
                  Section.RECORDING -> RecordingSection()
                  Section.PARENTAL -> ParentalSection()
+@@ -243,0 +244,23 @@
++@Composable
++private fun GuideAndSportsSection() {
++    var sports by remember { mutableStateOf(false) }
++    Column(Modifier.fillMaxSize()) {
++        Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++            listOf(t("TV guide") to false, t("Sports") to true).forEach { (label, isSports) ->
++                val selected = sports == isSports
++                FocusSurface(
++                    onClick = { sports = isSports },
++                    modifier = Modifier.weight(1f).testTag(if (isSports) "guide_settings_sports" else "guide_settings_epg"),
++                    container = if (selected) Tokens.Selected else Tokens.Surface,
++                    shape = Tokens.SmallShape,
++                    scale = 1f,
++                ) {
++                    Text(label, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp), style = TextStyle(color = if (selected) Tokens.Cyan else Tokens.Text, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold))
++                }
++            }
++        }
++        Box(Modifier.weight(1f).fillMaxWidth()) {
++            if (sports) SportsSection() else GuideSection()
++        }
++    }
++}
 @@ -480,6 +483,31 @@ private fun GeneralSection() {
      }
      SectionColumn {
@@ -8503,7 +8543,7 @@ index 56d31d3..86960a8 100644
          settings.activePlaylistId?.let { pid ->
              Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                  ActionButton(if (unguided == null) t("Channels without a guide") else t("Hide the list"), {
-@@ -1100,6 +1147,149 @@ private fun SportsSection() {
+@@ -1100,3 +1147,155 @@ private fun SportsSection() {
      }
  }
  
@@ -8619,70 +8659,269 @@ index 56d31d3..86960a8 100644
 +        }, primary = true, tag = "vpn_test_connection")
 +        Caption("Checks the VPN, internet access, download speed, and every saved playlist link. The speed test downloads about 5 MB.")
 +        report?.let { result ->
-+            // TV screens are short: keep every result in one sideways-scrolling strip.
++            // Compact, horizontally navigable results; focus gets a visible selection and scrolls into view.
 +            Row(
 +                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-+                horizontalArrangement = Arrangement.spacedBy(10.dp),
++                horizontalArrangement = Arrangement.spacedBy(8.dp),
 +                verticalAlignment = Alignment.CenterVertically,
 +            ) {
-+                @Composable fun ResultTile(title: String, detail: String, tag: String? = null) {
-+                    Column(
-+                        Modifier.width(190.dp).background(Tokens.Surface, Tokens.SmallShape).padding(12.dp).focusable().let { base ->
-+                            if (tag == null) base else base.testTag(tag)
-+                        },
-+                        verticalArrangement = Arrangement.spacedBy(4.dp),
++                @Composable fun ResultTile(title: String, detail: String, icon: androidx.compose.ui.graphics.vector.ImageVector, tag: String) {
++                    var focused by remember(tag) { mutableStateOf(false) }
++                    FocusSurface(
++                        onClick = {},
++                        modifier = Modifier.width(156.dp).onFocusChanged { focused = it.isFocused }.testTag(tag),
++                        container = if (focused) Tokens.Selected else Tokens.Surface,
++                        shape = Tokens.SmallShape,
++                        scale = 1f,
 +                    ) {
-+                        Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold))
-+                        Text(detail, maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize))
++                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
++                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
++                                Icon(icon, contentDescription = null, tint = if (focused) Tokens.Cyan else Tokens.TextSecondary, modifier = Modifier.size(18.dp))
++                                Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(color = if (focused) Tokens.Cyan else Tokens.Text, fontSize = Tokens.CaptionSize, fontWeight = FontWeight.SemiBold))
++                            }
++                            Text(detail, maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize))
++                        }
 +                    }
 +                }
-+                ResultTile("VPN", if (result.vpnConnected) "Connected" else "Off")
-+                ResultTile("Internet", if (result.internetConnected) "Reachable" else "Not reachable")
++                ResultTile("VPN", if (result.vpnConnected) "Connected" else "Off", Icons.Rounded.VpnKey, "vpn_test_vpn")
++                ResultTile("Internet", if (result.internetConnected) "Reachable" else "Not reachable", Icons.Rounded.Public, "vpn_test_internet")
 +                ResultTile(
-+                    "Download",
++                    "Speed",
 +                    result.downloadMbps?.let { String.format(java.util.Locale.ROOT, "%.1f Mbps", it) } ?: (result.speedError ?: "Unavailable"),
++                    Icons.Rounded.Sync,
++                    "vpn_test_speed",
 +                )
 +                result.playlists.forEach { item ->
-+                    ResultTile(item.name, (if (item.ok) "OK" else "Failed") + " · " + item.detail, "vpn_test_playlist_${item.id}")
++                    ResultTile(item.name, (if (item.ok) "✓ " else "⚠ ") + item.detail, if (item.ok) Icons.Rounded.VerifiedUser else Icons.Rounded.Info, "vpn_test_playlist_${item.id}")
 +                }
 +            }
 +        }
 +    }
 +}
 +
- @Composable
- private fun PlayerSection() {
-     val graph = LocalGraph.current
-@@ -1116,6 +1254,21 @@private fun PlayerSection() {
-             }
-         }
-         Caption(t("A bigger buffer helps if channels often pause to load; a smaller one changes channels faster on a good connection."))
-+        ValueRow(t("Player"), settings.player.label, "setting_player") { update { it.copy(player = app.tiviate.data.PlayerChoice.entries.after(it.player)) } }
-+        Caption(t("VLC: smooth on most boxes (as in Televizo). Tiviate Lite: Tiviate's own light player for live channels, straight on the box's hardware decoders; anything it can't play goes to VLC. Built-in: the Media3 player. Films and channels with DRM use the built-in player when needed."))
-+        val enginePrefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("player_engine_memory", android.content.Context.MODE_PRIVATE)
-+        var enabledPlayers by remember { mutableStateOf(app.tiviate.data.PlayerChoice.entries.filter { enginePrefs.getBoolean("engine_enabled_${it.name}", true) }.toSet()) }
-+        app.tiviate.data.PlayerChoice.entries.forEach { choice ->
-+            ToggleRow(tf("Enable %s", choice.label), choice in enabledPlayers, {
-+                if (enabledPlayers.size > 1 || choice !in enabledPlayers) {
-+                    val next = if (choice in enabledPlayers) enabledPlayers - choice else enabledPlayers + choice
-+                    enabledPlayers = next
-+                    enginePrefs.edit().putBoolean("engine_enabled_${choice.name}", choice in next).apply()
-+                    graph.appScope.launch { graph.player.retry() }
+@@ -1103,93 +1103,129 @@
+-@Composable
+-private fun PlayerSection() {
+-    val graph = LocalGraph.current
+-    val scope = rememberCoroutineScope()
+-    val settings by graph.settings.settings.collectAsStateWithLifecycle(AppSettings())
+-    fun update(transform: (AppSettings) -> AppSettings) = scope.launch { graph.settings.update(transform) }
+-    SectionColumn {
+-        Heading(t("Playback"))
+-        val label = settings.bufferPreset.label
+-        FocusSurface(onClick = { update { it.copy(bufferPreset = nextPreset(it.bufferPreset)) } }, modifier = Modifier.fillMaxWidth().testTag("setting_buffer")) {
+-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+-                Text(t("Buffer size"), modifier = Modifier.weight(1f), style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize))
+-                Text(label, style = TextStyle(color = Tokens.Cyan, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold))
+-            }
+-        }
+-        Caption(t("A bigger buffer helps if channels often pause to load; a smaller one changes channels faster on a good connection."))
+-        ToggleRow(t("Prefer software video decoder"), settings.preferSoftwareDecoder, { update { it.copy(preferSoftwareDecoder = !it.preferSoftwareDecoder) } }, tag = "setting_software")
+-        ToggleRow(t("Prefer software audio decoder"), settings.preferSoftwareAudio, { update { it.copy(preferSoftwareAudio = !it.preferSoftwareAudio) } }, tag = "setting_software_audio")
+-        Caption(t("Turn on if a channel plays without sound or the sound stutters."))
+-        ToggleRow(t("Audio passthrough (Dolby, DTS)"), settings.audioPassthrough, { update { it.copy(audioPassthrough = !it.audioPassthrough) } }, tag = "setting_passthrough")
+-        Caption(t("Surround sound goes to the TV, soundbar or receiver as it is, when it can take it. Turn off if one gives no sound: Tiviate then decodes it."))
+-        ToggleRow(t("Always highest quality"), settings.highestQuality, { update { it.copy(highestQuality = !it.highestQuality) } }, tag = "setting_highest_quality")
+-        Caption(t("Off: automatic — the quality follows your connection."))
+-        ToggleRow(t("Tunneled playback"), settings.tunneling, { update { it.copy(tunneling = !it.tunneling) } }, tag = "setting_tunneling")
+-        ToggleRow(t("Match TV refresh rate to video"), settings.matchRefreshRate, { update { it.copy(matchRefreshRate = !it.matchRefreshRate) } }, tag = "setting_afr")
+-        Caption(t("Refresh-rate matching removes judder on 25/50 fps channels; the screen may blink when it switches."))
+-        ToggleRow(t("Prefer surround sound (5.1/7.1) when a channel has it"), settings.preferSurround, { update { it.copy(preferSurround = !it.preferSurround) } }, tag = "setting_surround")
+-        ValueRow(t("Audio sync"), app.tiviate.ui.player.audioSyncLabel(settings.audioOffsetMs), "setting_audio_sync") {
+-            update { it.copy(audioOffsetMs = listOf(0, 50, 100, 150, 200, 300, 400, 500, -500, -400, -300, -200, -150, -100, -50).after(it.audioOffsetMs)) }
+-        }
+-        ToggleRow(t("Black screen while switching channels"), settings.blackOnSwitch, { update { it.copy(blackOnSwitch = !it.blackOnSwitch) } }, tag = "setting_black")
+-        ToggleRow(t("Use TextureView for the video"), settings.videoTextureView, { update { it.copy(videoTextureView = !it.videoTextureView) } }, tag = "setting_texture_view")
+-        Caption(t("Keeps the last picture on screen while switching (some TVs turn green without it); may cost HDR or overlays on others."))
+-        ToggleRow(t("Rewind live TV"), settings.liveRewind, { update { it.copy(liveRewind = !it.liveRewind) } }, tag = "setting_live_rewind")
+-        if (settings.liveRewind) {
+-            ValueRow(t("Keep the last"), tf("%d min", settings.liveRewindMinutes), "setting_live_rewind_minutes") {
+-                update { it.copy(liveRewindMinutes = listOf(15, 30, 60, 120).after(it.liveRewindMinutes)) }
+-            }
+-        }
+-        Caption(t("Pause and go back on any live channel: Tiviate keeps the last minutes on the device while you watch (about 1 GB an hour in HD). Channels take a moment longer to start."))
+-        // GitHub #53: how far Left/Right skip in the archive (to jump past adverts).
+-        ValueRow(t("Skip with Left/Right in the archive"), settings.archiveSkipSec.let { if (it < 60) tf("%d s", it) else tf("%d min", it / 60) }, "setting_archive_skip") {
+-            update { it.copy(archiveSkipSec = listOf(5, 10, 15, 30, 60, 120, 300).after(it.archiveSkipSec)) }
+-        }
+-        ToggleRow(t("Speed button for films and episodes"), settings.filmSpeed, { update { it.copy(filmSpeed = !it.filmSpeed) } }, tag = "setting_film_speed")
+-        Caption(t("Play films and episodes from 0.5× to 2×. Live channels always play at normal speed."))
+-        ToggleRow(t("Multi-view: one big picture and three small"), settings.multiViewBig, { update { it.copy(multiViewBig = !it.multiViewBig) } }, tag = "setting_multiview_big")
+-        Caption(t("Off: four pictures of the same size."))
+-        ToggleRow(t("Play from another playlist when a channel can't play"), settings.failoverToOtherPlaylists, { update { it.copy(failoverToOtherPlaylists = !it.failoverToOtherPlaylists) } }, tag = "setting_failover")
+-        ToggleRow(t("Play a channel's repeats as its sources"), settings.repeatsAsSources, { update { it.copy(repeatsAsSources = !it.repeatsAsSources) } }, tag = "setting_repeats_as_sources")
+-        Caption(t("Multi-source lists (one channel listed with several links) show one row; the player's Sources option picks a link."))
+-        // Only with repeats as sources: the player looks up a channel's other links then.
+-        if (settings.repeatsAsSources) {
+-            ToggleRow(t("Try the channel's other sources in the same list"), settings.failoverWithinPlaylist, { update { it.copy(failoverWithinPlaylist = !it.failoverWithinPlaylist) } }, tag = "setting_failover_siblings")
+-            Caption(t("Multi-source lists (one channel listed with several links) play the next link when one fails."))
+-        }
+-        ToggleRow(t("Try catch-up even when the playlist says nothing about it"), settings.catchupGuess, { update { it.copy(catchupGuess = !it.catchupGuess) } }, tag = "setting_catchup_guess")
+-        ToggleRow(t("Always open channels in another player"), settings.alwaysExternalPlayer, { update { it.copy(alwaysExternalPlayer = !it.alwaysExternalPlayer) } }, tag = "setting_external")
+-        ToggleRow(t("Picture-in-picture when Home is pressed"), settings.pipOnHome, { update { it.copy(pipOnHome = !it.pipOnHome) } }, tag = "setting_pip_home")
+-        // Phones and tablets only: on TVs it would lag and fail.
+-        if (app.tiviate.ui.LocalFormFactor.current != app.tiviate.ui.FormFactor.TV) {
+-            val bgContext = androidx.compose.ui.platform.LocalContext.current
+-            // Android 13+: the notification with play/pause and stop needs this permission.
+-            val askNotifications = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
+-            ToggleRow(t("Keep playing in the background"), settings.backgroundPlayback, {
+-                val turningOn = !settings.backgroundPlayback
+-                update { it.copy(backgroundPlayback = !it.backgroundPlayback) }
+-                if (turningOn && android.os.Build.VERSION.SDK_INT >= 33 &&
+-                    bgContext.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+-                ) askNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+-            }, tag = "setting_background_playback")
+-            Caption(t("Leaving Tiviate or turning the screen off keeps the sound playing, with play/pause in the notification."))
+-        }
+-        ToggleRow(t("Play the next episode automatically"), settings.autoNextEpisode, { update { it.copy(autoNextEpisode = !it.autoNextEpisode) } }, tag = "setting_auto_next")
+-        val captionContext = androidx.compose.ui.platform.LocalContext.current
+-        ActionButton(t("Subtitle style (TV settings)"), {
+-            runCatching { captionContext.startActivity(android.content.Intent(android.provider.Settings.ACTION_CAPTIONING_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+-        }, tag = "setting_caption_style")
+-        Caption(t("Subtitles use the size, colour and background chosen in the TV's caption settings."))
+-        Heading(t("For all channels"))
+-        ValueRow(
+-            t("Audio language"),
+-            settings.preferredAudioLanguage?.let { java.util.Locale.forLanguageTag(it).displayLanguage.ifBlank { it } } ?: t("Not set"),
+-            "setting_audio_lang",
+-        ) { if (settings.preferredAudioLanguage != null) update { it.copy(preferredAudioLanguage = null) } }
+-        Caption(t("Choose it while watching: Down → Audio → \"Use this language for all channels\". OK here clears it."))
+-        ToggleRow(t("Subtitles on"), settings.subtitlesForAll, { update { it.copy(subtitlesForAll = !it.subtitlesForAll) } }, tag = "setting_subs_all")
+-        ToggleRow(t("Subtitles on for English channels"), settings.englishSubtitles, { update { it.copy(englishSubtitles = !it.englishSubtitles) } }, tag = "setting_subs_english")
+-        ValueRow(t("Display mode"), settings.displayMode.label, "setting_display_mode") { update { it.copy(displayMode = DisplayMode.entries.after(it.displayMode)) } }
+-        ValueRow(t("Zoom"), "${settings.zoomPercent}%", "setting_zoom") { update { it.copy(zoomPercent = listOf(100, 110, 120, 130, 140, 150).after(it.zoomPercent)) } }
+-    }
+-}
+-
++@Composable
++private fun PlayerSection() {
++    val graph = LocalGraph.current
++    val scope = rememberCoroutineScope()
++    val settings by graph.settings.settings.collectAsStateWithLifecycle(AppSettings())
++    fun update(transform: (AppSettings) -> AppSettings) = scope.launch { graph.settings.update(transform) }
++    val groups = listOf("Player", "Video", "Audio", "Subtitles", "Live TV")
++    var group by remember { mutableStateOf("Player") }
++    SectionColumn {
++        Heading(t("Playback"))
++        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
++            groups.forEach { item ->
++                val selected = group == item
++                FocusSurface(
++                    onClick = { group = item },
++                    modifier = Modifier.testTag("playback_group_${item.lowercase().replace(' ', '_')}"),
++                    container = if (selected) Tokens.Selected else Tokens.Surface,
++                    shape = Tokens.SmallShape,
++                    scale = 1f,
++                ) {
++                    Text(t(item), modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp), style = TextStyle(color = if (selected) Tokens.Cyan else Tokens.Text, fontSize = Tokens.BodySize, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium))
 +                }
-+            }, tag = "setting_engine_${choice.name.lowercase()}")
++            }
 +        }
-+        Caption(t("At least one playback engine must remain enabled."))
-         ToggleRow(t("Prefer software video decoder"), settings.preferSoftwareDecoder, { update { it.copy(preferSoftwareDecoder = !it.preferSoftwareDecoder) } }, tag = "setting_software")
-         ToggleRow(t("Prefer software audio decoder"), settings.preferSoftwareAudio, { update { it.copy(preferSoftwareAudio = !it.preferSoftwareAudio) } }, tag = "setting_software_audio")
-         Caption(t("Turn on if a channel plays without sound or the sound stutters."))
-@@ -1149,6 +1289,7 @@ private fun PlayerSection() {
-         ToggleRow(t("Multi-view: one big picture and three small"), settings.multiViewBig, { update { it.copy(multiViewBig = !it.multiViewBig) } }, tag = "setting_multiview_big")
-         Caption(t("Off: four pictures of the same size."))
-         ToggleRow(t("Play from another playlist when a channel can't play"), settings.failoverToOtherPlaylists, { update { it.copy(failoverToOtherPlaylists = !it.failoverToOtherPlaylists) } }, tag = "setting_failover")
-+        Caption(t("Backup order: your playlists' order (Settings → Playlists, Move up / Move down). An account that's busy on another device or refuses is skipped for 10 minutes; one that has expired is skipped until it's renewed."))
-         ToggleRow(t("Play a channel's repeats as its sources"), settings.repeatsAsSources, { update { it.copy(repeatsAsSources = !it.repeatsAsSources) } }, tag = "setting_repeats_as_sources")
-         Caption(t("Multi-source lists (one channel listed with several links) show one row; the player's Sources option picks a link."))
-         // Only with repeats as sources: the player looks up a channel's other links then.
++        Heading(t(group))
++        when (group) {
++            "Player" -> {
++                ValueRow(t("Player"), settings.player.label, "setting_player") { update { it.copy(player = app.tiviate.data.PlayerChoice.entries.after(it.player)) } }
++                Caption(t("VLC is the main player. Media3 is the built-in fallback; Lite is tried for compatible live streams."))
++                val enginePrefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("player_engine_memory", android.content.Context.MODE_PRIVATE)
++                var enabledPlayers by remember { mutableStateOf(app.tiviate.data.PlayerChoice.entries.filter { enginePrefs.getBoolean("engine_enabled_${it.name}", true) }.toSet()) }
++                app.tiviate.data.PlayerChoice.entries.forEach { choice ->
++                    ToggleRow(tf("Enable %s", choice.label), choice in enabledPlayers, {
++                        if (enabledPlayers.size > 1 || choice !in enabledPlayers) {
++                            val next = if (choice in enabledPlayers) enabledPlayers - choice else enabledPlayers + choice
++                            enabledPlayers = next
++                            enginePrefs.edit().putBoolean("engine_enabled_${choice.name}", choice in next).apply()
++                            graph.appScope.launch { graph.player.retry() }
++                        }
++                    }, tag = "setting_engine_${choice.name.lowercase()}")
++                }
++                Caption(t("At least one playback engine must remain enabled."))
++                val label = settings.bufferPreset.label
++                FocusSurface(onClick = { update { it.copy(bufferPreset = nextPreset(it.bufferPreset)) } }, modifier = Modifier.fillMaxWidth().testTag("setting_buffer")) {
++                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
++                        Text(t("Buffer size"), modifier = Modifier.weight(1f), style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize))
++                        Text(label, style = TextStyle(color = Tokens.Cyan, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold))
++                    }
++                }
++                Caption(t("A bigger buffer helps if channels often pause to load; a smaller one changes channels faster on a good connection."))
++                ToggleRow(t("Play from another playlist when a channel can't play"), settings.failoverToOtherPlaylists, { update { it.copy(failoverToOtherPlaylists = !it.failoverToOtherPlaylists) } }, tag = "setting_failover")
++                Caption(t("Backup order: your playlists' order in Settings → Playlists."))
++                ToggleRow(t("Play a channel's repeats as its sources"), settings.repeatsAsSources, { update { it.copy(repeatsAsSources = !it.repeatsAsSources) } }, tag = "setting_repeats_as_sources")
++                Caption(t("Multi-source lists show one row; Sources in the player picks a link."))
++                if (settings.repeatsAsSources) {
++                    ToggleRow(t("Try the channel's other sources in the same list"), settings.failoverWithinPlaylist, { update { it.copy(failoverWithinPlaylist = !it.failoverWithinPlaylist) } }, tag = "setting_failover_siblings")
++                    Caption(t("Play the next link when one source fails."))
++                }
++                ToggleRow(t("Always open channels in another player"), settings.alwaysExternalPlayer, { update { it.copy(alwaysExternalPlayer = !it.alwaysExternalPlayer) } }, tag = "setting_external")
++                ToggleRow(t("Picture-in-picture when Home is pressed"), settings.pipOnHome, { update { it.copy(pipOnHome = !it.pipOnHome) } }, tag = "setting_pip_home")
++                if (app.tiviate.ui.LocalFormFactor.current != app.tiviate.ui.FormFactor.TV) {
++                    val bgContext = androidx.compose.ui.platform.LocalContext.current
++                    val askNotifications = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
++                    ToggleRow(t("Keep playing in the background"), settings.backgroundPlayback, {
++                        val turningOn = !settings.backgroundPlayback
++                        update { it.copy(backgroundPlayback = turningOn) }
++                        if (turningOn && android.os.Build.VERSION.SDK_INT >= 33 &&
++                            bgContext.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
++                        ) askNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
++                    }, tag = "setting_background_playback")
++                    Caption(t("Leaving the app or turning the screen off keeps sound playing in the notification."))
++                }
++                ToggleRow(t("Play the next episode automatically"), settings.autoNextEpisode, { update { it.copy(autoNextEpisode = !it.autoNextEpisode) } }, tag = "setting_auto_next")
++                ToggleRow(t("Speed button for films and episodes"), settings.filmSpeed, { update { it.copy(filmSpeed = !it.filmSpeed) } }, tag = "setting_film_speed")
++                Caption(t("Play films and episodes from 0.5× to 2×."))
++            }
++            "Video" -> {
++                ToggleRow(t("Prefer software video decoder"), settings.preferSoftwareDecoder, { update { it.copy(preferSoftwareDecoder = !it.preferSoftwareDecoder) } }, tag = "setting_software")
++                ToggleRow(t("Always highest quality"), settings.highestQuality, { update { it.copy(highestQuality = !it.highestQuality) } }, tag = "setting_highest_quality")
++                Caption(t("Off: automatic quality follows your connection."))
++                ToggleRow(t("Tunneled playback"), settings.tunneling, { update { it.copy(tunneling = !it.tunneling) } }, tag = "setting_tunneling")
++                ToggleRow(t("Match TV refresh rate to video"), settings.matchRefreshRate, { update { it.copy(matchRefreshRate = !it.matchRefreshRate) } }, tag = "setting_afr")
++                Caption(t("Reduces judder for 25/50 fps video; the screen may blink when it switches."))
++                ToggleRow(t("Multi-view: one big picture and three small"), settings.multiViewBig, { update { it.copy(multiViewBig = !it.multiViewBig) } }, tag = "setting_multiview_big")
++                ToggleRow(t("Black screen while switching channels"), settings.blackOnSwitch, { update { it.copy(blackOnSwitch = !it.blackOnSwitch) } }, tag = "setting_black")
++                ToggleRow(t("Use TextureView for the video"), settings.videoTextureView, { update { it.copy(videoTextureView = !it.videoTextureView) } }, tag = "setting_texture_view")
++                Caption(t("Some TVs need TextureView to avoid a green picture; others lose HDR or overlays."))
++                ValueRow(t("Display mode"), settings.displayMode.label, "setting_display_mode") { update { it.copy(displayMode = app.tiviate.data.DisplayMode.entries.after(it.displayMode)) } }
++                ValueRow(t("Zoom"), "${settings.zoomPercent}%", "setting_zoom") { update { it.copy(zoomPercent = listOf(100, 110, 120, 130, 140, 150).after(it.zoomPercent)) } }
++            }
++            "Audio" -> {
++                ToggleRow(t("Prefer software audio decoder"), settings.preferSoftwareAudio, { update { it.copy(preferSoftwareAudio = !it.preferSoftwareAudio) } }, tag = "setting_software_audio")
++                Caption(t("Turn on if a channel plays without sound or the sound stutters."))
++                ToggleRow(t("Audio passthrough (Dolby, DTS)"), settings.audioPassthrough, { update { it.copy(audioPassthrough = !it.audioPassthrough) } }, tag = "setting_passthrough")
++                Caption(t("Surround sound goes to the TV or receiver as-is when it supports it. Turn off if there is no sound."))
++                ToggleRow(t("Prefer surround sound (5.1/7.1) when a channel has it"), settings.preferSurround, { update { it.copy(preferSurround = !it.preferSurround) } }, tag = "setting_surround")
++                ValueRow(t("Audio sync"), app.tiviate.ui.player.audioSyncLabel(settings.audioOffsetMs), "setting_audio_sync") {
++                    update { it.copy(audioOffsetMs = listOf(0, 50, 100, 150, 200, 300, 400, 500, -500, -400, -300, -200, -150, -100, -50).after(it.audioOffsetMs)) }
++                }
++                ValueRow(t("Audio language"), settings.preferredAudioLanguage?.let { java.util.Locale.forLanguageTag(it).displayLanguage.ifBlank { it } } ?: t("Not set"), "setting_audio_lang") {
++                    update { if (it.preferredAudioLanguage != null) it.copy(preferredAudioLanguage = null) else it }
++                }
++                Caption(t("Choose a language while watching: Down → Audio → use it for all channels. OK here clears it."))
++            }
++            "Subtitles" -> {
++                val captionContext = androidx.compose.ui.platform.LocalContext.current
++                ActionButton(t("Subtitle style (TV settings)"), {
++                    runCatching { captionContext.startActivity(android.content.Intent(android.provider.Settings.ACTION_CAPTIONING_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
++                }, tag = "setting_caption_style")
++                Caption(t("Subtitle size, colour and background come from the TV's caption settings."))
++                ToggleRow(t("Subtitles on"), settings.subtitlesForAll, { update { it.copy(subtitlesForAll = !it.subtitlesForAll) } }, tag = "setting_subs_all")
++                ToggleRow(t("Subtitles on for English channels"), settings.englishSubtitles, { update { it.copy(englishSubtitles = !it.englishSubtitles) } }, tag = "setting_subs_english")
++            }
++            "Live TV" -> {
++                ToggleRow(t("Rewind live TV"), settings.liveRewind, { update { it.copy(liveRewind = !it.liveRewind) } }, tag = "setting_live_rewind")
++                if (settings.liveRewind) {
++                    ValueRow(t("Keep the last"), tf("%d min", settings.liveRewindMinutes), "setting_live_rewind_minutes") {
++                        update { it.copy(liveRewindMinutes = listOf(15, 30, 60, 120).after(it.liveRewindMinutes)) }
++                    }
++                }
++                Caption(t("Pause and rewind live channels; it uses about 1 GB an hour in HD."))
++                ValueRow(t("Skip with Left/Right in the archive"), settings.archiveSkipSec.let { if (it < 60) tf("%d s", it) else tf("%d min", it / 60) }, "setting_archive_skip") {
++                    update { it.copy(archiveSkipSec = listOf(5, 10, 15, 30, 60, 120, 300).after(it.archiveSkipSec)) }
++                }
++                ToggleRow(t("Try catch-up even when the playlist says nothing about it"), settings.catchupGuess, { update { it.copy(catchupGuess = !it.catchupGuess) } }, tag = "setting_catchup_guess")
++            }
++        }
++    }
++}
 @@ -1274,6 +1415,49 @@ private fun AppearanceSection() {
          ValueRow(t("Clock size"), settings.clockSize.label, "setting_clock_size") { update { it.copy(clockSize = app.tiviate.data.ClockSize.entries.after(it.clockSize)) } }
          ToggleRow(t("Show the date"), settings.clockShowDate, { update { it.copy(clockShowDate = !it.clockShowDate) } }, tag = "setting_clock_date")
@@ -11114,3 +11353,11 @@ index bcd46cd..0000000 100644
      choosing?.let { rows ->
          ChoiceDialog(
              t("Choose a channel"), rows.map { (label, c) -> Choice(label, c.stableKey == current?.stableKey) { closeChoice(); play(c) } },
+
+diff --git a/app/src/main/java/app/tiviate/ui/library/LibraryDetails.kt b/app/src/main/java/app/tiviate/ui/library/LibraryDetails.kt
+index d9407ca..0000000 100644
+--- a/app/src/main/java/app/tiviate/ui/library/LibraryDetails.kt
++++ b/app/src/main/java/app/tiviate/ui/library/LibraryDetails.kt
+@@ -365,1 +365,1 @@
+-    LaunchedEffect(below == null) { focusSoon(first) }
++    LaunchedEffect(title, below == null) { if (below == null) focusSoon(first) }
