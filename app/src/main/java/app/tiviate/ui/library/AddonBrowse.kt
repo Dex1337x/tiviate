@@ -88,12 +88,14 @@ fun AddonBrowse(series: Boolean, modifier: Modifier = Modifier) {
             .distinctBy { if (type == "series") it.itemKey.removePrefix("addon:$type:").substringBefore(':') else it.itemKey }
         // Vivate: hold OK (or long-press) on a Continue watching title to take it off the row.
         var removing by remember { mutableStateOf<Pair<String, String>?>(null) }
-        removing?.let { (_, pattern) ->
+        var held by remember { mutableStateOf<(() -> Unit)?>(null) }
+        removing?.let { (title, pattern) ->
             val scope = rememberCoroutineScope()
             app.tiviate.ui.player.ChoiceDialog(
-                t("Remove from Continue watching?"),
-                listOf(
-                    app.tiviate.ui.player.Choice(t("Remove"), true) { removing = null; scope.launch { graph.db.vod().deleteProgress(-2L, pattern) } },
+                title,
+                listOfNotNull(
+                    held?.let { open -> app.tiviate.ui.player.Choice(if (type == "series") t("Choose episode") else t("Choose source"), true) { removing = null; open() } },
+                    app.tiviate.ui.player.Choice(t("Remove from Continue watching"), false) { removing = null; scope.launch { graph.db.vod().deleteProgress(-2L, pattern) } },
                     app.tiviate.ui.player.Choice(t("Cancel"), false) { removing = null },
                 ),
                 tag = "remove_continue",
@@ -112,7 +114,10 @@ fun AddonBrowse(series: Boolean, modifier: Modifier = Modifier) {
                             val id = if (type == "series" && raw.count { it == ':' } >= 2) raw.substringBeforeLast(':').substringBeforeLast(':') else raw
                             FocusSurface(
                                 onClick = { nav.push(Screen.AddonDetails(type, id, p.title.substringBefore(" · "), p.poster)) },
-                                onLongClick = { removing = p.itemKey to (if (type == "series") "addon:$type:$id%" else p.itemKey) },
+                                onLongClick = {
+                                    held = { nav.push(Screen.AddonDetails(type, id, p.title.substringBefore(" · "), p.poster)) }
+                                    removing = p.title to (if (type == "series") "addon:$type:$id%" else p.itemKey)
+                                },
                                 modifier = Modifier.width(150.dp), container = Tokens.Surface, shape = Tokens.SmallShape,
                             ) {
                                 Column {
