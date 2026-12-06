@@ -144,7 +144,37 @@ jobs:
                           .filter { foldTitle(it.name).contains(needle) }.take(25)
                           .map { Triple(it.name, t("Series"), Screen.SeriesDetails(libraryId, it.id)) }.toList()
                   }.take(50)""")
+          settings_path = "app/src/main/java/app/tiviate/data/Settings.kt"
+          replace_once(settings_path,
+              'enum class FontSize(override val english: String, val scale: Float) : Labelled { SMALL("Small", 0.9f)',
+              'enum class FontSize(override val english: String, val scale: Float) : Labelled { SMALL("Small", 0.8f)')
+          tokens_path = "app/src/main/java/app/tiviate/ui/theme/Tokens.kt"
+          replace_once(tokens_path,
+              "    var transparency by mutableStateOf(0)\\n",
+              "    var transparency by mutableStateOf(0)\\n    var fontScale by mutableStateOf(1f)\\n")
+          replace_once(tokens_path,
+              "        transparency = s.panelTransparency.coerceIn(0, 60)\\n",
+              "        transparency = s.panelTransparency.coerceIn(0, 60)\\n        fontScale = s.fontSize.scale\\n")
+          replace_once(tokens_path,
+              "    val TitleSize = 24.sp\\n    val HeadingSize = 18.sp\\n    val BodySize = 15.sp\\n    val CaptionSize = 12.sp",
+              "    val TitleSize = (24f * ThemeState.fontScale).sp\\n    val HeadingSize = (18f * ThemeState.fontScale).sp\\n    val BodySize = (15f * ThemeState.fontScale).sp\\n    val CaptionSize = (12f * ThemeState.fontScale).sp")
+          controls = "app/src/main/java/app/tiviate/ui/components/Controls.kt"
+          replace_once(controls, "Text(text, maxLines = 1, style = TextStyle(color = fg, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold))", "Text(text, maxLines = 2, style = TextStyle(color = fg, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold))")
+          replace_once(controls,
+              "        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {\\n            Text(label, modifier = Modifier.weight(1f), style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize))\\n            Text(value, style = TextStyle(color = Tokens.Cyan, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold))\\n        }",
+              "        if (app.tiviate.ui.LocalFormFactor.current != app.tiviate.ui.FormFactor.TV && androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.25f) {\\n            Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {\\n                Text(label, style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize))\\n                Text(value, style = TextStyle(color = Tokens.Cyan, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold))\\n            }\\n        } else Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {\\n            Text(label, modifier = Modifier.weight(1f), style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize))\\n            Text(value, style = TextStyle(color = Tokens.Cyan, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold))\\n        }")
           welcome = "app/src/main/java/app/tiviate/ui/welcome/WelcomeScreen.kt"
+          replace_once(welcome,
+              "import androidx.compose.foundation.layout.height\\n",
+              "import androidx.compose.foundation.layout.height\\nimport androidx.compose.foundation.layout.heightIn\\n")
+          replace_once(welcome,
+              "Modifier.fillMaxSize().padding(Tokens.SafeMargin).testTag(\\"welcome_screen\\")",
+              "Modifier.fillMaxSize().padding(Tokens.SafeMargin).verticalScroll(androidx.compose.foundation.rememberScrollState()).testTag(\\"welcome_screen\\")")
+          replace_once(welcome, "cards(Modifier.fillMaxWidth().height(76.dp))", "cards(Modifier.fillMaxWidth().heightIn(min = if (androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.25f) 124.dp else 76.dp))")
+          replace_once(welcome, "Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp))", "Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp))")
+          replace_once(welcome, "Modifier.padding(20.dp)", "Modifier.padding(14.dp)")
+          replace_once(welcome, "Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {", "Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {")
+          replace_once(welcome, 't("Restore a backup")', 't("Import configuration")')
           replace_once(welcome, "cards(Modifier.fillMaxWidth().height(96.dp))", "cards(Modifier.fillMaxWidth().height(76.dp))")
           replace_once(welcome, "Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp))", "Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp))")
           replace_once(welcome, "Modifier.padding(20.dp)", "Modifier.padding(14.dp)")
