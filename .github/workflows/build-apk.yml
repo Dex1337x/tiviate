@@ -164,10 +164,10 @@ jobs:
               "    val TitleSize = (24f * ThemeState.fontScale).sp" + nl + "    val HeadingSize = (18f * ThemeState.fontScale).sp" + nl + "    val BodySize = (15f * ThemeState.fontScale).sp" + nl + "    val CaptionSize = (12f * ThemeState.fontScale).sp")
           controls = "app/src/main/java/app/tiviate/ui/components/Controls.kt"
           replace_once(controls, "Text(text, maxLines = 1, style = TextStyle(color = fg, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold))", "Text(text, maxLines = 2, style = TextStyle(color = fg, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold))")
-          replace_once(controls,
+          settings_ui = "app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt"
+          replace_once(settings_ui,
               "        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {" + nl + "            Text(label, modifier = Modifier.weight(1f), style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize))" + nl + "            Text(value, style = TextStyle(color = Tokens.Cyan, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold))" + nl + "        }",
               "        if (app.tiviate.ui.LocalFormFactor.current != app.tiviate.ui.FormFactor.TV && androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.25f) {" + nl + "            Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {" + nl + "                Text(label, style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize))" + nl + "                Text(value, style = TextStyle(color = Tokens.Cyan, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold))" + nl + "            }" + nl + "        } else Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {" + nl + "            Text(label, modifier = Modifier.weight(1f), style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize))" + nl + "            Text(value, style = TextStyle(color = Tokens.Cyan, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold))" + nl + "        }")
-
           welcome = "app/src/main/java/app/tiviate/ui/welcome/WelcomeScreen.kt"
           replace_once(welcome,
               "import androidx.compose.foundation.layout.height" + nl,
