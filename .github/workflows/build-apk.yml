@@ -98,6 +98,7 @@ jobs:
         run: |
           chmod +x gradlew
           # a rising version (0.7.7.<run number>) and update checks against this fork
+          ./gradlew --no-daemon :core:test :app:testDebugUnitTest
           ./gradlew --no-daemon :app:assembleRelease -PmodBuild=${{ github.run_number }} -PupdateRepo=${{ github.repository }}
 
       - name: Upload the APK
