@@ -16,7 +16,7 @@ diff --git a/app/build.gradle.kts b/app/build.gradle.kts
 index bd9edc5..7725618 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
-@@ -23,6 +23,23 @@ android {
+@@ -23,6 +23,17 @@ android {
          testInstrumentationRunnerArguments["clearPackageData"] = "true"
          // F-Droid builds (-Pfdroid) leave updates to F-Droid: no GitHub check and no install permission.
          buildConfigField("boolean", "SELF_UPDATE", (!project.hasProperty("fdroid")).toString())
@@ -29,12 +29,6 @@ index bd9edc5..7725618 100644
 +        }
 +        val updateRepo = (project.findProperty("updateRepo") as String?) ?: "Amitk2108/tiviate"
 +        buildConfigField("String", "UPDATE_REPO", "\"$updateRepo\"")
-+        // Tiviate Mod: reports become GitHub issues in this repo (default: the fork), with a token that may only
-+        // write issues there (-PreportToken from the REPORT_TOKEN secret; none = no reports).
-+        val reportRepo = (project.findProperty("reportRepo") as String?)?.takeIf { it.isNotBlank() } ?: updateRepo
-+        val reportToken = (project.findProperty("reportToken") as String?).orEmpty().filter { it.isLetterOrDigit() || it == '_' }
-+        buildConfigField("String", "REPORT_REPO", "\"$reportRepo\"")
-+        buildConfigField("String", "REPORT_TOKEN", "\"$reportToken\"")
 +        // Tiviate Mod: ARM only (every Android TV box and phone); keeps VLC's and FFmpeg's native code to two copies.
 +        ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
      }
@@ -3179,68 +3173,6 @@ index 6f050a6..aadcdb7 100644
      suspend fun deleteEpgSource(id: Long) {
          db.withTransaction {
              db.epg().deleteProgrammes(id)
-diff --git a/app/src/main/java/app/tiviate/data/Reports.kt b/app/src/main/java/app/tiviate/data/Reports.kt
-index 5a84476..2765d03 100644
---- a/app/src/main/java/app/tiviate/data/Reports.kt
-+++ b/app/src/main/java/app/tiviate/data/Reports.kt
-@@ -24,17 +24,55 @@ object Reports {
-     /** The relay in use (tests point it at their own server). */
-     @Volatile var relay: String = RELAY
- 
--    val available: Boolean get() = relay.isNotEmpty()
-+    /** Vivate: a modified build (app id ending in .mod) never reports to the original developer... */
-+    private val isMod: Boolean get() = BuildConfig.APPLICATION_ID.endsWith(".mod")
-+
-+    /** ...it files GitHub issues in the modder's repo instead, when the build has a token for that. */
-+    private val toGitHub: Boolean get() = isMod && BuildConfig.REPORT_TOKEN.isNotEmpty()
-+
-+    val available: Boolean get() = if (isMod) toGitHub else relay.isNotEmpty()
- 
-     /** Sends a [kind] ("report" or "crash") report with the viewer's [note]; the report's number, or an [IOException]. */
-     suspend fun send(context: Context, http: OkHttpClient, kind: String, note: String): Int {
-         val log = Logs.reportText(context, maxSystemLog = 60_000).takeLast(200_000)
--        val number = post(http, relay, kind, note, log, BuildConfig.VERSION_NAME, Build.VERSION.RELEASE, "${Build.MANUFACTURER} ${Build.MODEL}")
-+        val device = "${Build.MANUFACTURER} ${Build.MODEL}"
-+        val number = if (toGitHub) postIssue(http, kind, note, log, BuildConfig.VERSION_NAME, Build.VERSION.RELEASE, device)
-+            else post(http, relay, kind, note, log, BuildConfig.VERSION_NAME, Build.VERSION.RELEASE, device)
-         Logs.forgetCrash(context.filesDir)
-         EventLog.note("Report", "sent as number $number")
-         return number
-     }
- 
-+    /**
-+     * Vivate: the report as a GitHub issue in BuildConfig.REPORT_REPO; returns the issue number. The log is
-+     * already cleaned (no logins, links cut down to their server) and cut to fit an issue.
-+     */
-+    internal suspend fun postIssue(http: OkHttpClient, kind: String, note: String, log: String, version: String, android: String, device: String): Int =
-+        withContext(Dispatchers.IO) {
-+            val cleanNote = Logs.clean(note)
-+            val firstLine = cleanNote.lineSequence().firstOrNull()?.takeIf { it.isNotBlank() }?.let { " - " + it.take(60) }.orEmpty()
-+            val title = (if (kind == "crash") "Crash" else "Report") + ": Vivate $version on $device" + firstLine
-+            val fence = "```"
-+            val text = buildString {
-+                append("**Kind:** ").append(kind).append("  \n")
-+                append("**Version:** ").append(version).append("  \n")
-+                append("**Device:** ").append(device).append(" (Android ").append(android).append(")\n\n")
-+                cleanNote.take(2_000).takeIf { it.isNotBlank() }?.let { append("**Note:**\n").append(it).append("\n\n") }
-+                append("<details><summary>Log</summary>\n\n").append(fence).append("\n")
-+                append(log.replace(fence, "'''").takeLast(58_000)).append("\n").append(fence).append("\n</details>\n")
-+            }
-+            val body = JSONObject().put("title", title).put("body", text).toString().toRequestBody("application/json".toMediaType())
-+            val request = Request.Builder().url("https://api.github.com/repos/${BuildConfig.REPORT_REPO}/issues")
-+                .header("Authorization", "Bearer ${BuildConfig.REPORT_TOKEN}")
-+                .header("Accept", "application/vnd.github+json")
-+                .post(body).build()
-+            http.newCall(request).execute().use { response ->
-+                val json = runCatching { JSONObject(response.body.string()) }.getOrNull()
-+                if (!response.isSuccessful) throw IOException(json?.optString("message")?.takeIf { it.isNotEmpty() } ?: "HTTP ${response.code}")
-+                json?.optInt("number", 0)?.takeIf { it > 0 } ?: throw IOException("GitHub gave no issue number")
-+            }
-+        }
-+
-     internal suspend fun post(
-         http: OkHttpClient, relay: String, kind: String, note: String, log: String, version: String, android: String, device: String,
-     ): Int = withContext(Dispatchers.IO) {
 diff --git a/app/src/main/java/app/tiviate/data/Settings.kt b/app/src/main/java/app/tiviate/data/Settings.kt
 index 9d14c7a..5769c3e 100644
 --- a/app/src/main/java/app/tiviate/data/Settings.kt
@@ -3410,9 +3342,14 @@ index 9d14c7a..5769c3e 100644
          tunneling = p[TUNNELING] ?: false,
          highestQuality = p[HIGHEST_QUALITY] ?: true,
          matchRefreshRate = p[MATCH_REFRESH] ?: false,
-@@ -568 +668 @@
+@@ -564,6 +664,6 @@
+         favoritesSort = p[FAVORITES_SORT]?.let { s -> ChannelSort.entries.firstOrNull { it.name == s } } ?: ChannelSort.MANUAL,
+         numberFavorites = p[NUMBER_FAVORITES] ?: false,
+         resumeOnPhone = p[RESUME_ON_PHONE] ?: false,
+         confirmExit = p[CONFIRM_EXIT] ?: true,
 -        upDownMode = p[UP_DOWN]?.let { runCatching { UpDownMode.valueOf(it) }.getOrNull() } ?: UpDownMode.UP_NEXT_DOWN_OPTIONS,
 +        upDownMode = p[UP_DOWN]?.let { runCatching { UpDownMode.valueOf(it) }.getOrNull() } ?: UpDownMode.ZAP,
+         leftRightZap = p[LEFT_RIGHT_ZAP] ?: false,
 @@ -652,7 +752,7 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
          unlockMinutes = p[UNLOCK_MINUTES] ?: 0,
          pinLockout = p[PIN_LOCKOUT] ?: true,
@@ -3431,9 +3368,13 @@ index 9d14c7a..5769c3e 100644
          backgroundTheme = enumOr(p[BACKGROUND], BackgroundTheme.DARK),
          fontSize = enumOr(p[FONT_SIZE], FontSize.MEDIUM),
          panelTransparency = p[TRANSPARENCY] ?: 0,
-@@ -695 +795 @@
+@@ -692,5 +792,5 @@
+         guideIdOnly = p[GUIDE_ID_ONLY] ?: false,
+         homeWatchNext = p[HOME_WATCH_NEXT] ?: true,
+         guideOffsets = p[GUIDE_OFFSETS] ?: emptySet(),
 -        animations = p[ANIMATIONS] ?: true,
 +        animations = p[ANIMATIONS] ?: false,
+         language = p[LANGUAGE],
 @@ -707,6 +807,27 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
          private val ACTIVE_PLAYLIST = longPreferencesKey("active_playlist")
          private val BUFFER = stringPreferencesKey("buffer_preset")
