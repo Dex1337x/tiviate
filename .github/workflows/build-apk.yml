@@ -19,7 +19,7 @@ jobs:
 
       - name: Apply the Tiviate Mod changes (tiviate-mod.patch)
         run: |
-          git apply --3way --whitespace=nowarn --ignore-space-change --exclude=app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt tiviate-mod.patch
+          git apply --3way --whitespace=nowarn --ignore-space-change --exclude=app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt --exclude=app/src/main/java/app/tiviate/ui/guide/GuideScreen.kt tiviate-mod.patch
           python3 - <<'PY'
           from pathlib import Path
           import re
@@ -83,6 +83,41 @@ jobs:
           replace_once(vod,
               "    @Query(\"SELECT * FROM series WHERE playlistId = :playlistId AND NOT $SERIES_GROUP_HIDDEN AND name LIKE '%' || :query || '%' ORDER BY sortIndex LIMIT :limit\")\n    suspend fun findSeries(playlistId: Long, query: String, limit: Int = 20): List<SeriesEntity>",
               "    @Query(\"SELECT * FROM series WHERE playlistId = :playlistId AND NOT $SERIES_GROUP_HIDDEN AND name LIKE '%' || :query || '%' ORDER BY sortIndex LIMIT :limit\")\n    suspend fun findSeries(playlistId: Long, query: String, limit: Int = 20): List<SeriesEntity>\n\n    @Query(\"SELECT streamId AS id, name FROM movie WHERE playlistId = :playlistId AND NOT $MOVIE_GROUP_HIDDEN ORDER BY sortIndex LIMIT :limit\")\n    suspend fun movieSearchTitles(playlistId: Long, limit: Int = 20000): List<LibrarySearchTitle>\n\n    @Query(\"SELECT seriesId AS id, name FROM series WHERE playlistId = :playlistId AND NOT $SERIES_GROUP_HIDDEN ORDER BY sortIndex LIMIT :limit\")\n    suspend fun seriesSearchTitles(playlistId: Long, limit: Int = 20000): List<LibrarySearchTitle>")
+          patch_lines = Path("tiviate-mod.patch").read_text().splitlines()
+          target = "diff --git a/app/src/main/java/app/tiviate/ui/guide/GuideScreen.kt "
+          start = next(i for i, line in enumerate(patch_lines) if line.startswith(target))
+          stop = next((i for i in range(start + 1, len(patch_lines)) if patch_lines[i].startswith("diff --git ")), len(patch_lines))
+          section = patch_lines[start:stop]
+          headers = [i for i, line in enumerate(section) if line.startswith("@@ ")]
+          guide = Path("app/src/main/java/app/tiviate/ui/guide/GuideScreen.kt")
+          lines = guide.read_text().splitlines()
+          delta = 0
+          for n, begin in enumerate(headers):
+              stop = headers[n + 1] if n + 1 < len(headers) else len(section)
+              match = re.match(r"@@ -(\\d+)(?:,(\\d+))? \\+(\\d+)(?:,(\\d+))? @@", section[begin])
+              if not match:
+                  raise SystemExit(f"Cannot parse GuideScreen hunk: {section[begin]}")
+              old_start = int(match.group(1))
+              old, new = [], []
+              for item in section[begin + 1:stop]:
+                  if item.startswith(" "):
+                      old.append(item[1:]); new.append(item[1:])
+                  elif item.startswith("-"):
+                      old.append(item[1:])
+                  elif item.startswith("+"):
+                      new.append(item[1:])
+                  elif item.startswith("\\\\"):
+                      continue
+                  else:
+                      break
+              positions = [i for i in range(len(lines) - len(old) + 1) if lines[i:i + len(old)] == old]
+              if not positions:
+                  raise SystemExit(f"GuideScreen hunk did not match at original line {old_start}: {section[begin]}")
+              expected = max(0, old_start - 1 + delta)
+              index = min(positions, key=lambda value: abs(value - expected))
+              lines[index:index + len(old)] = new
+              delta += len(new) - len(old)
+          guide.write_text("\\n".join(lines) + "\\n")
           search = "app/src/main/java/app/tiviate/ui/search/SearchScreen.kt"
           replace_once(search,
               """        titles = if (q.length < 2 || !searchSettings.searchLibrary || kids) emptyList() else {
