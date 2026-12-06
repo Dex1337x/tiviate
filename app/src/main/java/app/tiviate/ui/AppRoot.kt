@@ -125,6 +125,8 @@ fun AppRoot() {
     // Vivate: notifications show the VPN's state. On first start (and later starts while they're still off) Vivate
     // asks for them, unless the viewer chose "Don't ask again".
     VpnNotificationPrompt()
+    // Vivate: the installed addons (Settings → Addons).
+    remember { app.tiviate.data.addons.Addons.load(context); 0 }
     // Tiviate Mod: channel line-ups laid over the playlist, again after each change and each sync.
     LaunchedEffect(Unit) {
         graph.appScope.launch {
@@ -318,6 +320,7 @@ fun AppRoot() {
                 Screen.RemoteButtonSettings -> app.tiviate.ui.organise.RemoteButtonsScreen()
                 Screen.Settings -> SettingsScreen()
                 Screen.Library -> app.tiviate.ui.library.LibraryScreen()
+                is Screen.AddonDetails -> app.tiviate.ui.library.AddonDetailsScreen(screen.type, screen.id, screen.name, screen.poster)
                 is Screen.Person -> app.tiviate.ui.library.PersonScreen(screen.playlistId, screen.personId)
                 is Screen.LibraryAll -> app.tiviate.ui.library.LibraryAllScreen(screen.series, screen.category, screen.all, screen.newest)
                 is Screen.MovieDetails -> app.tiviate.ui.library.MovieDetailsScreen(screen.playlistId, screen.streamId)

@@ -15,3 +15,7 @@
 # Tiviate Mod: VLC (JNI calls back into these classes)
 -keep class org.videolan.libvlc.** { *; }
 -dontwarn org.videolan.**
+
+# Vivate: libtorrent4j (JNI)
+-keep class org.libtorrent4j.** { *; }
+-dontwarn org.libtorrent4j.**

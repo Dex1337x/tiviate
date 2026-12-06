@@ -4,6 +4,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import kotlinx.coroutines.flow.first
 import app.tiviate.data.SyncProgress
 import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Router
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Backup
@@ -124,6 +125,7 @@ import app.tiviate.ui.components.PinDialog
 private enum class Section(val tag: String, val english: String, val icon: ImageVector) {
     GENERAL("section_general", "General", Icons.Rounded.Tune),
     PLAYLISTS("section_playlists", "Playlists", Icons.Rounded.PlaylistPlay),
+    ADDONS("section_addons", "Addons", Icons.Rounded.Extension),
     GUIDE("section_guide", "TV guide", Icons.Rounded.CalendarMonth),
     APPEARANCE("section_appearance", "Appearance", Icons.Rounded.Palette),
     PLAYER("section_player", "Playback", Icons.Rounded.PlayCircle),
@@ -238,6 +240,7 @@ private fun SectionContent(section: Section) {
                     ),
                 )
                 Section.PLAYLISTS -> PlaylistsSection()
+                Section.ADDONS -> AddonsSection()
                 Section.GUIDE -> GuideAndSportsSection()
                 Section.APPEARANCE -> AppearanceSection()
                 Section.PLAYER -> PlayerSection()
@@ -782,6 +785,54 @@ private fun ParentalSection() {
 
 @Composable
 private fun Heading(text: String) = Text(text, style = TextStyle(color = Tokens.Cyan, fontSize = Tokens.HeadingSize, fontWeight = FontWeight.SemiBold))
+
+/** Vivate: Stremio-style addons, added by link like playlists; their films and series show in Movies & Series. */
+@Composable
+private fun AddonsSection() {
+    val graph = LocalGraph.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    val addons = app.tiviate.data.addons.Addons
+    var link by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    SectionColumn {
+        Heading(t("Addons"))
+        Caption(t("Addons work like in Stremio or Nuvio: paste an addon's link (its manifest.json or stremio:// link). Their movies and series appear in Movies & Series, with every source the addons find for a title."))
+        TvTextField(t("Addon link"), link, { link = it }, tag = "addon_link", hint = "https://…/manifest.json")
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            ActionButton(if (busy) t("Adding…") else t("Add addon"), {
+                if (!busy) {
+                    busy = true
+                    scope.launch {
+                        message = addons.install(context, graph.http, link) ?: t("Added").also { link = "" }
+                        busy = false
+                    }
+                }
+            }, primary = true, tag = "addon_add")
+            message?.let { Text(it, style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize)) }
+        }
+        addons.installed.forEachIndexed { i, a ->
+            Row(Modifier.fillMaxWidth().background(Tokens.Surface, Tokens.SmallShape).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text(a.name, style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold))
+                    Text(
+                        listOfNotNull(
+                            a.catalogs.size.takeIf { it > 0 }?.let { tf("%d catalogs", it) },
+                            t("sources").takeIf { "stream" in a.resources },
+                            t("details").takeIf { "meta" in a.resources },
+                        ).joinToString(" · "),
+                        style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize),
+                    )
+                }
+                if (i > 0) ActionButton(t("Up"), { addons.move(context, a.manifestUrl, -1) }, tag = "addon_up_$i")
+                ActionButton(t("Remove"), { addons.remove(context, a.manifestUrl) }, danger = true, tag = "addon_remove_$i")
+            }
+        }
+        ToggleRow(t("P2P sources (torrents)"), addons.p2p, { addons.setP2p(context, !addons.p2p) }, tag = "addon_p2p")
+        Caption(t("Plays torrent sources while they download, sharing pieces with other people as torrents do. Off by default; what you watch this way is your responsibility."))
+    }
+}
 
 @Composable
 private fun PlaylistsSection() {

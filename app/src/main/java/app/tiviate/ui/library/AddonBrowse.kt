@@ -1,0 +1,245 @@
+package app.tiviate.ui.library
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Text
+import app.tiviate.data.addons.Addons
+import app.tiviate.ui.LocalGraph
+import app.tiviate.ui.LocalNavigator
+import app.tiviate.ui.Screen
+import app.tiviate.ui.components.ActionButton
+import app.tiviate.ui.components.FocusSurface
+import app.tiviate.ui.components.RemoteImage
+import app.tiviate.ui.components.TvTextField
+import app.tiviate.ui.t
+import app.tiviate.ui.theme.Tokens
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
+import androidx.compose.ui.focus.focusRequester
+
+/**
+ * Vivate: Movies or Series from the installed addons: their catalogs as chips, a poster grid, and search across
+ * every searchable catalog. A title opens [AddonDetailsScreen].
+ */
+@Composable
+fun AddonBrowse(series: Boolean, modifier: Modifier = Modifier) {
+    val graph = LocalGraph.current
+    val nav = LocalNavigator.current
+    val type = if (series) "series" else "movie"
+    val catalogs = remember(Addons.installed, type) {
+        Addons.installed.flatMap { a -> a.catalogs.filter { it.type == type && !it.searchOnly }.map { a to it } }
+    }
+    var chosen by remember(type, catalogs) { mutableStateOf(catalogs.firstOrNull()) }
+    var query by remember(type) { mutableStateOf("") }
+    var titles by remember { mutableStateOf<List<Addons.Meta>?>(null) }
+    var page by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
+    val first = remember { androidx.compose.ui.focus.FocusRequester() }
+
+    LaunchedEffect(chosen, query) {
+        titles = null
+        page = 0
+        kotlinx.coroutines.delay(if (query.isBlank()) 0 else 450)
+        titles = if (query.isNotBlank()) {
+            Addons.installed.flatMap { a -> a.catalogs.filter { it.type == type && it.searchable }.map { a to it } }
+                .let { pairs -> kotlinx.coroutines.coroutineScope { pairs.map { (a, c) -> async { Addons.catalog(graph.http, a, c, search = query.trim()) } }.flatMap { it.await() } } }
+                .distinctBy { it.id }
+        } else chosen?.let { (a, c) -> Addons.catalog(graph.http, a, c) }.orEmpty()
+    }
+
+    Column(modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (catalogs.isEmpty()) {
+            Text(
+                t("None of your addons has a catalog of this kind. Add addons in Settings → Addons."),
+                style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.BodySize),
+            )
+            return@Column
+        }
+        TvTextField(t("Search"), query, { query = it }, Modifier.fillMaxWidth(), tag = "addon_search", hint = t("Type a title…"), keyboardType = androidx.compose.ui.text.input.KeyboardType.Text, clearable = true)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(catalogs, key = { (a, c) -> a.manifestUrl + c.type + c.id }) { pair ->
+                val (a, c) = pair
+                val selected = pair == chosen && query.isBlank()
+                FocusSurface(
+                    onClick = { chosen = pair; query = "" },
+                    container = if (selected) Tokens.Selected else Tokens.Surface,
+                    shape = Tokens.PillShape, scale = 1f,
+                ) {
+                    Text("${c.name} · ${a.name}", Modifier.padding(horizontal = 14.dp, vertical = 9.dp), maxLines = 1,
+                        style = TextStyle(color = if (selected) Tokens.Cyan else Tokens.Text, fontSize = Tokens.CaptionSize, fontWeight = FontWeight.SemiBold))
+                }
+            }
+        }
+        val list = titles
+        when {
+            list == null -> Text(t("Loading…"), style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.BodySize))
+            list.isEmpty() -> Text(t("Nothing found"), style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.BodySize))
+            else -> LazyVerticalGrid(
+                GridCells.Adaptive(130.dp), Modifier.fillMaxSize().testTag("addon_grid"),
+                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                items(list, key = { it.id }) { m ->
+                    FocusSurface(
+                        onClick = { nav.push(Screen.AddonDetails(m.type, m.id, m.name, m.poster)) },
+                        modifier = if (m == list.first()) Modifier.focusRequester(first) else Modifier,
+                        container = Tokens.Surface, shape = Tokens.SmallShape,
+                    ) {
+                        Column {
+                            Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).background(Tokens.Raised)) {
+                                RemoteImage(m.poster, Modifier.fillMaxSize())
+                            }
+                            Text(m.name, Modifier.padding(8.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Tokens.Text, fontSize = Tokens.CaptionSize))
+                        }
+                    }
+                }
+                // The next page loads once the end is in sight.
+                if (query.isBlank() && list.size >= 20 && list.size % 20 == 0) item {
+                    LaunchedEffect(list.size) {
+                        val (a, c) = chosen ?: return@LaunchedEffect
+                        page++
+                        val more = Addons.catalog(graph.http, a, c, skip = list.size)
+                        if (more.isNotEmpty()) titles = (list + more).distinctBy { it.id }
+                    }
+                }
+            }
+        }
+    }
+}
+
+
+/** A title from an addon: its details, episodes (series) and every source the addons offer for it. */
+@Composable
+fun AddonDetailsScreen(type: String, id: String, name: String, poster: String?) {
+    val graph = LocalGraph.current
+    val nav = LocalNavigator.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var meta by remember(id) { mutableStateOf<Addons.Meta?>(null) }
+    var season by remember(id) { mutableIntStateOf(-1) }
+    var video by remember(id) { mutableStateOf<Addons.Video?>(null) }
+    var streams by remember { mutableStateOf<List<Addons.Stream>?>(null) }
+    var status by remember { mutableStateOf<String?>(null) }
+    val playFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+
+    LaunchedEffect(id) {
+        meta = Addons.details(graph.http, type, id, Addons.Meta(id, type, name, poster)) ?: Addons.Meta(id, type, name, poster)
+        meta?.videos?.firstOrNull { it.season > 0 }?.let { season = it.season }
+    }
+    // A film's sources load at once; a series' once an episode is picked.
+    val streamId = if (type == "series") video?.id else id
+    LaunchedEffect(streamId) {
+        streams = null
+        val sid = streamId ?: return@LaunchedEffect
+        streams = Addons.streams(graph.http, type, sid).filter { Addons.p2p || !it.p2p }
+    }
+
+    fun play(s: Addons.Stream) {
+        val m = meta ?: return
+        val title = video?.let { v -> "${m.name} · S${v.season}E${v.episode}" + (v.title.takeIf { it.isNotBlank() }?.let { " $it" } ?: "") } ?: m.name
+        scope.launch {
+            val url = when {
+                s.url != null -> s.url
+                s.infoHash != null -> {
+                    status = t("Finding people sharing this source…")
+                    runCatching { app.tiviate.player.TorrentStream.open(context, s.infoHash, s.fileIdx, s.trackers) }
+                        .getOrElse { status = it.message; return@launch }
+                }
+                else -> return@launch
+            }
+            status = null
+            nav.push(Screen.VodPlayer(app.tiviate.data.VodPlay(
+                playlistId = -2, itemKey = "addon:$type:${streamId ?: id}", title = title, poster = m.poster, url = url,
+                userAgent = s.headers["User-Agent"] ?: s.headers["user-agent"],
+            )))
+        }
+    }
+
+    val m = meta
+    Box(Modifier.fillMaxSize().background(Tokens.Background)) {
+        m?.background?.let { RemoteImage(it, Modifier.fillMaxWidth().fillMaxHeight(0.55f)) }
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to Tokens.Background.copy(alpha = 0.55f), 0.5f to Tokens.Background)))
+        LazyColumn(Modifier.fillMaxSize().padding(Tokens.SafeMargin), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                    Box(Modifier.width(150.dp).aspectRatio(2f / 3f).clip(Tokens.SmallShape).background(Tokens.Raised)) { RemoteImage(m?.poster ?: poster, Modifier.fillMaxSize()) }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(m?.name ?: name, style = TextStyle(color = Tokens.Text, fontSize = Tokens.HeadingSize, fontWeight = FontWeight.Bold))
+                        Text(listOfNotNull(m?.year, m?.rating?.let { "★ $it" }, m?.genres?.take(3)?.joinToString(", ")?.ifEmpty { null }).joinToString("  ·  "),
+                            style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize))
+                        m?.description?.let { Text(it, maxLines = 6, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.BodySize)) }
+                    }
+                }
+            }
+            if (type == "series" && m != null && m.videos.isNotEmpty()) {
+                val seasons = m.videos.map { it.season }.distinct()
+                item {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        seasons.forEach { s ->
+                            val on = s == season
+                            FocusSurface(onClick = { season = s; video = null }, container = if (on) Tokens.Selected else Tokens.Surface, shape = Tokens.PillShape, scale = 1f) {
+                                Text(if (s == 0) t("Specials") else app.tiviate.ui.tf("Season %d", s), Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                                    style = TextStyle(color = if (on) Tokens.Cyan else Tokens.Text, fontSize = Tokens.CaptionSize, fontWeight = FontWeight.SemiBold))
+                            }
+                        }
+                    }
+                }
+                items(m.videos.filter { it.season == season }, key = { it.id }) { v ->
+                    val on = v == video
+                    FocusSurface(onClick = { video = v }, modifier = Modifier.fillMaxWidth(), container = if (on) Tokens.Selected else Tokens.Surface, shape = Tokens.SmallShape, scale = 1f) {
+                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("${v.episode}", Modifier.width(40.dp), style = TextStyle(color = Tokens.Cyan, fontSize = Tokens.BodySize, fontWeight = FontWeight.Bold))
+                            Column(Modifier.weight(1f)) {
+                                Text(v.title.ifBlank { app.tiviate.ui.tf("Episode %d", v.episode) }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold))
+                                v.overview?.let { Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize)) }
+                            }
+                        }
+                    }
+                    if (on) SourceList(streams, status, ::play)
+                }
+            } else if (type != "series") {
+                item { SourceList(streams, status, ::play) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SourceList(streams: List<Addons.Stream>?, status: String?, onPlay: (Addons.Stream) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(t("Sources"), style = TextStyle(color = Tokens.Cyan, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold))
+        status?.let { Text(it, style = TextStyle(color = Tokens.Text, fontSize = Tokens.CaptionSize)) }
+        when {
+            streams == null -> Text(t("Asking your addons…"), style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize))
+            streams.isEmpty() -> Text(
+                if (Addons.p2p) t("No sources found") else t("No sources found. P2P sources are off: Settings → Addons."),
+                style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize),
+            )
+            else -> streams.forEach { s ->
+                FocusSurface(onClick = { onPlay(s) }, modifier = Modifier.fillMaxWidth(), container = Tokens.Surface, shape = Tokens.SmallShape, scale = 1f) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text((if (s.p2p) "P2P · " else "") + s.addon, style = TextStyle(color = Tokens.Cyan, fontSize = Tokens.CaptionSize, fontWeight = FontWeight.SemiBold))
+                        Text(s.title, maxLines = 3, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Tokens.Text, fontSize = Tokens.CaptionSize))
+                    }
+                }
+            }
+        }
+    }
+}

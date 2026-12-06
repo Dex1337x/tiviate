@@ -88,7 +88,7 @@ fun PhoneBottomBar(selected: PhoneTab, onHome: Boolean = false) {
         // Movies & Series: Xtream accounts that have them.
         val pid by graph.settings.screenSettings.map { it.activePlaylistId }.collectAsState(initial = null)
         val library by remember(pid) { pid?.let { graph.library.count(it) } ?: kotlinx.coroutines.flow.flowOf(0) }.collectAsState(initial = 0)
-        if (library > 0 || selected == PhoneTab.LIBRARY) {
+        if (library > 0 || app.tiviate.data.addons.Addons.installed.isNotEmpty() || selected == PhoneTab.LIBRARY) {
             BarItem(Icons.Rounded.Movie, t("Movies"), selected == PhoneTab.LIBRARY, "tab_library") {
                 if (selected != PhoneTab.LIBRARY) { nav.replaceAll(Screen.Player); nav.push(Screen.Library) }
             }

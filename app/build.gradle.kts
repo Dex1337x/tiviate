@@ -156,6 +156,10 @@ dependencies {
     implementation("com.wireguard.android:tunnel:1.0.20230706")
     // Tiviate Mod: VLC as a second player (LGPL 2.1).
     implementation("org.videolan.android:libvlc-all:3.6.0")
+    // Vivate: P2P (torrent) sources from addons, off unless turned on in Settings → Addons.
+    implementation("org.libtorrent4j:libtorrent4j:2.+")
+    implementation("org.libtorrent4j:libtorrent4j-android-arm:2.+")
+    implementation("org.libtorrent4j:libtorrent4j-android-arm64:2.+")
     implementation(libs.work.runtime)
     implementation(libs.datastore.preferences)
     implementation(libs.media3.exoplayer)

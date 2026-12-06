@@ -34,6 +34,8 @@ sealed interface Screen {
     data class MovieDetails(val playlistId: Long, val streamId: Long) : Screen
     data class SeriesDetails(val playlistId: Long, val seriesId: Long) : Screen
     data class VodPlayer(val item: app.tiviate.data.VodPlay) : Screen
+    /** Vivate: a title from a Stremio-style addon (details, episodes and sources). */
+    data class AddonDetails(val type: String, val id: String, val name: String, val poster: String?) : Screen
     data object Recordings : Screen
     /** Up to four channels at once. */
     data object MultiView : Screen

@@ -91,6 +91,7 @@ import app.tiviate.ui.player.ChoiceDialog
 import app.tiviate.ui.player.clock
 import app.tiviate.ui.player.focusSoon
 import app.tiviate.ui.t
+import kotlinx.coroutines.flow.map
 import app.tiviate.ui.tf
 import app.tiviate.ui.theme.ThemeState
 import app.tiviate.ui.theme.Tokens
@@ -103,8 +104,44 @@ import kotlinx.coroutines.launch
  * turns through recent titles), then rows: Continue watching, Recently added, My list, Favorites and one per group.
  * Typing a search shows the matching posters instead.
  */
+/**
+ * Vivate: Movies & Series with a source switch on top when addons are installed: the playlist's own films and
+ * series, or Movies / Series from the addons.
+ */
 @Composable
 fun LibraryScreen() {
+    val graph = LocalGraph.current
+    val addons = app.tiviate.data.addons.Addons.installed
+    val pid by graph.settings.screenSettings.map { it.activePlaylistId }.collectAsStateWithLifecycle(null)
+    val ownCount by remember(pid) { pid?.let { graph.library.count(it) } ?: kotlinx.coroutines.flow.flowOf(0) }.collectAsStateWithLifecycle(0)
+    if (addons.isEmpty()) { PlaylistLibraryScreen(); return }
+    // 0 = the playlist's library, 1 = addon films, 2 = addon series.
+    var source by rememberSaveable { mutableStateOf(-1) }
+    val shown = if (source < 0) (if (ownCount > 0) 0 else 1) else source
+    Column(Modifier.fillMaxSize().background(Tokens.Background)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = Tokens.SafeMargin).padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOfNotNull(
+                (0 to t("Playlist")).takeIf { ownCount > 0 },
+                1 to t("Movies · Addons"),
+                2 to t("Series · Addons"),
+            ).forEach { (i, label) ->
+                val on = i == shown
+                FocusSurface(onClick = { source = i }, container = if (on) Tokens.Selected else Tokens.Surface, shape = Tokens.PillShape, scale = 1f, modifier = Modifier.testTag("library_source_$i")) {
+                    Text(label, Modifier.padding(horizontal = 16.dp, vertical = 10.dp), style = TextStyle(color = if (on) Tokens.Cyan else Tokens.Text, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold))
+                }
+            }
+        }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            when (shown) {
+                0 -> PlaylistLibraryScreen()
+                else -> AddonBrowse(series = shown == 2, Modifier.padding(horizontal = Tokens.SafeMargin, vertical = 12.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlaylistLibraryScreen() {
     val graph = LocalGraph.current
     val tv = LocalFormFactor.current == FormFactor.TV
     val phone = !tv && LocalFormFactor.current == FormFactor.PHONE
