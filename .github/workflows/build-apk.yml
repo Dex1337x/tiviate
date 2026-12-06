@@ -19,7 +19,7 @@ jobs:
 
       - name: Apply the Tiviate Mod changes (tiviate-mod.patch)
         run: |
-          git apply --reject --whitespace=nowarn tiviate-mod.patch || true
+          git apply --3way --whitespace=nowarn --exclude=app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt tiviate-mod.patch
           python3 - <<'PY'
           from pathlib import Path
           import re
@@ -28,39 +28,39 @@ jobs:
           start = next(i for i, line in enumerate(patch) if line.startswith(target))
           end = next((i for i in range(start + 1, len(patch)) if patch[i].startswith("diff --git ")), len(patch))
           section = patch[start:end]
-          h = next(i for i, line in enumerate(section) if line.startswith("@@ -1099,97 +1170,133 @@"))
-          stop = next((i for i in range(h + 1, len(section)) if section[i].startswith("@@ ")), len(section))
-          match = re.match(r"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", section[h])
-          if not match:
-              raise SystemExit("Cannot parse rejected PlayerSection hunk")
-          old, new = [], []
-          for item in section[h + 1:stop]:
-              if item.startswith(" "):
-                  old.append(item[1:]); new.append(item[1:])
-              elif item.startswith("-"):
-                  old.append(item[1:])
-              elif item.startswith("+"):
-                  new.append(item[1:])
-              elif item.startswith("\\\\"):
-                  continue
-              else:
-                  break
-          while old and old[0] == new[0] and old[0] != "@Composable":
-              old.pop(0); new.pop(0)
+          headers = [i for i, line in enumerate(section) if line.startswith("@@ ")]
           path = Path("app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt")
           lines = path.read_text().splitlines()
-          positions = [i for i in range(len(lines) - len(old) + 1) if lines[i:i + len(old)] == old]
-          if len(positions) != 1:
-              raise SystemExit(f"Expected one original PlayerSection, found {len(positions)}")
-          i = positions[0]
-          lines[i:i + len(old)] = new
-          path.write_text("\n".join(lines) + "\n")
-          rejects = list(Path(".").rglob("*.rej"))
-          unexpected = [str(x) for x in rejects if x.name != "SettingsScreen.kt.rej"]
-          if unexpected:
-              raise SystemExit("Unexpected rejected hunks: " + ", ".join(unexpected))
-          for item in rejects:
-              item.unlink()
+          delta = 0
+          for n, begin in enumerate(headers):
+              stop = headers[n + 1] if n + 1 < len(headers) else len(section)
+              match = re.match(r"@@ -(\\d+)(?:,(\\d+))? \\+(\\d+)(?:,(\\d+))? @@", section[begin])
+              if not match:
+                  raise SystemExit(f"Cannot parse SettingsScreen hunk: {section[begin]}")
+              old_start = int(match.group(1))
+              old, new = [], []
+              for item in section[begin + 1:stop]:
+                  if item.startswith(" "):
+                      old.append(item[1:]); new.append(item[1:])
+                  elif item.startswith("-"):
+                      old.append(item[1:])
+                  elif item.startswith("+"):
+                      new.append(item[1:])
+                  elif item.startswith("\\\\"):
+                      continue
+                  else:
+                      break
+              if not old:
+                  index = max(0, old_start + delta)
+              else:
+                  positions = [i for i in range(len(lines) - len(old) + 1) if lines[i:i + len(old)] == old]
+                  if not positions:
+                      raise SystemExit(f"SettingsScreen hunk did not match at original line {old_start}: {section[begin]}")
+                  expected = max(0, old_start - 1 + delta)
+                  index = min(positions, key=lambda value: abs(value - expected))
+              lines[index:index + len(old)] = new
+              delta += len(new) - len(old)
+          path.write_text("\\n".join(lines) + "\\n")
           PY
           git --no-pager diff --stat
 
