@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -92,6 +93,30 @@ fun WelcomeScreen() {
                 nav.replaceAll(app.tiviate.ui.Screen.Library)
                 nav.push(app.tiviate.ui.Screen.Settings)
             }, tag = "welcome_addons_only")
+            // Vivate: set the box up from the web panel on a phone or computer (playlists, guides, addons, VPN, settings).
+            var remote by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+            app.tiviate.ui.components.ActionButton(t("Set up from the web panel"), {
+                val p = app.tiviate.data.RemoteSetup.prefs(context)
+                if (p.code.isBlank()) p.newCode()
+                p.enabled = true
+                remote = true
+            }, tag = "welcome_web_panel")
+            if (remote) {
+                val p = androidx.compose.runtime.remember { app.tiviate.data.RemoteSetup.prefs(context) }
+                val status by app.tiviate.data.RemoteSetup.status.collectAsState()
+                val style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize)
+                Text(t("Open this on a phone or computer:") + " " + app.tiviate.data.RemoteSetup.PANEL, style = style)
+                Text(t("Device") + ": " + p.deviceId + "    " + t("Code") + ": " + p.code, style = style.copy(color = Tokens.Cyan, fontSize = Tokens.HeadingSize))
+                Text(t("Fill in your playlists and the rest there, then press Send to the box."), style = style.copy(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize))
+                if (status.isNotBlank()) Text(t(status), style = style.copy(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize))
+                // Check often while waiting here, not just every minute or so.
+                LaunchedEffect(Unit) {
+                    while (true) {
+                        app.tiviate.data.RemoteSetup.checkNow(context, graph.http, { app.tiviate.ui.remoteBackup(graph) }, app.tiviate.BuildConfig.VERSION_NAME)
+                        kotlinx.coroutines.delay(8_000)
+                    }
+                }
+            }
             app.tiviate.ui.components.ActionButton(t("Import configuration"), {
                 runCatching { pick.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }.onFailure { note = t("This device can't pick a file.") }
             }, tag = "welcome_restore")

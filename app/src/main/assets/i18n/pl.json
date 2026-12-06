@@ -1048,5 +1048,8 @@
 "Setup from the panel applied": "Zastosowano konfigurację z panelu",
 "Setup from the panel declined": "Odrzucono konfigurację z panelu",
 "A message with a different code was ignored": "Zignorowano wiadomość z innym kodem",
-"Could not reach GitHub": "Brak połączenia z GitHubem"
+"Could not reach GitHub": "Brak połączenia z GitHubem",
+"Set up from the web panel": "Skonfiguruj przez panel WWW",
+"Open this on a phone or computer:": "Otwórz to na telefonie lub komputerze:",
+"Fill in your playlists and the rest there, then press Send to the box.": "Wpisz tam playlisty i resztę, potem naciśnij Send to the box."
 }
