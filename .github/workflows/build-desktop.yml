@@ -99,7 +99,7 @@ jobs:
           path: release-assets
           merge-multiple: true
       - name: Flatten nested Windows installer path
-        run: find release-assets -mindepth 2 -type f -exec cp {} release-assets/ \\
+        run: 'find release-assets -mindepth 2 -type f -exec cp {} release-assets/ \;'
       - name: Publish GitHub pre-release
         uses: softprops/action-gh-release@v2
         with:
