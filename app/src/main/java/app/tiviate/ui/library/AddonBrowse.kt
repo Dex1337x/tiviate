@@ -149,15 +149,17 @@ fun AddonBrowse(series: Boolean, modifier: Modifier = Modifier) {
             }
         }
         val list = titles
-        when {
-            list == null -> { header(); Text(t("Loading…"), style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.BodySize)) }
-            list.isEmpty() -> { header(); Text(t("Nothing found"), style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.BodySize)) }
-            else -> LazyVerticalGrid(
+        // One grid at all times (header included): swapping layouts while typing recreated the search box,
+        // which closed the keyboard after every letter.
+        LazyVerticalGrid(
                 GridCells.Adaptive(130.dp), Modifier.fillMaxSize().testTag("addon_grid"), state = gridState,
                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item(key = "header", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) { header() }
-                items(list, key = { it.id }) { m ->
+                if (list == null || list.isEmpty()) item(key = "state", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                    Text(if (list == null) t("Loading…") else t("Nothing found"), style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.BodySize))
+                }
+                if (list != null) items(list, key = { it.id }) { m ->
                     FocusSurface(
                         onClick = { nav.push(Screen.AddonDetails(m.type, m.id, m.name, m.poster)) },
                         modifier = if (m == list.first()) Modifier.focusRequester(first) else Modifier,
@@ -172,7 +174,7 @@ fun AddonBrowse(series: Boolean, modifier: Modifier = Modifier) {
                     }
                 }
                 // The next page loads once the end is in sight.
-                if (query.isBlank() && list.size >= 20 && list.size % 20 == 0) item {
+                if (list != null && query.isBlank() && list.size >= 20 && list.size % 20 == 0) item {
                     LaunchedEffect(list.size) {
                         val (a, c) = chosen ?: return@LaunchedEffect
                         page++
@@ -181,7 +183,6 @@ fun AddonBrowse(series: Boolean, modifier: Modifier = Modifier) {
                     }
                 }
             }
-        }
     }
 }
 
