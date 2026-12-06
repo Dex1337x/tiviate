@@ -1,5 +1,6 @@
 package app.tiviate.data
 
+import kotlinx.coroutines.flow.flatMapLatest
 import androidx.room.withTransaction
 import app.tiviate.core.xtream.XtreamCredentials
 import app.tiviate.core.xtream.XtreamDetails
@@ -57,6 +58,13 @@ data class Resume(val progress: WatchProgressEntity, val next: VodPlay? = null)
 class LibraryRepository(private val db: TiviateDatabase, private val http: OkHttpClient) {
 
     fun count(playlistId: Long) = db.vod().libraryCount(playlistId)
+
+    /** Vivate: films and series across every enabled playlist, so Movies & Series shows whichever playlist has them. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun countAll(): kotlinx.coroutines.flow.Flow<Int> = db.playlists().observeAll().flatMapLatest { list ->
+        val on = list.filter { it.enabled }
+        if (on.isEmpty()) kotlinx.coroutines.flow.flowOf(0) else kotlinx.coroutines.flow.combine(on.map { count(it.id) }) { it.sum() }
+    }
 
     suspend fun movieDetails(p: PlaylistEntity, streamId: Long): XtreamDetails = withContext(Dispatchers.IO) {
         runCatching {

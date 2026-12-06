@@ -120,7 +120,8 @@ fun GuideScreen() {
     val archiveDays by remember(playlist?.id) { playlist?.id?.let { graph.db.channels().archiveDays(it) } ?: kotlinx.coroutines.flow.flowOf(0) }
         .collectAsStateWithLifecycle(0)
     LaunchedEffect(settings.epgPastDays, archiveDays) { state.pastDays = maxOf(settings.epgPastDays, archiveDays) }
-    val libraryCount by remember(playlist?.id) { playlist?.id?.let { graph.library.count(it) } ?: kotlinx.coroutines.flow.flowOf(0) }
+    // Vivate: any playlist with films or series shows Movies & Series (the picker there chooses which).
+    val libraryCount by remember { graph.library.countAll() }
         .collectAsStateWithLifecycle(0)
     // Profiles: a kids profile has no Movies & Series here; the side menu names who is watching.
     val kids by graph.profiles.kidsOn.collectAsStateWithLifecycle(false)

@@ -1,5 +1,7 @@
 package app.tiviate.ui.library
 
+import androidx.compose.foundation.horizontalScroll
+import kotlinx.coroutines.flow.flatMapLatest
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.PlaylistPlay
@@ -113,31 +115,44 @@ import kotlinx.coroutines.launch
  * Vivate: Movies & Series with a source switch on top when addons are installed: the playlist's own films and
  * series, or Movies / Series from the addons.
  */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 @Composable
 fun LibraryScreen() {
     val graph = LocalGraph.current
     val addons = app.tiviate.data.addons.Addons.installed
-    val pid by graph.settings.screenSettings.map { it.activePlaylistId }.collectAsStateWithLifecycle(null)
-    val ownCount by remember(pid) { pid?.let { graph.library.count(it) } ?: kotlinx.coroutines.flow.flowOf(0) }.collectAsStateWithLifecycle(0)
-    if (addons.isEmpty()) { PlaylistLibraryScreen(); return }
-    // 0 = the playlist's library, 1 = addon films, 2 = addon series.
+    val activeId by graph.settings.screenSettings.map { it.activePlaylistId }.collectAsStateWithLifecycle(null)
+    // Every enabled playlist that has films or series (not only the one Live TV uses), with its count.
+    val withFilms by remember {
+        graph.playlists.playlists.flatMapLatest { list ->
+            val on = list.filter { it.enabled }
+            if (on.isEmpty()) kotlinx.coroutines.flow.flowOf(emptyList())
+            else kotlinx.coroutines.flow.combine(on.map { pl -> graph.library.count(pl.id).map { n -> pl to n } }) { arr -> arr.filter { it.second > 0 }.map { it.first } }
+        }
+    }.collectAsStateWithLifecycle(emptyList())
+    // "p:<playlist id>" = that playlist's films and series; "am" / "as" = addon movies / series.
+    val choices = withFilms.map { Triple("p:${it.id}", it.name, androidx.compose.material.icons.Icons.Rounded.PlaylistPlay) } +
+        (if (addons.isEmpty()) emptyList() else listOf(
+            Triple("am", t("Movies · Addons"), androidx.compose.material.icons.Icons.Rounded.Movie),
+            Triple("as", t("Series · Addons"), androidx.compose.material.icons.Icons.Rounded.Tv),
+        ))
     // Kept while the app runs: Back from a title or the player lands on the same source.
-    var source by AddonMemory::source
-    val shown = if (source < 0) (if (ownCount > 0) 0 else 1) else source
+    var source by AddonMemory::sourceKey
+    val shown = source?.takeIf { k -> choices.any { it.first == k } }
+        ?: choices.firstOrNull { it.first == "p:$activeId" }?.first ?: choices.firstOrNull()?.first
+    if (choices.size <= 1) {
+        when {
+            shown == "am" || shown == "as" -> AddonBrowse(series = shown == "as", Modifier.padding(horizontal = Tokens.SafeMargin, vertical = 12.dp))
+            else -> PlaylistLibraryScreen(shown?.removePrefix("p:")?.toLongOrNull())
+        }
+        return
+    }
     var picking by remember { mutableStateOf(false) }
     // Back on addon Series goes to addon Movies first, then leaves.
-    androidx.activity.compose.BackHandler(enabled = shown == 2) { source = 1 }
-    val playlistName by graph.settings.screenSettings.map { s -> s.activePlaylistId }.collectAsStateWithLifecycle(null)
-    val playlistRow by remember(playlistName) { graph.playlists.playlists.map { l -> l.firstOrNull { it.id == playlistName }?.name } }.collectAsStateWithLifecycle(null)
-    val choices = listOfNotNull(
-        Triple(0, playlistRow ?: t("Playlist"), androidx.compose.material.icons.Icons.Rounded.PlaylistPlay).takeIf { ownCount > 0 },
-        Triple(1, t("Movies · Addons"), androidx.compose.material.icons.Icons.Rounded.Movie),
-        Triple(2, t("Series · Addons"), androidx.compose.material.icons.Icons.Rounded.Tv),
-    )
+    androidx.activity.compose.BackHandler(enabled = shown == "as") { source = "am" }
     if (picking) {
         app.tiviate.ui.player.ChoiceDialog(
             t("Where films and series come from"),
-            choices.map { (i, label, _) -> app.tiviate.ui.player.Choice(label, i == shown) { source = i; picking = false } },
+            choices.map { (k, label, _) -> app.tiviate.ui.player.Choice(label, k == shown) { source = k; picking = false } },
             tag = "library_source_picker",
             onDismiss = { picking = false },
         )
@@ -146,7 +161,7 @@ fun LibraryScreen() {
         // Vivate: the source picker: one button with the current source; OK lists them all. The quick chips beside it
         // switch with one press.
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = Tokens.SafeMargin).padding(top = 16.dp),
+            Modifier.fillMaxWidth().padding(horizontal = Tokens.SafeMargin).padding(top = 16.dp).horizontalScroll(androidx.compose.foundation.rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
             val cur = choices.firstOrNull { it.first == shown } ?: choices.first()
@@ -157,8 +172,8 @@ fun LibraryScreen() {
                     androidx.tv.material3.Icon(androidx.compose.material.icons.Icons.Rounded.ArrowDropDown, contentDescription = null, tint = Tokens.TextSecondary, modifier = Modifier.size(22.dp))
                 }
             }
-            choices.filter { it.first != shown }.forEach { (i, label, icon) ->
-                FocusSurface(onClick = { source = i }, container = Tokens.Surface, shape = Tokens.PillShape, scale = 1f, modifier = Modifier.testTag("library_source_$i")) {
+            choices.filter { it.first != shown }.forEach { (k, label, icon) ->
+                FocusSurface(onClick = { source = k }, container = Tokens.Surface, shape = Tokens.PillShape, scale = 1f, modifier = Modifier.testTag("library_source_$k")) {
                     Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         androidx.tv.material3.Icon(icon, contentDescription = null, tint = Tokens.TextSecondary, modifier = Modifier.size(18.dp))
                         Text(label, style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize, fontWeight = FontWeight.Medium))
@@ -168,20 +183,21 @@ fun LibraryScreen() {
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (shown) {
-                0 -> PlaylistLibraryScreen()
-                else -> AddonBrowse(series = shown == 2, Modifier.padding(horizontal = Tokens.SafeMargin, vertical = 12.dp))
+                "am", "as" -> AddonBrowse(series = shown == "as", Modifier.padding(horizontal = Tokens.SafeMargin, vertical = 12.dp))
+                else -> PlaylistLibraryScreen(shown?.removePrefix("p:")?.toLongOrNull())
             }
         }
     }
 }
 
 @Composable
-private fun PlaylistLibraryScreen() {
+private fun PlaylistLibraryScreen(playlistId: Long? = null) {
     val graph = LocalGraph.current
     val tv = LocalFormFactor.current == FormFactor.TV
     val phone = !tv && LocalFormFactor.current == FormFactor.PHONE
     val settings by graph.settings.screenSettings.collectAsStateWithLifecycle(AppSettings())
-    val pid = settings.activePlaylistId ?: return
+    // Vivate: the playlist picked in the source picker, else the one Live TV uses.
+    val pid = playlistId ?: settings.activePlaylistId ?: return
     // Vivate: kept while the app runs, so Back from a series or the player returns to Series; Back on Series goes to
     // Movies first, then leaves.
     var seriesTab by AddonMemory::seriesTab

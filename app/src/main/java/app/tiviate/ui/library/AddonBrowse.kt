@@ -297,6 +297,7 @@ private fun SourceList(streams: List<Addons.Stream>?, status: String?, onPlay: (
 object AddonMemory {
     class Place { var catalog: String? = null; var query = ""; var titles: List<Addons.Meta>? = null; var firstItem = 0 }
     var source by mutableStateOf(-1)
+    var sourceKey by mutableStateOf<String?>(null)
     var seriesTab by mutableStateOf(false)
     private val places = HashMap<String, Place>()
     fun forType(type: String) = places.getOrPut(type) { Place() }
