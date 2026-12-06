@@ -41,6 +41,7 @@ import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 
@@ -78,6 +79,7 @@ fun main() {
             if (app.showSettings) SettingsWindow(app)
             Box(Modifier.fillMaxSize().background(C.Background)) {
                 if (app.fullscreen) FullscreenVideo(app) else Home(app)
+                UpdateBar(Modifier.align(Alignment.TopCenter))
                 if (app.typedNumber.isNotEmpty()) {
                     Text(app.typedNumber, Modifier.align(Alignment.TopEnd).padding(32.dp).background(C.Surface, C.shape).padding(horizontal = 24.dp, vertical = 12.dp),
                         style = TextStyle(color = C.Text, fontSize = 40.sp, fontWeight = FontWeight.Bold))
@@ -409,5 +411,34 @@ private fun ChannelRow(app: AppState, c: Channel, index: Int, selected: Boolean,
             tint = if (fav) Color(0xFFFFC23D) else C.TextSecondary,
             modifier = Modifier.padding(start = 8.dp).size(22.dp).clickable { app.toggleFavorite(c) },
         )
+    }
+}
+
+/** "Update available" bar at the top: Update downloads and installs the new version (checked at each start). */
+@Composable
+private fun UpdateBar(modifier: Modifier) {
+    var update by remember { mutableStateOf<Updater.Update?>(null) }
+    var progress by remember { mutableStateOf(-1) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var hidden by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { update = Updater.check() }
+    val u = update ?: return
+    if (hidden) return
+    Row(
+        modifier.padding(top = 12.dp).background(C.Raised, C.shape).padding(horizontal = 18.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Text(
+            error ?: if (progress >= 0) "Downloading Vivate ${u.version}… $progress%" else "Vivate ${u.version} is available (you have ${Updater.current})",
+            style = TextStyle(color = C.Text, fontSize = 15.sp),
+        )
+        if (progress < 0) {
+            Button("Update", primary = true) {
+                progress = 0
+                scope.launch { error = Updater.install(u) { progress = it }; if (error != null) progress = -1 }
+            }
+            Button("Later") { hidden = true }
+        }
     }
 }
