@@ -648,10 +648,10 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
         weatherTown = p[MOD_WEATHER_TOWN],
         menuExpiry = p[MOD_MENU_EXPIRY] ?: true,
         lineupsOn = p[MOD_LINEUPS_ON] ?: false,
-        lineups = p[MOD_LINEUPS]?.split(',')?.filter { it.isNotBlank() }?.map { Lineups.canonical(it) }?.distinct() ?: emptyList(),
+        lineups = p[MOD_LINEUPS]?.split(',')?.filter { it.isNotBlank() }?.map { canonicalLineup(it) }?.distinct() ?: emptyList(),
         lineupNumbers = p[MOD_LINEUP_NUMBERS] ?: false,
         lineupRest = p[MOD_LINEUP_REST] ?: false,
-        simpleChannels = (p[MOD_SIMPLE_CHANNELS] ?: "FAVORITES").let { if (it.startsWith("LINEUP:")) "LINEUP:" + Lineups.canonical(it.removePrefix("LINEUP:")) else it },
+        simpleChannels = (p[MOD_SIMPLE_CHANNELS] ?: "FAVORITES").let { if (it.startsWith("LINEUP:")) "LINEUP:" + canonicalLineup(it.removePrefix("LINEUP:")) else it },
         simpleLock = p[MOD_SIMPLE_LOCK] ?: false,
         simpleOnStart = p[MOD_SIMPLE_START] ?: false,
         hideSports = p[MOD_HIDE_SPORTS] ?: false,
@@ -992,3 +992,6 @@ fun mergeCardOrder(saved: List<String>, defaults: List<String>): List<String> {
     defaults.forEachIndexed { i, card -> if (card !in out) out.add(i.coerceAtMost(out.size), card) }
     return out
 }
+
+/** Older line-up ids saved by earlier versions, under today's (same as Lineups.canonical). */
+internal fun canonicalLineup(id: String): String = when (id) { "pl-polsatbox", "pl-dtt", "pl-all" -> "pl"; else -> id }
