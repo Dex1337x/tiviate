@@ -71,16 +71,8 @@ object RemoteSetup {
 
     // ---- encryption, the same as the panel's WebCrypto ----
 
-    private fun key(code: String, id: String): ByteArray {
-        // PBKDF2-HMAC-SHA256 written out: the system's own needs Android 8.
-        val mac = Mac.getInstance("HmacSHA256")
-        mac.init(SecretKeySpec(code.uppercase().replace(" ", "").toByteArray(), "HmacSHA256"))
-        val salt = "vivate:$id".toByteArray()
-        var u = mac.doFinal(salt + byteArrayOf(0, 0, 0, 1))
-        val out = u.copyOf()
-        repeat(ITERATIONS - 1) { u = mac.doFinal(u); for (i in out.indices) out[i] = (out[i].toInt() xor u[i].toInt()).toByte() }
-        return out
-    }
+    internal fun key(code: String, id: String): ByteArray =
+        app.tiviate.data.backup.BackupCrypto.pbkdf2(code.uppercase().replace(" ", ""), "vivate:$id".toByteArray(), ITERATIONS)
 
     @Volatile private var cachedKey: Pair<String, ByteArray>? = null
     private fun keyFor(p: Prefs): ByteArray {

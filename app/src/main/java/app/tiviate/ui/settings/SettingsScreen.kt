@@ -1884,6 +1884,25 @@ private fun AboutSection() {
         var logNote by remember { mutableStateOf<String?>(null) }
         ActionButton(t("Send logs"), { scope.launch { if (!app.tiviate.data.Logs.share(context)) logNote = t("No app on this device can receive the log.") } }, tag = "about_send_logs")
         Caption(logNote ?: t("Shares Vivate's recent log as a text file for a bug report. Links are cut down to their server name and logins are taken out."))
+        // Vivate: a GitHub issue with the version, the device and the latest events (links and logins taken out).
+        // A phone opens it; a TV shows it as a QR code to scan.
+        var issueLink by remember { mutableStateOf<String?>(null) }
+        val isPhone = LocalFormFactor.current != FormFactor.TV
+        ActionButton(t("Report a problem"), {
+            val crash = app.tiviate.data.Logs.lastCrash(context.filesDir)?.lineSequence()?.take(3)?.joinToString(" ").orEmpty()
+            val events = app.tiviate.data.Logs.clean(app.tiviate.data.EventLog.text()).lines().filter { it.isNotBlank() }.takeLast(15).joinToString("\n")
+            val body = ("What happened:\n\n\nVivate ${BuildConfig.VERSION_NAME} · Android ${android.os.Build.VERSION.RELEASE} · ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}\n" +
+                (if (crash.isNotBlank()) "Last crash: $crash\n" else "") + "\nLatest events:\n```\n$events\n```").take(1500)
+            val link = "https://github.com/Dex1337x/tiviate/issues/new?title=" + java.net.URLEncoder.encode("Problem: ", "UTF-8") + "&body=" + java.net.URLEncoder.encode(body, "UTF-8")
+            val opened = isPhone && runCatching {
+                context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(link)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            }.isSuccess
+            issueLink = if (opened) null else link
+        }, tag = "about_report_issue")
+        issueLink?.let { link ->
+            Caption(t("Scan with your phone to open the report on GitHub, add what happened and send it."))
+            app.tiviate.ui.components.QrImage(link, 260.dp)
+        }
         // Owner (4 Dec 2026): a report straight to the developer, also from a TV with no app to share to (GitHub #31).
         // Vivate: reports go to the modder's GitHub (issues), never to the original developer.
         if (app.tiviate.data.Reports.available) {
@@ -2026,7 +2045,16 @@ internal fun restoreBackup(graph: app.tiviate.AppGraph, activity: android.app.Ac
 }
 
 /** A backup's data, settings and channels; then the guides and films in the background. */
-internal suspend fun restoreJson(graph: app.tiviate.AppGraph, json: String) {
+internal suspend fun restoreJson(graph: app.tiviate.AppGraph, json0: String) {
+    // Vivate: a password-locked backup asks for its password first (wrong or cancelled: nothing changes).
+    var json = json0
+    while (app.tiviate.data.backup.BackupCrypto.isLocked(json)) {
+        val password = app.tiviate.ui.PasswordRequest.ask() ?: throw IllegalStateException(t("Restore cancelled"))
+        json = runCatching { app.tiviate.data.backup.BackupCrypto.unlock(json0, password) }.getOrElse {
+            app.tiviate.ui.PasswordRequest.wrong = true
+            json0
+        }
+    }
     // Vivate: runs in the app's own scope, so "Continue" (start using Vivate while the playlists load) can restart the
     // screen without cutting the restore short.
     app.tiviate.ui.RestoreProgress.skipped = false
@@ -2152,13 +2180,17 @@ private fun BackupRows() {
 
     Heading(t("Backup"))
     Caption(t("Backups include your playlist logins — keep the file private."))
+    // Vivate: an optional password locks the file (asked again when it's restored, on any box or the web panel).
+    var lockWith by remember { mutableStateOf("") }
+    TvTextField(t("Backup password (optional)"), lockWith, { lockWith = it }, Modifier.fillMaxWidth(), tag = "backup_lock_password", password = true)
+    suspend fun made(): String = backup.toJson().let { if (lockWith.isBlank()) it else app.tiviate.data.backup.BackupCrypto.lock(it, lockWith) }
     // Vivate: export the whole setup to a phone with a QR code, for "Restore a backup" on another TV.
     var exporting by remember { mutableStateOf(false) }
     ActionButton(if (exporting) "Stop exporting" else "Export to your phone (QR code)", { exporting = !exporting }, primary = !exporting, tag = "backup_export_phone")
     if (exporting) {
         app.tiviate.ui.components.PhonePanel(
             app.tiviate.data.PhoneLink.Form.EXPORT, onReceive = {}, Modifier.fillMaxWidth(),
-            onAsk = { f -> if (f["action"] == "backup") backup.toJson() else """{"error":"unknown"}""" },
+            onAsk = { f -> if (f["action"] == "backup") made() else """{"error":"unknown"}""" },
         )
     }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -2168,7 +2200,7 @@ private fun BackupRows() {
                 androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED
             ) { writePermission.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE); return@ActionButton }
             scope.launch {
-                status = runCatching { tf("Saved to %s", app.tiviate.data.backup.BackupFiles.save(context, backup.toJson())) }
+                status = runCatching { tf("Saved to %s", app.tiviate.data.backup.BackupFiles.save(context, made())) }
                     .getOrElse { t("Couldn't read this backup") }
                 backups = app.tiviate.data.backup.BackupFiles.list(context)
             }

@@ -197,7 +197,18 @@ $("btnDownload").onclick = () => {
 $("btnUpload").onclick = $("btnUpload2").onclick = () => $("fileIn").click();
 $("fileIn").onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
-  try { const j = JSON.parse(await f.text()); if (!j.tables) throw 0; setup = j; render(); say("sendMsg", "Backup file opened. Check it over, then press Send to the box."); $("editor").scrollIntoView({ behavior: "smooth" }); }
+  try {
+    let j = JSON.parse(await f.text());
+    // A backup locked with a password on the box: unlocked here, in the browser.
+    if (j.locked) {
+      const pw = prompt("This backup has a password:"); if (pw === null) return;
+      try {
+        const base = await crypto.subtle.importKey("raw", enc.encode(pw), "PBKDF2", false, ["deriveKey"]);
+        const k = await crypto.subtle.deriveKey({ name: "PBKDF2", salt: unb64(j.salt), iterations: 150000, hash: "SHA-256" }, base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+        j = JSON.parse(dec.decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(j.iv) }, k, unb64(j.data))));
+      } catch { say("sendMsg", "Wrong password.", "err"); return; }
+    }
+    if (!j.tables) throw 0; setup = j; render(); say("sendMsg", "Backup file opened. Check it over, then press Send to the box."); $("editor").scrollIntoView({ behavior: "smooth" }); }
   catch { say("sendMsg", "That isn't a Vivate backup file.", "err"); }
 };
 

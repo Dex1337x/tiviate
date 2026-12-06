@@ -1067,5 +1067,11 @@
 "Remove from Continue watching?": "Usunąć z Oglądaj dalej?",
 "Choose episode": "Wybierz odcinek",
 "Choose source": "Wybierz źródło",
-"Continue (keep loading in the background)": "Dalej (wczytywanie w tle)"
+"Continue (keep loading in the background)": "Dalej (wczytywanie w tle)",
+"Report a problem": "Zgłoś problem",
+"Scan with your phone to open the report on GitHub, add what happened and send it.": "Zeskanuj telefonem, aby otworzyć zgłoszenie na GitHubie, opisz co się stało i wyślij.",
+"Backup password (optional)": "Hasło kopii zapasowej (opcjonalne)",
+"This backup has a password": "Ta kopia zapasowa ma hasło",
+"Wrong password. Try again.": "Złe hasło. Spróbuj ponownie.",
+"Restore cancelled": "Przywracanie anulowane"
 }

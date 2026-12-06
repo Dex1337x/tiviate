@@ -2,6 +2,7 @@ package app.tiviate.ui
 
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.unit.dp
@@ -156,6 +157,7 @@ fun AppRoot() {
     }
     RemoteSetupPrompt()
     RestoreProgressScreen()
+    PasswordPrompt()
     // Vivate: remember the section in use, for "Start in: where I left off".
     LaunchedEffect(nav.current) {
         when (nav.current) {
@@ -520,6 +522,36 @@ object RestoreProgress {
     val state = kotlinx.coroutines.flow.MutableStateFlow<Pair<String, Float>?>(null)
     /** "Continue" was pressed: the restore goes on in the background. */
     @Volatile var skipped = false
+}
+
+/** Vivate: a locked backup's password, asked from wherever the restore started. */
+object PasswordRequest {
+    val pending = kotlinx.coroutines.flow.MutableStateFlow<kotlinx.coroutines.CompletableDeferred<String?>?>(null)
+    @Volatile var wrong = false
+    suspend fun ask(): String? {
+        val d = kotlinx.coroutines.CompletableDeferred<String?>()
+        pending.value = d
+        return try { d.await() } finally { pending.value = null }
+    }
+}
+
+@Composable
+private fun PasswordPrompt() {
+    val d by PasswordRequest.pending.collectAsState()
+    val deferred = d ?: return
+    var text by remember(deferred) { mutableStateOf("") }
+    androidx.compose.ui.window.Dialog(onDismissRequest = { deferred.complete(null) }) {
+        androidx.compose.foundation.layout.Column(
+            androidx.compose.ui.Modifier.width(440.dp).background(Tokens.Surface, Tokens.Shape).padding(24.dp),
+            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
+        ) {
+            androidx.tv.material3.Text(t("This backup has a password"), style = androidx.compose.ui.text.TextStyle(color = Tokens.Cyan, fontSize = Tokens.HeadingSize, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold))
+            if (PasswordRequest.wrong) androidx.tv.material3.Text(t("Wrong password. Try again."), style = androidx.compose.ui.text.TextStyle(color = Tokens.Danger, fontSize = Tokens.CaptionSize))
+            app.tiviate.ui.components.TvTextField(t("Password"), text, { text = it }, tag = "backup_password", password = true)
+            app.tiviate.ui.components.ActionButton(t("Restore"), { PasswordRequest.wrong = false; deferred.complete(text) }, primary = true, tag = "backup_password_ok")
+            app.tiviate.ui.components.ActionButton(t("Cancel"), { PasswordRequest.wrong = false; deferred.complete(null) }, tag = "backup_password_cancel")
+        }
+    }
 }
 
 @Composable

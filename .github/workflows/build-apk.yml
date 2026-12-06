@@ -49,6 +49,9 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon :core:test
 
+      - name: Run Vivate unit tests
+        run: ./gradlew --no-daemon :app:testDebugUnitTest --tests 'app.tiviate.vivate.*'
+
       - name: Run Android app unit tests (diagnostic)
         continue-on-error: true
         run: ./gradlew --no-daemon --info --stacktrace :app:testDebugUnitTest --tests app.tiviate.player.PlayerControllerTest.aTimedUnlockOutlivesLeavingTheScreen
