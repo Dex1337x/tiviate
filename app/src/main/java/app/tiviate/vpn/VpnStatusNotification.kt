@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.os.Build
+import kotlinx.coroutines.launch
 
 /** Persistent VPN status in Android's notification shade, like the PIA app. */
 object VpnStatusNotification {
@@ -47,7 +48,34 @@ object VpnStatusNotification {
                 .setOnlyAlertOnce(true)
                 .setShowWhen(false)
                 .setContentIntent(pending)
+                // Vivate: disconnect straight from the notification, without opening the app.
+                .addAction(
+                    Notification.Action.Builder(
+                        android.graphics.drawable.Icon.createWithResource(app, android.R.drawable.ic_menu_close_clear_cancel),
+                        "Disconnect",
+                        PendingIntent.getBroadcast(
+                            app, 1, android.content.Intent(app, DisconnectReceiver::class.java),
+                            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                        ),
+                    ).build(),
+                )
                 .build()
         )
+    }
+}
+
+/** The notification's Disconnect button. */
+class DisconnectReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: android.content.Intent) {
+        val done = goAsync()
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            try {
+                // Off until the viewer connects again: no reconnecting on its own.
+                runCatching { PiaVpn.disconnect() }
+                (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(2407)
+            } finally {
+                done.finish()
+            }
+        }
     }
 }

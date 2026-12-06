@@ -195,6 +195,7 @@
             </intent-filter>
         </activity-alias>
 
+        <receiver android:name=".vpn.DisconnectReceiver" android:exported="false" />
         <receiver
             android:name=".BootReceiver"
             android:exported="true">
