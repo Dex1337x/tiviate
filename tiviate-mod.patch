@@ -3325,9 +3325,12 @@ index 9d14c7a..5769c3e 100644
      val tunneling: Boolean = false,
      /** Always play the best quality the TV supports; off = automatic (adapts to the connection). */
      val highestQuality: Boolean = true,
-@@ -142 +142 @@
+@@ -140,4 +140,4 @@
+     /** Back on the guide asks for a second press before leaving. */
+     val confirmExit: Boolean = true,
 -    val upDownMode: UpDownMode = UpDownMode.UP_NEXT_DOWN_OPTIONS,
 +    val upDownMode: UpDownMode = UpDownMode.ZAP,
+     /** Left/Right in fullscreen switch to the previous/next channel (instead of groups / TV guide). */
 @@ -281,7 +337,7 @@ data class AppSettings(
      /** udpxy-style proxy for udp:// and rtp:// channels ("192.168.1.1:4022"); null = play them directly. */
      val udpProxy: String? = null,
@@ -8543,162 +8546,6 @@ index 56d31d3..86960a8 100644
          settings.activePlaylistId?.let { pid ->
              Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                  ActionButton(if (unguided == null) t("Channels without a guide") else t("Hide the list"), {
-@@ -1100,3 +1147,155 @@ private fun SportsSection() {
-     }
- }
- 
-+/** Vivate: Private Internet Access for this app only (see [app.tiviate.vpn.PiaVpn]). */
-+@Composable
-+private fun VpnSection() {
-+    val graph = LocalGraph.current
-+    val context = androidx.compose.ui.platform.LocalContext.current
-+    val prefs = remember { app.tiviate.vpn.PiaVpn.prefs(context) }
-+    var user by remember { mutableStateOf(prefs.user) }
-+    var pass by remember { mutableStateOf(prefs.pass) }
-+    var region by remember { mutableStateOf(prefs.region) }
-+    var auto by remember { mutableStateOf(prefs.autoConnect) }
-+    var regions by remember { mutableStateOf<List<app.tiviate.vpn.PiaVpn.Region>>(emptyList()) }
-+    val status by app.tiviate.vpn.PiaVpn.status.collectAsStateWithLifecycle()
-+    LaunchedEffect(Unit) { regions = runCatching { app.tiviate.vpn.PiaVpn.regions(graph.http) }.getOrDefault(emptyList()) }
-+    fun save() { prefs.user = user; if (pass.isNotEmpty()) prefs.pass = pass; prefs.region = region }
-+    // Server picker: null = closed, "" = the list of countries, "IE" = that country's servers.
-+    var picker by remember { mutableStateOf<String?>(null) }
-+    var pings by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
-+    // Ping every region when the picker opens, so the nearest countries come first.
-+    LaunchedEffect(picker != null, regions.size) {
-+        if (picker != null && regions.isNotEmpty()) pings = runCatching { app.tiviate.vpn.PiaVpn.pings(regions) }.getOrDefault(emptyMap())
-+    }
-+    picker?.let { country ->
-+        val vpn = app.tiviate.vpn.PiaVpn
-+        androidx.activity.compose.BackHandler { picker = if (country.isEmpty()) null else "" }
-+        val choose: (String) -> Unit = { id -> region = id; prefs.region = id; picker = null }
-+        val ms = { id: String -> pings[id] ?: Long.MAX_VALUE }
-+        val pingLabel = { best: Long -> if (best == Long.MAX_VALUE) "" else " · $best ms" }
-+        if (country.isEmpty()) {
-+            // Nearest (lowest ping) first; countries that didn't answer (or before the pings are in) by name.
-+            val byCountry = regions.groupBy { it.country }.toList()
-+                .sortedWith(compareBy({ (_, list) -> list.minOf { ms(it.id) } }, { vpn.countryName(it.first) }))
-+            val choices = listOf(app.tiviate.ui.player.Choice("⚡ Auto (fastest)", region == vpn.AUTO) { choose(vpn.AUTO) }) +
-+                byCountry.map { (code, list) ->
-+                    val best = list.minOf { ms(it.id) }
-+                    val label = (vpn.flag(code) + " " + vpn.countryName(code)).trim() + pingLabel(best) + if (list.size > 1) "  (${list.size})" else ""
-+                    app.tiviate.ui.player.Choice(label, list.any { it.id == region }) { if (list.size == 1) choose(list[0].id) else picker = code }
-+                }
-+            app.tiviate.ui.player.ChoiceDialog(
-+                "VPN server", choices, empty = "Loading PIA's servers…", tag = "vpn_countries", onDismiss = { picker = null },
-+                message = if (pings.isEmpty()) "Measuring ping…" else "Nearest first",
-+            )
-+        } else {
-+            val list = regions.filter { it.country == country }.sortedWith(compareBy({ ms(it.id) }, { it.name }))
-+            app.tiviate.ui.player.ChoiceDialog(
-+                (vpn.flag(country) + " " + vpn.countryName(country)).trim(),
-+                list.map { r -> app.tiviate.ui.player.Choice(r.name + pingLabel(ms(r.id)), r.id == region) { choose(r.id) } },
-+                tag = "vpn_regions", onDismiss = { picker = "" },
-+            )
-+        }
-+        return
-+    }
-+    val connectNow = { graph.appScope.launch { app.tiviate.vpn.PiaVpn.connect(context, graph.http) }; Unit }
-+    // Android asks once whether Vivate may set up a VPN; after that it connects straight away (and at start).
-+    val allow = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) {
-+        if (app.tiviate.vpn.PiaVpn.permissionIntent(context) == null) connectNow()
-+    }
-+    val requestVpnPermission = {
-+        val ask = app.tiviate.vpn.PiaVpn.permissionIntent(context)
-+        if (ask != null) allow.launch(ask) else connectNow()
-+    }
-+    val notificationPermission = androidx.activity.compose.rememberLauncherForActivityResult(
-+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
-+    ) { requestVpnPermission() }
-+    val beginVpnConnection = {
-+        save()
-+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
-+            androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
-+        ) notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-+        else requestVpnPermission()
-+    }
-+    SectionColumn {
-+        Heading("VPN (Private Internet Access)")
-+        Caption("Only Vivate's traffic goes through PIA; the rest of this box stays on its normal connection.")
-+        TvTextField("PIA username", user, { user = it }, tag = "vpn_user", hint = "p1234567", keyboardType = androidx.compose.ui.text.input.KeyboardType.Text)
-+        TvTextField("PIA password", pass, { pass = it }, tag = "vpn_pass", password = true)
-+        val regionName = if (region == app.tiviate.vpn.PiaVpn.AUTO) "Auto (fastest)" else regions.firstOrNull { it.id == region }?.name ?: region
-+        val regionFlag = regions.firstOrNull { it.id == region }?.let { app.tiviate.vpn.PiaVpn.flag(it.country) + " " }.orEmpty()
-+        ValueRow("Server", regionFlag + regionName, "vpn_region") {
-+            if (regions.isEmpty()) graph.appScope.launch { regions = runCatching { app.tiviate.vpn.PiaVpn.regions(graph.http) }.getOrDefault(emptyList()) }
-+            picker = ""
-+        }
-+        ToggleRow("Connect automatically when Vivate starts", auto, { auto = !auto; prefs.autoConnect = auto }, tag = "vpn_auto")
-+        val state = when (status.state) {
-+            app.tiviate.vpn.PiaVpn.State.ON -> "Connected" + (status.region?.let { " · $it" } ?: "")
-+            app.tiviate.vpn.PiaVpn.State.CONNECTING -> "Connecting…"
-+            app.tiviate.vpn.PiaVpn.State.ERROR -> "Not connected: " + (status.message ?: "error")
-+            app.tiviate.vpn.PiaVpn.State.OFF -> "Not connected"
-+        }
-+        Text(state, style = TextStyle(color = if (status.state == app.tiviate.vpn.PiaVpn.State.ON) Tokens.Cyan else Tokens.Text, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold), modifier = Modifier.testTag("vpn_status"))
-+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-+            if (status.state == app.tiviate.vpn.PiaVpn.State.ON || status.state == app.tiviate.vpn.PiaVpn.State.CONNECTING) {
-+                ActionButton("Disconnect", { graph.appScope.launch { app.tiviate.vpn.PiaVpn.disconnect() } }, tag = "vpn_disconnect")
-+            } else {
-+                ActionButton("Connect", beginVpnConnection, primary = true, tag = "vpn_connect")
-+            }
-+            ActionButton("Save", { save() }, tag = "vpn_save")
-+        }
-+        Caption("Server: pick a country, then a city when it has several; Auto uses the fastest one. You can also set all of this from your phone: Settings → Playlists → Organise from your phone.")
-+        val savedPlaylists by graph.playlists.playlists.collectAsStateWithLifecycle(emptyList())
-+        var checking by remember { mutableStateOf(false) }
-+        var report by remember { mutableStateOf<app.tiviate.vpn.ConnectionDiagnostics.Report?>(null) }
-+        ActionButton(if (checking) "Checking…" else "Test connection", {
-+            if (!checking) {
-+                checking = true
-+                graph.appScope.launch {
-+                    report = app.tiviate.vpn.ConnectionDiagnostics.run(context, graph.http, savedPlaylists, status.state == app.tiviate.vpn.PiaVpn.State.ON)
-+                    checking = false
-+                }
-+            }
-+        }, primary = true, tag = "vpn_test_connection")
-+        Caption("Checks the VPN, internet access, download speed, and every saved playlist link. The speed test downloads about 5 MB.")
-+        report?.let { result ->
-+            // Compact, horizontally navigable results; focus gets a visible selection and scrolls into view.
-+            Row(
-+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-+                horizontalArrangement = Arrangement.spacedBy(8.dp),
-+                verticalAlignment = Alignment.CenterVertically,
-+            ) {
-+                @Composable fun ResultTile(title: String, detail: String, icon: androidx.compose.ui.graphics.vector.ImageVector, tag: String) {
-+                    var focused by remember(tag) { mutableStateOf(false) }
-+                    FocusSurface(
-+                        onClick = {},
-+                        modifier = Modifier.width(156.dp).onFocusChanged { focused = it.isFocused }.testTag(tag),
-+                        container = if (focused) Tokens.Selected else Tokens.Surface,
-+                        shape = Tokens.SmallShape,
-+                        scale = 1f,
-+                    ) {
-+                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-+                                Icon(icon, contentDescription = null, tint = if (focused) Tokens.Cyan else Tokens.TextSecondary, modifier = Modifier.size(18.dp))
-+                                Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(color = if (focused) Tokens.Cyan else Tokens.Text, fontSize = Tokens.CaptionSize, fontWeight = FontWeight.SemiBold))
-+                            }
-+                            Text(detail, maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize))
-+                        }
-+                    }
-+                }
-+                ResultTile("VPN", if (result.vpnConnected) "Connected" else "Off", Icons.Rounded.VpnKey, "vpn_test_vpn")
-+                ResultTile("Internet", if (result.internetConnected) "Reachable" else "Not reachable", Icons.Rounded.Public, "vpn_test_internet")
-+                ResultTile(
-+                    "Speed",
-+                    result.downloadMbps?.let { String.format(java.util.Locale.ROOT, "%.1f Mbps", it) } ?: (result.speedError ?: "Unavailable"),
-+                    Icons.Rounded.Sync,
-+                    "vpn_test_speed",
-+                )
-+                result.playlists.forEach { item ->
-+                    ResultTile(item.name, (if (item.ok) "✓ " else "⚠ ") + item.detail, if (item.ok) Icons.Rounded.VerifiedUser else Icons.Rounded.Info, "vpn_test_playlist_${item.id}")
-+                }
-+            }
-+        }
-+    }
-+}
-+
 @@ -1103,93 +1103,129 @@
 -@Composable
 -private fun PlayerSection() {
@@ -8922,6 +8769,160 @@ index 56d31d3..86960a8 100644
 +        }
 +    }
 +}
+@@ -1196 +1196,153 @@ private fun nextPreset(p: BufferPreset) = BufferPreset.entries[(p.ordinal + 1) % BufferPreset.entries.size]
++/** Vivate: Private Internet Access for this app only (see [app.tiviate.vpn.PiaVpn]). */
++@Composable
++private fun VpnSection() {
++    val graph = LocalGraph.current
++    val context = androidx.compose.ui.platform.LocalContext.current
++    val prefs = remember { app.tiviate.vpn.PiaVpn.prefs(context) }
++    var user by remember { mutableStateOf(prefs.user) }
++    var pass by remember { mutableStateOf(prefs.pass) }
++    var region by remember { mutableStateOf(prefs.region) }
++    var auto by remember { mutableStateOf(prefs.autoConnect) }
++    var regions by remember { mutableStateOf<List<app.tiviate.vpn.PiaVpn.Region>>(emptyList()) }
++    val status by app.tiviate.vpn.PiaVpn.status.collectAsStateWithLifecycle()
++    LaunchedEffect(Unit) { regions = runCatching { app.tiviate.vpn.PiaVpn.regions(graph.http) }.getOrDefault(emptyList()) }
++    fun save() { prefs.user = user; if (pass.isNotEmpty()) prefs.pass = pass; prefs.region = region }
++    // Server picker: null = closed, "" = the list of countries, "IE" = that country's servers.
++    var picker by remember { mutableStateOf<String?>(null) }
++    var pings by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
++    // Ping every region when the picker opens, so the nearest countries come first.
++    LaunchedEffect(picker != null, regions.size) {
++        if (picker != null && regions.isNotEmpty()) pings = runCatching { app.tiviate.vpn.PiaVpn.pings(regions) }.getOrDefault(emptyMap())
++    }
++    picker?.let { country ->
++        val vpn = app.tiviate.vpn.PiaVpn
++        androidx.activity.compose.BackHandler { picker = if (country.isEmpty()) null else "" }
++        val choose: (String) -> Unit = { id -> region = id; prefs.region = id; picker = null }
++        val ms = { id: String -> pings[id] ?: Long.MAX_VALUE }
++        val pingLabel = { best: Long -> if (best == Long.MAX_VALUE) "" else " · $best ms" }
++        if (country.isEmpty()) {
++            // Nearest (lowest ping) first; countries that didn't answer (or before the pings are in) by name.
++            val byCountry = regions.groupBy { it.country }.toList()
++                .sortedWith(compareBy({ (_, list) -> list.minOf { ms(it.id) } }, { vpn.countryName(it.first) }))
++            val choices = listOf(app.tiviate.ui.player.Choice("⚡ Auto (fastest)", region == vpn.AUTO) { choose(vpn.AUTO) }) +
++                byCountry.map { (code, list) ->
++                    val best = list.minOf { ms(it.id) }
++                    val label = (vpn.flag(code) + " " + vpn.countryName(code)).trim() + pingLabel(best) + if (list.size > 1) "  (${list.size})" else ""
++                    app.tiviate.ui.player.Choice(label, list.any { it.id == region }) { if (list.size == 1) choose(list[0].id) else picker = code }
++                }
++            app.tiviate.ui.player.ChoiceDialog(
++                "VPN server", choices, empty = "Loading PIA's servers…", tag = "vpn_countries", onDismiss = { picker = null },
++                message = if (pings.isEmpty()) "Measuring ping…" else "Nearest first",
++            )
++        } else {
++            val list = regions.filter { it.country == country }.sortedWith(compareBy({ ms(it.id) }, { it.name }))
++            app.tiviate.ui.player.ChoiceDialog(
++                (vpn.flag(country) + " " + vpn.countryName(country)).trim(),
++                list.map { r -> app.tiviate.ui.player.Choice(r.name + pingLabel(ms(r.id)), r.id == region) { choose(r.id) } },
++                tag = "vpn_regions", onDismiss = { picker = "" },
++            )
++        }
++        return
++    }
++    val connectNow = { graph.appScope.launch { app.tiviate.vpn.PiaVpn.connect(context, graph.http) }; Unit }
++    // Android asks once whether Vivate may set up a VPN; after that it connects straight away (and at start).
++    val allow = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) {
++        if (app.tiviate.vpn.PiaVpn.permissionIntent(context) == null) connectNow()
++    }
++    val requestVpnPermission = {
++        val ask = app.tiviate.vpn.PiaVpn.permissionIntent(context)
++        if (ask != null) allow.launch(ask) else connectNow()
++    }
++    val notificationPermission = androidx.activity.compose.rememberLauncherForActivityResult(
++        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
++    ) { requestVpnPermission() }
++    val beginVpnConnection = {
++        save()
++        if (android.os.Build.VERSION.SDK_INT >= 33 &&
++            androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
++        ) notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
++        else requestVpnPermission()
++    }
++    SectionColumn {
++        Heading("VPN (Private Internet Access)")
++        Caption("Only Vivate's traffic goes through PIA; the rest of this box stays on its normal connection.")
++        TvTextField("PIA username", user, { user = it }, tag = "vpn_user", hint = "p1234567", keyboardType = androidx.compose.ui.text.input.KeyboardType.Text)
++        TvTextField("PIA password", pass, { pass = it }, tag = "vpn_pass", password = true)
++        val regionName = if (region == app.tiviate.vpn.PiaVpn.AUTO) "Auto (fastest)" else regions.firstOrNull { it.id == region }?.name ?: region
++        val regionFlag = regions.firstOrNull { it.id == region }?.let { app.tiviate.vpn.PiaVpn.flag(it.country) + " " }.orEmpty()
++        ValueRow("Server", regionFlag + regionName, "vpn_region") {
++            if (regions.isEmpty()) graph.appScope.launch { regions = runCatching { app.tiviate.vpn.PiaVpn.regions(graph.http) }.getOrDefault(emptyList()) }
++            picker = ""
++        }
++        ToggleRow("Connect automatically when Vivate starts", auto, { auto = !auto; prefs.autoConnect = auto }, tag = "vpn_auto")
++        val state = when (status.state) {
++            app.tiviate.vpn.PiaVpn.State.ON -> "Connected" + (status.region?.let { " · $it" } ?: "")
++            app.tiviate.vpn.PiaVpn.State.CONNECTING -> "Connecting…"
++            app.tiviate.vpn.PiaVpn.State.ERROR -> "Not connected: " + (status.message ?: "error")
++            app.tiviate.vpn.PiaVpn.State.OFF -> "Not connected"
++        }
++        Text(state, style = TextStyle(color = if (status.state == app.tiviate.vpn.PiaVpn.State.ON) Tokens.Cyan else Tokens.Text, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold), modifier = Modifier.testTag("vpn_status"))
++        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
++            if (status.state == app.tiviate.vpn.PiaVpn.State.ON || status.state == app.tiviate.vpn.PiaVpn.State.CONNECTING) {
++                ActionButton("Disconnect", { graph.appScope.launch { app.tiviate.vpn.PiaVpn.disconnect() } }, tag = "vpn_disconnect")
++            } else {
++                ActionButton("Connect", beginVpnConnection, primary = true, tag = "vpn_connect")
++            }
++            ActionButton("Save", { save() }, tag = "vpn_save")
++        }
++        Caption("Server: pick a country, then a city when it has several; Auto uses the fastest one. You can also set all of this from your phone: Settings → Playlists → Organise from your phone.")
++        val savedPlaylists by graph.playlists.playlists.collectAsStateWithLifecycle(emptyList())
++        var checking by remember { mutableStateOf(false) }
++        var report by remember { mutableStateOf<app.tiviate.vpn.ConnectionDiagnostics.Report?>(null) }
++        ActionButton(if (checking) "Checking…" else "Test connection", {
++            if (!checking) {
++                checking = true
++                graph.appScope.launch {
++                    report = app.tiviate.vpn.ConnectionDiagnostics.run(context, graph.http, savedPlaylists, status.state == app.tiviate.vpn.PiaVpn.State.ON)
++                    checking = false
++                }
++            }
++        }, primary = true, tag = "vpn_test_connection")
++        Caption("Checks the VPN, internet access, download speed, and every saved playlist link. The speed test downloads about 5 MB.")
++        report?.let { result ->
++            // Compact, horizontally navigable results; focus gets a visible selection and scrolls into view.
++            Row(
++                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
++                horizontalArrangement = Arrangement.spacedBy(8.dp),
++                verticalAlignment = Alignment.CenterVertically,
++            ) {
++                @Composable fun ResultTile(title: String, detail: String, icon: androidx.compose.ui.graphics.vector.ImageVector, tag: String) {
++                    var focused by remember(tag) { mutableStateOf(false) }
++                    FocusSurface(
++                        onClick = {},
++                        modifier = Modifier.width(156.dp).onFocusChanged { focused = it.isFocused }.testTag(tag),
++                        container = if (focused) Tokens.Selected else Tokens.Surface,
++                        shape = Tokens.SmallShape,
++                        scale = 1f,
++                    ) {
++                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
++                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
++                                Icon(icon, contentDescription = null, tint = if (focused) Tokens.Cyan else Tokens.TextSecondary, modifier = Modifier.size(18.dp))
++                                Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(color = if (focused) Tokens.Cyan else Tokens.Text, fontSize = Tokens.CaptionSize, fontWeight = FontWeight.SemiBold))
++                            }
++                            Text(detail, maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize))
++                        }
++                    }
++                }
++                ResultTile("VPN", if (result.vpnConnected) "Connected" else "Off", Icons.Rounded.VpnKey, "vpn_test_vpn")
++                ResultTile("Internet", if (result.internetConnected) "Reachable" else "Not reachable", Icons.Rounded.Public, "vpn_test_internet")
++                ResultTile(
++                    "Speed",
++                    result.downloadMbps?.let { String.format(java.util.Locale.ROOT, "%.1f Mbps", it) } ?: (result.speedError ?: "Unavailable"),
++                    Icons.Rounded.Sync,
++                    "vpn_test_speed",
++                )
++                result.playlists.forEach { item ->
++                    ResultTile(item.name, (if (item.ok) "✓ " else "⚠ ") + item.detail, if (item.ok) Icons.Rounded.VerifiedUser else Icons.Rounded.Info, "vpn_test_playlist_${item.id}")
++                }
++            }
++        }
++    }
++}
++
+ private fun nextPreset(p: BufferPreset) = BufferPreset.entries[(p.ordinal + 1) % BufferPreset.entries.size]
 @@ -1274,6 +1415,49 @@ private fun AppearanceSection() {
          ValueRow(t("Clock size"), settings.clockSize.label, "setting_clock_size") { update { it.copy(clockSize = app.tiviate.data.ClockSize.entries.after(it.clockSize)) } }
          ToggleRow(t("Show the date"), settings.clockShowDate, { update { it.copy(clockShowDate = !it.clockShowDate) } }, tag = "setting_clock_date")
@@ -11358,6 +11359,9 @@ diff --git a/app/src/main/java/app/tiviate/ui/library/LibraryDetails.kt b/app/sr
 index d9407ca..0000000 100644
 --- a/app/src/main/java/app/tiviate/ui/library/LibraryDetails.kt
 +++ b/app/src/main/java/app/tiviate/ui/library/LibraryDetails.kt
-@@ -365,1 +365,1 @@
+@@ -363,4 +363,4 @@
+     val first = remember { FocusRequester() }
+     // Again once the episodes arrive: they take the first focus.
 -    LaunchedEffect(below == null) { focusSoon(first) }
 +    LaunchedEffect(title, below == null) { if (below == null) focusSoon(first) }
+     BoxWithConstraints(Modifier.fillMaxSize().testTag("library_details")) {
