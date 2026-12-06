@@ -114,11 +114,6 @@ object VodSort {
 
 @Dao
 interface VodDao {
-    @Upsert fun upsertMoviesBlocking(rows: List<MovieEntity>)
-    @Upsert fun upsertSeriesBlocking(rows: List<SeriesEntity>)
-
-    @Query("DELETE FROM movie WHERE playlistId = :playlistId AND syncStamp != :keep") fun deleteStaleMoviesBlocking(playlistId: Long, keep: Long): Int
-    @Query("DELETE FROM series WHERE playlistId = :playlistId AND syncStamp != :keep") fun deleteStaleSeriesBlocking(playlistId: Long, keep: Long): Int
     @Query("DELETE FROM movie WHERE playlistId = :playlistId") suspend fun deleteMovies(playlistId: Long)
     @Query("DELETE FROM series WHERE playlistId = :playlistId") suspend fun deleteSeries(playlistId: Long)
 

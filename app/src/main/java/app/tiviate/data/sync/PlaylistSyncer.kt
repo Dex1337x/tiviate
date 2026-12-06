@@ -142,7 +142,7 @@ class PlaylistSyncer(
             .use { XtreamJson.categories(it.body.source()) }
         // No groups this time although the playlist had them: a provider error page, not a real change.
         // Going on would strip every channel of its group (and bring back channels of hidden groups).
-        if (categoryList.isEmpty() && db.channels().hasGroupsBlocking(p.id)) {
+        if (categoryList.isEmpty() && db.blocking().hasGroupsBlocking(p.id)) {
             throw SyncException("The provider didn't send its groups. Your channels were kept; try again later.")
         }
         val categories = categoryList.associate { it.id to it.name }
@@ -235,7 +235,7 @@ class PlaylistSyncer(
 
         fun flush() {
             if (buffer.isEmpty()) return
-            db.channels().upsertBlocking(playlistId, ArrayList(buffer))
+            db.blocking().upsertBlocking(playlistId, ArrayList(buffer))
             buffer.clear()
             onProgress(count)
         }

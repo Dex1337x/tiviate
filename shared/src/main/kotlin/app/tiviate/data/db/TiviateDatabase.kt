@@ -26,4 +26,5 @@ abstract class TiviateDatabase : RoomDatabase() {
     abstract fun profiles(): ProfileDao
     /** Vivate: hand-built queries (their type differs between Android and the PC). */
     abstract fun raw(): ChannelRawDao
+    abstract fun blocking(): BlockingDao
 }

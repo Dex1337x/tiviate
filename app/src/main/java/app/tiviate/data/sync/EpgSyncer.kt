@@ -241,7 +241,7 @@ class EpgSyncer(
 
         fun flush() {
             if (buffer.isEmpty()) return
-            db.epg().insertProgrammesBlocking(ArrayList(buffer))
+            db.blocking().insertProgrammesBlocking(ArrayList(buffer))
             buffer.clear()
             onProgress(count)
         }
@@ -320,7 +320,7 @@ class EpgLinker(
         }
         if (updates.isEmpty()) return
         // Off the main thread: Settings relinks from it, and this transaction blocks (a crash, GitHub discussion #50).
-        withContext(Dispatchers.IO) { db.runInTransaction { for ((id, ref, icon) in updates) db.channels().setEpgBlocking(id, ref, icon) } }
+        withContext(Dispatchers.IO) { db.runInTransaction { for ((id, ref, icon) in updates) db.blocking().setEpgBlocking(id, ref, icon) } }
     }
 
     companion object {

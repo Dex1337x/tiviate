@@ -67,12 +67,12 @@ class LibrarySyncer(
             XtreamVodJson.movies(response.body.source()) { m ->
                 val (category, rank) = movieCats[m.categoryId] ?: (null to movieCats.size)
                 movies += MovieEntity(p.id, m.streamId, m.name, category, m.poster, m.rating, m.extension, m.addedAt, sortIndex(rank, ++position), stamp)
-                if (movies.size >= BATCH) { db.vod().upsertMoviesBlocking(ArrayList(movies)); movies.clear() }
+                if (movies.size >= BATCH) { db.blocking().upsertMoviesBlocking(ArrayList(movies)); movies.clear() }
             }
         }
-        if (movies.isNotEmpty()) db.vod().upsertMoviesBlocking(movies)
+        if (movies.isNotEmpty()) db.blocking().upsertMoviesBlocking(movies)
         // Only after the list arrived in full: what the provider dropped goes.
-        db.vod().deleteStaleMoviesBlocking(p.id, stamp)
+        db.blocking().deleteStaleMoviesBlocking(p.id, stamp)
         return movieCount
     }
 
@@ -88,11 +88,11 @@ class LibrarySyncer(
                     p.id, s.seriesId, s.name, category, s.cover, s.plot, s.rating, s.genre, s.year, sortIndex(rank, ++position), stamp,
                     backdrop = s.backdrop, trailer = s.trailer, lastModified = s.lastModified, castNames = s.cast, director = s.director,
                 )
-                if (series.size >= BATCH) { db.vod().upsertSeriesBlocking(ArrayList(series)); series.clear() }
+                if (series.size >= BATCH) { db.blocking().upsertSeriesBlocking(ArrayList(series)); series.clear() }
             }
         }
-        if (series.isNotEmpty()) db.vod().upsertSeriesBlocking(series)
-        db.vod().deleteStaleSeriesBlocking(p.id, stamp)
+        if (series.isNotEmpty()) db.blocking().upsertSeriesBlocking(series)
+        db.blocking().deleteStaleSeriesBlocking(p.id, stamp)
         return seriesCount
     }
 

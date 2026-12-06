@@ -36,7 +36,7 @@ class ContinueWatchingTest {
 
     /** A series whose provider lists [episodes] episodes in season 1, with ids seriesId * 100 + n. */
     private fun series(pid: Long, seriesId: Long, episodes: Int, lastModified: Long = 5) {
-        h.db.vod().upsertSeriesBlocking(listOf(SeriesEntity(pid, seriesId, "Show $seriesId", "Drama", "cover$seriesId", null, null, null, null, 1, 1, lastModified = lastModified)))
+        h.db.blocking().upsertSeriesBlocking(listOf(SeriesEntity(pid, seriesId, "Show $seriesId", "Drama", "cover$seriesId", null, null, null, null, 1, 1, lastModified = lastModified)))
         h.routes[seriesInfo + seriesId] = {
             text((1..episodes).joinToString(",", """{"info":{},"episodes":{"1":[""", "]}}") { n ->
                 """{"id":"${seriesId * 100 + n}","episode_num":$n,"title":"Part $n","container_extension":"mp4","info":{"movie_image":"still${seriesId * 100 + n}"}}"""

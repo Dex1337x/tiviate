@@ -53,6 +53,7 @@ dependencies {
 
 ksp {
     arg("room.generateKotlin", "true")
+    arg("room.schemaLocation", layout.buildDirectory.dir("room-schemas").get().asFile.path)
 }
 
 val appVersion = (System.getenv("VIVATE_VERSION") ?: "1.0.0")

@@ -211,7 +211,7 @@ class ChannelRepositoryTest {
         val src = db.epg().insertSource(EpgSourceEntity(url = "e", name = "E", origin = EpgOrigin.MANUAL))
         val c = db.channels().byKey(pid, "C")!!
         // Channel C keeps a 2-day archive.
-        db.channels().updateAllBlocking(listOf(c.copy(epgRef = "$src:C", catchupType = "xc", catchupDays = 2)))
+        db.blocking().updateAllBlocking(listOf(c.copy(epgRef = "$src:C", catchupType = "xc", catchupDays = 2)))
         fun hour(start: Long, title: String) = ProgrammeEntity(sourceId = src, epgRef = "$src:C", startMs = start, stopMs = start + 3_600_000, title = title, generation = 0)
         db.epg().insertProgrammes(
             listOf(
@@ -226,7 +226,7 @@ class ChannelRepositoryTest {
         assertEquals(listOf("Cricket Tonight"), result.later.map { it.programme.title })
         assertEquals(listOf("Cricket Yesterday"), result.archive.map { it.programme.title })
         // A hidden channel's programmes are left out.
-        db.channels().updateAllBlocking(listOf(db.channels().byKey(pid, "C")!!.copy(hidden = true)))
+        db.blocking().updateAllBlocking(listOf(db.channels().byKey(pid, "C")!!.copy(hidden = true)))
         assertEquals(emptyList<String>(), repoAt.search(pid, "cricket").later.map { it.programme.title })
     }
 
@@ -564,7 +564,7 @@ class ChannelRepositoryTest {
         fun numbers() = runBlocking { listOf("A", "B", "C", "D").map { db.channels().byKey(pid, it)!!.number } }
         assertEquals(listOf(40, 4, 3, 2), numbers())
         // The playlist loads again with its own numbers.
-        db.channels().upsertBlocking(pid, listOf("A" to "News", "B" to "Sports", "C" to "News", "D" to "News").mapIndexed { i, (n, g) ->
+        db.blocking().upsertBlocking(pid, listOf("A" to "News", "B" to "Sports", "C" to "News", "D" to "News").mapIndexed { i, (n, g) ->
             ChannelEntity(
                 playlistId = pid, stableKey = n, number = i + 1, name = n, groupName = g, logoUrl = null, streamUrl = "s$n",
                 tvgId = null, tvgName = null, userAgent = null, referrer = null, epgRef = "1:$n", logoFallback = null,

@@ -35,12 +35,12 @@ class HiddenLibraryGroupsTest {
     /** Films Alpha (Action), Delta (Drama), Omega (no group); series Crime Show (Crime), Comedy Show (Comedy). */
     private suspend fun seed(): Long {
         val pid = db.playlists().insert(PlaylistEntity(name = "P", type = PlaylistType.XTREAM, xtreamServer = "http://h", xtreamUser = "u", xtreamPass = "p"))
-        vod.upsertMoviesBlocking(
+        db.blocking().upsertMoviesBlocking(
             listOf(Triple(1L, "Alpha", "Action"), Triple(2L, "Delta", "Drama"), Triple(3L, "Omega", null)).map { (id, name, group) ->
                 MovieEntity(pid, id, name, group, null, null, "mp4", addedAt = 40 - id * 10, sortIndex = id.toInt(), syncStamp = 1)
             },
         )
-        vod.upsertSeriesBlocking(
+        db.blocking().upsertSeriesBlocking(
             listOf(Triple(7L, "Crime Show", "Crime"), Triple(8L, "Comedy Show", "Comedy")).map { (id, name, group) ->
                 SeriesEntity(pid, id, name, group, null, null, null, group, null, id.toInt(), 1, backdrop = "b$id")
             },

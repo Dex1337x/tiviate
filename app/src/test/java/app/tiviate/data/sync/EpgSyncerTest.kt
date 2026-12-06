@@ -218,7 +218,7 @@ class EpgSyncerTest {
         val id = setUpPlaylist()
         // News One has a 3-day archive; Sport Two has none.
         val news = h.db.channels().allInPlaylist(id).first { it.name == "News One HD" }
-        h.db.channels().updateAllBlocking(listOf(news.copy(catchupType = "flussonic", catchupDays = 3)))
+        h.db.blocking().updateAllBlocking(listOf(news.copy(catchupType = "flussonic", catchupDays = 3)))
         h.epgSyncer().syncForPlaylist(id)
 
         // Tomorrow's guide only lists what is on from now.

@@ -151,8 +151,8 @@ class PlaylistRepositoryTest {
     fun editingAPanelLinkToAnotherLinkDropsItsFilmsAndSeries() = runBlocking {
         val repo = repo()
         val id = repo.addM3uUrl("Panel", "http://panel.example/get.php?username=u&password=p&type=m3u", null, null)
-        h.db.vod().upsertMoviesBlocking(listOf(app.tiviate.data.db.MovieEntity(id, 1, "Film", null, null, null, "mp4", null, 0, 1)))
-        h.db.vod().upsertSeriesBlocking(listOf(app.tiviate.data.db.SeriesEntity(id, 9, "Show", null, null, null, null, null, null, 0, 1)))
+        h.db.blocking().upsertMoviesBlocking(listOf(app.tiviate.data.db.MovieEntity(id, 1, "Film", null, null, null, "mp4", null, 0, 1)))
+        h.db.blocking().upsertSeriesBlocking(listOf(app.tiviate.data.db.SeriesEntity(id, 9, "Show", null, null, null, null, null, null, 0, 1)))
 
         repo.updateM3uUrl(id, "Panel", "http://panel2.example/get.php?username=u&password=q", epgUrl = null, userAgent = null)
         assertTrue("another panel link keeps them until its next update", h.db.vod().movie(id, 1) != null)

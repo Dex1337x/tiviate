@@ -74,7 +74,7 @@ class PlayerControllerTest {
         controller.tune(channel, null)
 
         // A resync rotates the stream token, then the guide links the channel.
-        db.channels().upsertBlocking(channel.playlistId, listOf(channel.copy(id = 0, streamUrl = "http://127.0.0.1:9/a.ts?token=new", syncStamp = 2)))
+        db.blocking().upsertBlocking(channel.playlistId, listOf(channel.copy(id = 0, streamUrl = "http://127.0.0.1:9/a.ts?token=new", syncStamp = 2)))
         runBlocking { db.channels().setEpg(channel.id, "1:a", null) }
 
         waitFor { controller.current.value?.epgRef == "1:a" && controller.engine.currentUrl?.endsWith("token=new") == true }
@@ -142,7 +142,7 @@ class PlayerControllerTest {
         assertEquals("k", runBlocking { store.settings.first() }.lastChannelKey)
 
         // A resync of the viewer's row must not put its dead link into the copy's request.
-        db.channels().upsertBlocking(own.playlistId, listOf(own.copy(id = 0, streamUrl = "$base/own?token=new", syncStamp = 2)))
+        db.blocking().upsertBlocking(own.playlistId, listOf(own.copy(id = 0, streamUrl = "$base/own?token=new", syncStamp = 2)))
         waitFor { controller.current.value?.streamUrl == "$base/own?token=new" }
         assertEquals("$base/own?token=new", controller.current.value?.streamUrl)
         assertEquals("$base/copy", controller.engine.currentUrl)
@@ -167,7 +167,7 @@ class PlayerControllerTest {
         assertEquals("Backup", controller.playingFrom.value?.playlist?.name)
 
         // The copy's token rotated: the fresh row from a new lookup plays.
-        db.channels().upsertBlocking(copy.playlistId, listOf(copy.copy(id = 0, streamUrl = "$base/copy?token=new", syncStamp = 2)))
+        db.blocking().upsertBlocking(copy.playlistId, listOf(copy.copy(id = 0, streamUrl = "$base/copy?token=new", syncStamp = 2)))
         giveUp()
         waitFor { controller.engine.currentUrl == "$base/copy?token=new" }
         assertEquals("$base/copy?token=new", controller.engine.currentUrl)

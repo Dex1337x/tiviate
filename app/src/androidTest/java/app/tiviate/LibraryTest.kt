@@ -252,7 +252,7 @@ class LibraryTest {
     fun recentlyAddedListsTheNewestFilmsFirst() {
         runBlocking {
             val film = graph.db.vod().movie(playlistId, 501)!!
-            graph.db.vod().upsertMoviesBlocking(
+            graph.db.blocking().upsertMoviesBlocking(
                 listOf(
                     film.copy(streamId = 502, name = "Old Film", addedAt = 1_000L, sortIndex = film.sortIndex + 1),
                     film.copy(streamId = 503, name = "New Film", addedAt = System.currentTimeMillis(), sortIndex = film.sortIndex + 2),
