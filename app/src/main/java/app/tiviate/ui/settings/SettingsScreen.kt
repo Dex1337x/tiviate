@@ -799,17 +799,22 @@ private fun AddonsSection() {
     SectionColumn {
         Heading(t("Addons"))
         Caption(t("Addons work like in Stremio or Nuvio: paste an addon's link (its manifest.json or stremio:// link). Their movies and series appear in Movies & Series, with every source the addons find for a title."))
-        TvTextField(t("Addon link"), link, { link = it }, tag = "addon_link", hint = "https://…/manifest.json")
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            ActionButton(if (busy) t("Adding…") else t("Add addon"), {
-                if (!busy) {
-                    busy = true
-                    scope.launch {
-                        message = addons.install(context, graph.http, link) ?: t("Added").also { link = "" }
-                        busy = false
-                    }
+        val add = {
+            if (!busy && link.isNotBlank()) {
+                busy = true
+                scope.launch {
+                    message = addons.install(context, graph.http, link) ?: t("Added").also { link = "" }
+                    busy = false
                 }
-            }, primary = true, tag = "addon_add")
+            }
+        }
+        // The keyboard's own key adds it too (on some TVs the remote can't leave the keyboard to reach the button).
+        TvTextField(
+            t("Addon link"), link, { link = it }, tag = "addon_link", hint = "https://…/manifest.json",
+            imeAction = androidx.compose.ui.text.input.ImeAction.Search, onSearch = { add() },
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            ActionButton(if (busy) t("Adding…") else t("Add addon"), { add() }, primary = true, tag = "addon_add")
             message?.let { Text(it, style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize)) }
         }
         addons.installed.forEachIndexed { i, a ->
