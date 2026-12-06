@@ -88,7 +88,7 @@ class VlcPlayback(context: Context, private val events: Events) {
     }
 
     /** Plays [url] from [startAtMs] (0 = the start, or the live edge). */
-    fun play(url: String, userAgent: String, headers: Map<String, String>, startAtMs: Long) {
+    fun play(url: String, userAgent: String, headers: Map<String, String>, startAtMs: Long, hardware: Boolean = true) {
         started = true
         val uri = when {
             url.startsWith("/") -> Uri.fromFile(java.io.File(url))
@@ -96,7 +96,8 @@ class VlcPlayback(context: Context, private val events: Events) {
             else -> Uri.parse(url)
         }
         val media = Media(libVlc, uri)
-        media.setHWDecoderEnabled(true, false)
+        // Vivate: software decoding when the viewer turns hardware decoding off for this kind of source.
+        media.setHWDecoderEnabled(hardware, false)
         media.addOption(":http-user-agent=$userAgent")
         headers.entries.firstOrNull { it.key.equals("Referer", ignoreCase = true) }?.let { media.addOption(":http-referrer=${it.value}") }
         if (startAtMs > 0) media.addOption(":start-time=${startAtMs / 1000.0}")

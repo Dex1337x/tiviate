@@ -398,7 +398,10 @@ class Media3Engine(
         val r = request
         if (r?.drm != null) return Out.MEDIA3 // only Media3 plays DRM
         val remembered = r?.channelKey?.let { engineMemory.getString(it, null) }
-            ?.let { runCatching { app.tiviate.data.PlayerChoice.valueOf(it) }.getOrNull() } ?: settings.player
+            ?.let { runCatching { app.tiviate.data.PlayerChoice.valueOf(it) }.getOrNull() }
+            // Vivate: films and series (playlist or addon) can have their own player (Settings → Playback → Player).
+            ?: PlayerKinds.choice(engineMemory, PlayerKinds.of(r?.channelKey))
+            ?: settings.player
         val order = when (remembered) {
             app.tiviate.data.PlayerChoice.VLC -> listOf(app.tiviate.data.PlayerChoice.VLC, app.tiviate.data.PlayerChoice.MEDIA3, app.tiviate.data.PlayerChoice.LITE)
             app.tiviate.data.PlayerChoice.MEDIA3 -> listOf(app.tiviate.data.PlayerChoice.MEDIA3, app.tiviate.data.PlayerChoice.VLC, app.tiviate.data.PlayerChoice.LITE)
@@ -774,7 +777,7 @@ class Media3Engine(
         // Tiviate Mod: VLC plays the link itself (with the same user agent and referrer).
         vlc?.takeIf { vlcNow }?.let { v ->
             val proxied = UdpProxy.rewrite(r.url, settings.udpProxy)
-            v.play(local ?: proxied, r.userAgent, r.headers, place?.takeIf { it > 1 } ?: 0L)
+            v.play(local ?: proxied, r.userAgent, r.headers, place?.takeIf { it > 1 } ?: 0L, hardware = engineMemory.getBoolean("vlc_hw_${PlayerKinds.of(r.channelKey)}", true))
             if (pausedAtMs != null) v.pause()
             return
         }

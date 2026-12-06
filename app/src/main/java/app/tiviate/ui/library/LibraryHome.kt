@@ -1,5 +1,10 @@
 package app.tiviate.ui.library
 
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material.icons.rounded.PlaylistPlay
+import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.foundation.layout.size
 import app.tiviate.ui.components.roomForFocus
 import app.tiviate.ui.components.FocusRoom
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -118,16 +123,43 @@ fun LibraryScreen() {
     // 0 = the playlist's library, 1 = addon films, 2 = addon series.
     var source by rememberSaveable { mutableStateOf(-1) }
     val shown = if (source < 0) (if (ownCount > 0) 0 else 1) else source
+    var picking by remember { mutableStateOf(false) }
+    val playlistName by graph.settings.screenSettings.map { s -> s.activePlaylistId }.collectAsStateWithLifecycle(null)
+    val playlistRow by remember(playlistName) { graph.playlists.playlists.map { l -> l.firstOrNull { it.id == playlistName }?.name } }.collectAsStateWithLifecycle(null)
+    val choices = listOfNotNull(
+        Triple(0, playlistRow ?: t("Playlist"), androidx.compose.material.icons.Icons.Rounded.PlaylistPlay).takeIf { ownCount > 0 },
+        Triple(1, t("Movies · Addons"), androidx.compose.material.icons.Icons.Rounded.Movie),
+        Triple(2, t("Series · Addons"), androidx.compose.material.icons.Icons.Rounded.Tv),
+    )
+    if (picking) {
+        app.tiviate.ui.player.ChoiceDialog(
+            t("Where films and series come from"),
+            choices.map { (i, label, _) -> app.tiviate.ui.player.Choice(label, i == shown) { source = i; picking = false } },
+            tag = "library_source_picker",
+            onDismiss = { picking = false },
+        )
+    }
     Column(Modifier.fillMaxSize().background(Tokens.Background)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = Tokens.SafeMargin).padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOfNotNull(
-                (0 to t("Playlist")).takeIf { ownCount > 0 },
-                1 to t("Movies · Addons"),
-                2 to t("Series · Addons"),
-            ).forEach { (i, label) ->
-                val on = i == shown
-                FocusSurface(onClick = { source = i }, container = if (on) Tokens.Selected else Tokens.Surface, shape = Tokens.PillShape, scale = 1f, modifier = Modifier.testTag("library_source_$i")) {
-                    Text(label, Modifier.padding(horizontal = 16.dp, vertical = 10.dp), style = TextStyle(color = if (on) Tokens.Cyan else Tokens.Text, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold))
+        // Vivate: the source picker: one button with the current source; OK lists them all. The quick chips beside it
+        // switch with one press.
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = Tokens.SafeMargin).padding(top = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val cur = choices.firstOrNull { it.first == shown } ?: choices.first()
+            FocusSurface(onClick = { picking = true }, container = Tokens.Raised, shape = Tokens.PillShape, scale = 1f, modifier = Modifier.testTag("library_source")) {
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    androidx.tv.material3.Icon(cur.third, contentDescription = null, tint = Tokens.Cyan, modifier = Modifier.size(20.dp))
+                    Text(t("Source") + ": " + cur.second, style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold))
+                    androidx.tv.material3.Icon(androidx.compose.material.icons.Icons.Rounded.ArrowDropDown, contentDescription = null, tint = Tokens.TextSecondary, modifier = Modifier.size(22.dp))
+                }
+            }
+            choices.filter { it.first != shown }.forEach { (i, label, icon) ->
+                FocusSurface(onClick = { source = i }, container = Tokens.Surface, shape = Tokens.PillShape, scale = 1f, modifier = Modifier.testTag("library_source_$i")) {
+                    Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        androidx.tv.material3.Icon(icon, contentDescription = null, tint = Tokens.TextSecondary, modifier = Modifier.size(18.dp))
+                        Text(label, style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize, fontWeight = FontWeight.Medium))
+                    }
                 }
             }
         }

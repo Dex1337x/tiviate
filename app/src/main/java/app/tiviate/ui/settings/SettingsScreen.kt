@@ -1288,6 +1288,25 @@ private fun PlayerSection() {
                 ValueRow(t("Player"), settings.player.label, "setting_player") { update { it.copy(player = app.tiviate.data.PlayerChoice.entries.after(it.player)) } }
                 Caption(t("VLC is the main player. Media3 is the built-in fallback; Lite is tried for compatible live streams."))
                 val enginePrefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("player_engine_memory", android.content.Context.MODE_PRIVATE)
+                // Vivate: films and series (from the playlist or from addons) can each use their own player and decoding.
+                var kindTick by remember { mutableStateOf(0) }
+                val kinds = app.tiviate.player.PlayerKinds
+                fun label(c: app.tiviate.data.PlayerChoice?) = c?.label ?: t("Same as live TV")
+                val options = listOf<app.tiviate.data.PlayerChoice?>(null) + app.tiviate.data.PlayerChoice.entries.filter { it != app.tiviate.data.PlayerChoice.LITE }
+                listOf(kinds.VOD to t("Films and series (playlist)"), kinds.ADDON to t("Addon sources")).forEach { (kind, name) ->
+                    val current = remember(kindTick) { kinds.choice(enginePrefs, kind) }
+                    ValueRow(name, label(current), "setting_player_$kind") {
+                        kinds.set(enginePrefs, kind, options[(options.indexOf(current) + 1) % options.size]); kindTick++
+                    }
+                }
+                Caption(t("If a film or series has no sound or stutters, try the other player here. Addon sources start on VLC, which plays MKV, AC3, DTS and EAC3."))
+                Heading(t("VLC decoding"))
+                listOf(kinds.LIVE to t("Hardware decoding: live TV"), kinds.VOD to t("Hardware decoding: films and series"), kinds.ADDON to t("Hardware decoding: addon sources")).forEach { (kind, name) ->
+                    val on = remember(kindTick) { enginePrefs.getBoolean("vlc_hw_$kind", true) }
+                    ToggleRow(name, on, { enginePrefs.edit().putBoolean("vlc_hw_$kind", !on).apply(); kindTick++ }, tag = "setting_vlc_hw_$kind")
+                }
+                Caption(t("Off uses software decoding: slower, but it fixes some pictures and sound the box's own decoder gets wrong."))
+                ActionButton(t("Forget the player each channel and title fell back to"), { kinds.forgetRemembered(enginePrefs) }, tag = "setting_forget_players")
                 var enabledPlayers by remember { mutableStateOf(app.tiviate.data.PlayerChoice.entries.filter { enginePrefs.getBoolean("engine_enabled_${it.name}", true) }.toSet()) }
                 app.tiviate.data.PlayerChoice.entries.forEach { choice ->
                     ToggleRow(tf("Enable %s", choice.label), choice in enabledPlayers, {

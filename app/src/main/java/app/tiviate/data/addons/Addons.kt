@@ -118,6 +118,28 @@ object Addons {
         null
     }
 
+    /** For backups: the addons in order (link and saved manifest) and the P2P switch. */
+    fun export(context: Context): JSONObject {
+        val a = JSONArray()
+        rawList(context).forEach { (url, m) -> a.put(JSONObject().put("url", url).put("manifest", m)) }
+        return JSONObject().put("list", a).put("p2p", p2p)
+    }
+
+    /** Restores [export]'s addons, added to the ones already here (same link: replaced). */
+    fun import(context: Context, o: JSONObject) {
+        val incoming = o.optJSONArray("list") ?: JSONArray()
+        val list = rawList(context)
+        for (i in 0 until incoming.length()) {
+            val e = incoming.getJSONObject(i)
+            val url = e.getString("url")
+            list.removeAll { it.first == url }
+            list += url to e.getJSONObject("manifest")
+        }
+        save(context, list)
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("p2p", o.optBoolean("p2p")).apply()
+        load(context)
+    }
+
     fun remove(context: Context, url: String) {
         save(context, rawList(context).filterNot { it.first == url })
         load(context)

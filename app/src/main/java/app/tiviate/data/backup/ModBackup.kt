@@ -14,6 +14,12 @@ object ModBackup {
         val vpn = PiaVpn.prefs(context)
         return JSONObject()
             .put("vpn", JSONObject().put("user", vpn.user).put("pass", vpn.pass).put("region", vpn.region).put("auto", vpn.autoConnect))
+            // Vivate: the addons (with their saved manifests and any configured links), P2P, and the players per kind.
+            .put("addons", app.tiviate.data.addons.Addons.export(context))
+            .put("players", JSONObject().apply {
+                val e = context.getSharedPreferences("player_engine_memory", Context.MODE_PRIVATE)
+                e.all.filterKeys { it.startsWith("player_for_") || it.startsWith("vlc_hw_") || it.startsWith("engine_enabled_") }.forEach { (k, v) -> put(k, v) }
+            })
     }
 
     fun import(context: Context, mod: JSONObject?) {
@@ -25,6 +31,12 @@ object ModBackup {
             p.region = v.optString("region", PiaVpn.AUTO).ifBlank { PiaVpn.AUTO }
             p.autoConnect = v.optBoolean("auto")
             p.forgetToken()
+        }
+        mod.optJSONObject("addons")?.let { app.tiviate.data.addons.Addons.import(context, it) }
+        mod.optJSONObject("players")?.let { pl ->
+            val e = context.getSharedPreferences("player_engine_memory", Context.MODE_PRIVATE).edit()
+            pl.keys().forEach { k -> when (val v = pl.get(k)) { is Boolean -> e.putBoolean(k, v); is String -> e.putString(k, v) } }
+            e.apply()
         }
     }
 }
