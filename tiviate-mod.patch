@@ -7766,39 +7766,6 @@ index cdbd7fd..e8aa322 100644
      val playlist by vm.playlist.collectAsStateWithLifecycle()
 +    // Keep a route to the TV menu even when a playlist was removed or cannot be restored.
 +    LaunchedEffect(ready, playlist?.id) { if (ready && playlist == null) { side = SideNav.RAIL; railStart = RailItem.TV } }
-@@ -401,7 +402,9 @@ fun GuideScreen() {
-     BackHandler(enabled = LocalScreenActive.current) {
-         when {
-+            playlistPickerOpen -> playlistPickerOpen = false
-             sheet != null -> sheet = null
-             details != null -> details = null
-             side == SideNav.RAIL -> side = SideNav.GROUPS
--            side == SideNav.GROUPS -> { commitBrowse(); side = SideNav.GRID }
-+            side == SideNav.GROUPS -> { commitBrowse(); side = if (playlist == null) SideNav.RAIL else SideNav.GRID }
-+            side == SideNav.GRID && ready && playlist == null -> side = SideNav.RAIL
-             listView || tabsFocused -> { listView = false; tabsFocused = false; tick++ }
-@@ -444,4 +446,5 @@ GuideScreen() {
-                 NavRail(
-                     onSearch = { side = SideNav.GRID; nav.push(Screen.Search) },
-                     onTv = { side = SideNav.GROUPS },
-+                    onPlaylists = if (settings.showPlaylistsInMenu && playlists.count { it.enabled } > 1) ({ playlistPickerOpen = true }) else null,
-                     onSettings = { side = SideNav.GRID; nav.push(Screen.Settings) },
-@@ -604,2 +607,15 @@ GuideScreen() {
-+    if (playlistPickerOpen) {
-+        app.tiviate.ui.player.ChoiceDialog(
-+            t("Playlists"),
-+            playlists.filter { it.enabled }.map { p ->
-+                app.tiviate.ui.player.Choice(p.name, p.id == playlist?.id) {
-+                    playlistPickerOpen = false
-+                    vm.switchPlaylist(p.id)
-+                }
-+            },
-+            tag = "rail_playlists_picker",
-+            onDismiss = { playlistPickerOpen = false },
-+        )
-+    }
-     toast?.let { app.tiviate.ui.player.Toast(it) }
- }
 @@ -310,7 +326,14 @@ fun GuideScreen() {
          if (native.action != AndroidKeyEvent.ACTION_DOWN) return false
          when (code) {
@@ -7827,17 +7794,23 @@ index cdbd7fd..e8aa322 100644
              AndroidKeyEvent.KEYCODE_CHANNEL_UP, AndroidKeyEvent.KEYCODE_PAGE_UP ->
                  visibleRows().let { n -> state.moveRow(-n, rows, rowProgrammes((state.row - n).coerceAtLeast(0))) }
              AndroidKeyEvent.KEYCODE_CHANNEL_DOWN, AndroidKeyEvent.KEYCODE_PAGE_DOWN ->
-@@ -513,6 +539,10 @@ fun GuideScreen() {
-         BoxWithConstraints(
-             Modifier.fillMaxWidth().weight(0.6f).padding(horizontal = 12.dp)
-                 // One holder takes the keys for the grid and "This channel" alike (the guide's own key handling).
-                 .focusRequester(gridFocus).focusable().onKeyEvent { handleKey(it.nativeKeyEvent) },
-         ) {
-+            if (playlist == null) Text(
-+                t("No playlist selected. Open the TV menu to switch playlists or Settings to add one."),
-+                modifier = Modifier.align(Alignment.Center), style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.BodySize),
-+            )
-             val stripWidth = maxWidth - GUIDE_CHANNEL_WIDTH
+@@ -401,7 +402,9 @@ fun GuideScreen() {
+     BackHandler(enabled = LocalScreenActive.current) {
+         when {
++            playlistPickerOpen -> playlistPickerOpen = false
+             sheet != null -> sheet = null
+             details != null -> details = null
+             side == SideNav.RAIL -> side = SideNav.GROUPS
+-            side == SideNav.GROUPS -> { commitBrowse(); side = SideNav.GRID }
++            side == SideNav.GROUPS -> { commitBrowse(); side = if (playlist == null) SideNav.RAIL else SideNav.GRID }
++            side == SideNav.GRID && ready && playlist == null -> side = SideNav.RAIL
+             listView || tabsFocused -> { listView = false; tabsFocused = false; tick++ }
+@@ -444,4 +446,5 @@ GuideScreen() {
+                 NavRail(
+                     onSearch = { side = SideNav.GRID; nav.push(Screen.Search) },
+                     onTv = { side = SideNav.GROUPS },
++                    onPlaylists = if (settings.showPlaylistsInMenu && playlists.count { it.enabled } > 1) ({ playlistPickerOpen = true }) else null,
+                     onSettings = { side = SideNav.GRID; nav.push(Screen.Settings) },
 @@ -503,11 +529,14 @@ fun GuideScreen() {
                  }
              }
@@ -7857,6 +7830,30 @@ index cdbd7fd..e8aa322 100644
          }
  
          BoxWithConstraints(
+@@ -516,2 +542,6 @@ fun GuideScreen() {
+                 .focusRequester(gridFocus).focusable().onKeyEvent { handleKey(it.nativeKeyEvent) },
+         ) {
++            if (playlist == null) Text(
++                t("No playlist selected. Open the TV menu to switch playlists or Settings to add one."),
++                modifier = Modifier.align(Alignment.Center), style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.BodySize),
++            )
+@@ -604,2 +607,15 @@ GuideScreen() {
++    if (playlistPickerOpen) {
++        app.tiviate.ui.player.ChoiceDialog(
++            t("Playlists"),
++            playlists.filter { it.enabled }.map { p ->
++                app.tiviate.ui.player.Choice(p.name, p.id == playlist?.id) {
++                    playlistPickerOpen = false
++                    vm.switchPlaylist(p.id)
++                }
++            },
++            tag = "rail_playlists_picker",
++            onDismiss = { playlistPickerOpen = false },
++        )
++    }
+     toast?.let { app.tiviate.ui.player.Toast(it) }
+ }
+
 diff --git a/app/src/main/java/app/tiviate/ui/guide/GuideSideNav.kt b/app/src/main/java/app/tiviate/ui/guide/GuideSideNav.kt
 index eab4f2b..6ed0bc2 100644
 --- a/app/src/main/java/app/tiviate/ui/guide/GuideSideNav.kt
