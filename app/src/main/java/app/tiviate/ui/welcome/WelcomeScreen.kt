@@ -93,6 +93,19 @@ fun WelcomeScreen() {
                 nav.replaceAll(app.tiviate.ui.Screen.Library)
                 nav.push(app.tiviate.ui.Screen.Settings)
             }, tag = "welcome_addons_only")
+            // Vivate: a backup file from the phone (exported from another box or the web panel), over the QR code.
+            var fromPhone by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+            app.tiviate.ui.components.ActionButton(t("Restore a backup from your phone"), { fromPhone = !fromPhone }, tag = "welcome_phone_backup")
+            if (fromPhone) {
+                app.tiviate.ui.components.PhonePanel(app.tiviate.data.PhoneLink.Form.PLAYLIST, { f ->
+                    val json = f["backup"].orEmpty()
+                    val ok = f["type"] == "backup" && runCatching {
+                        require(org.json.JSONObject(json).optString("app") in setOf("Vivate", "Tiviate"))
+                        app.tiviate.ui.settings.restoreJson(graph, json)
+                    }.isSuccess
+                    if (ok) (context as? android.app.Activity)?.recreate() else note = t("That file isn't a Vivate backup.")
+                }, Modifier.width(520.dp), startType = "backup")
+            }
             // Vivate: set the box up from the web panel on a phone or computer (playlists, guides, addons, VPN, settings).
             var remote by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
             app.tiviate.ui.components.ActionButton(t("Set up from the web panel"), {

@@ -49,6 +49,8 @@ fun PhonePanel(
     form: PhoneLink.Form, onReceive: suspend (Map<String, String>) -> Unit, modifier: Modifier = Modifier,
     /** Organise from your phone: the page's questions, answered as JSON (on the page's own thread). */
     onAsk: (suspend (Map<String, String>) -> String)? = null,
+    /** Vivate: the phone page opens on this choice (e.g. "backup"). */
+    startType: String? = null,
 ) {
     val scope = rememberCoroutineScope()
     val receive by rememberUpdatedState(onReceive)
@@ -81,7 +83,7 @@ fun PhonePanel(
         Step(1, t("Connect your phone to the same Wi-Fi as this TV."))
         Step(2, t("Scan the code with the phone's camera, or open this address in its browser:"))
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            QrImage("$address/?code=$code", 112.dp, Modifier.testTag("phone_qr"))
+            QrImage("$address/?code=$code" + (startType?.let { "&type=$it" } ?: ""), 112.dp, Modifier.testTag("phone_qr"))
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(address, modifier = Modifier.testTag("phone_address"), style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold))
                 Text(t("Code"), style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize))

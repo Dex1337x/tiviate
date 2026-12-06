@@ -192,6 +192,7 @@ select{width:100%;box-sizing:border-box;padding:13px;border-radius:10px;border:1
 <script>
 const $ = id => document.getElementById(id);
 const q = new URLSearchParams(location.search); if (q.get('code')) $('code').value = q.get('code');
+window.addEventListener('load', () => { const r = q.get('type') && document.querySelector('input[name=type][value="' + q.get('type') + '"]'); if (r) { r.checked = true; r.dispatchEvent(new Event('change')); } });
 $('code').setAttribute('inputmode', 'numeric'); $('code').setAttribute('maxlength', '4');
 document.querySelectorAll('input[name=type]').forEach(r => r.addEventListener('change', () => {
   for (const id of ['xtream', 'm3u', 'file', 'stalker', 'backup']) $(id).classList.toggle('hide', id !== r.value);

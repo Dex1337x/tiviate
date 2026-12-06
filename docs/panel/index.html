@@ -53,7 +53,7 @@ footer{color:var(--dim);font-size:12px;text-align:center;padding:20px}
     <div><label>GitHub token</label><input id="token" type="password" autocomplete="off" placeholder="github_pat_..."></div>
   </div>
   <label><input type="checkbox" id="remember"> Remember these in this browser</label>
-  <div class="row"><button class="main" id="btnPull">Load setup from the box</button><span id="pullMsg" class="hint"></span></div>
+  <div class="row"><button class="main" id="btnPull">Load setup from the box</button><button id="btnUpload2" type="button">Or open a backup file to send</button><span id="pullMsg" class="hint"></span></div>
 </section>
 
 <section class="card hidden" id="editor">
@@ -194,10 +194,10 @@ $("btnDownload").onclick = () => {
   a.href = URL.createObjectURL(new Blob([JSON.stringify(setup, null, 1)], { type: "application/json" }));
   a.download = "vivate-backup.json"; a.click();
 };
-$("btnUpload").onclick = () => $("fileIn").click();
+$("btnUpload").onclick = $("btnUpload2").onclick = () => $("fileIn").click();
 $("fileIn").onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
-  try { const j = JSON.parse(await f.text()); if (!j.tables) throw 0; setup = j; render(); say("sendMsg", "Backup file opened. Send it to put it on the box."); }
+  try { const j = JSON.parse(await f.text()); if (!j.tables) throw 0; setup = j; render(); say("sendMsg", "Backup file opened. Check it over, then press Send to the box."); $("editor").scrollIntoView({ behavior: "smooth" }); }
   catch { say("sendMsg", "That isn't a Vivate backup file.", "err"); }
 };
 

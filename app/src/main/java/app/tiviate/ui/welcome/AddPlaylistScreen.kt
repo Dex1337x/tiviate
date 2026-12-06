@@ -133,7 +133,7 @@ fun AddPlaylistScreen(type: PlaylistType, editId: Long? = null) {
         if (f["type"] == "backup") {
             val json = f["backup"].orEmpty()
             val ok = runCatching {
-                require(org.json.JSONObject(json).optString("app") == "Vivate") { "Not a Vivate backup" }
+                require(org.json.JSONObject(json).optString("app") in setOf("Vivate", "Tiviate")) { "Not a Vivate backup" }
                 app.tiviate.ui.settings.restoreJson(graph, json)
             }.isSuccess
             if (!ok) { error = t("That file isn't a Vivate backup."); return }
