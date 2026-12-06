@@ -152,16 +152,6 @@ jobs:
           replace_once(settings_path,
               'enum class FontSize(override val english: String, val scale: Float) : Labelled { SMALL("Small", 0.9f)',
               'enum class FontSize(override val english: String, val scale: Float) : Labelled { SMALL("Small", 0.8f)')
-          tokens_path = "app/src/main/java/app/tiviate/ui/theme/Tokens.kt"
-          replace_once(tokens_path,
-              "    var transparency by mutableStateOf(0)" + nl,
-              "    var transparency by mutableStateOf(0)" + nl + "    var fontScale by mutableStateOf(1f)" + nl)
-          replace_once(tokens_path,
-              "        transparency = s.panelTransparency.coerceIn(0, 60)" + nl,
-              "        transparency = s.panelTransparency.coerceIn(0, 60)" + nl + "        fontScale = s.fontSize.scale" + nl)
-          replace_once(tokens_path,
-              "    val TitleSize = 24.sp" + nl + "    val HeadingSize = 18.sp" + nl + "    val BodySize = 15.sp" + nl + "    val CaptionSize = 12.sp",
-              "    val TitleSize = (24f * ThemeState.fontScale).sp" + nl + "    val HeadingSize = (18f * ThemeState.fontScale).sp" + nl + "    val BodySize = (15f * ThemeState.fontScale).sp" + nl + "    val CaptionSize = (12f * ThemeState.fontScale).sp")
           controls = "app/src/main/java/app/tiviate/ui/components/Controls.kt"
           replace_once(controls, "Text(text, maxLines = 1, style = TextStyle(color = fg, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold))", "Text(text, maxLines = 2, style = TextStyle(color = fg, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold))")
           settings_ui = "app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt"
