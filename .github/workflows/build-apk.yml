@@ -97,7 +97,7 @@ jobs:
       - name: Run Android unit tests
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon --stacktrace :core:test :app:testDebugUnitTest
+          ./gradlew --no-daemon --info --stacktrace :core:test :app:testDebugUnitTest
 
       - name: Upload unit test reports
         if: always()
