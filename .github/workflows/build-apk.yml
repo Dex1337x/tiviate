@@ -94,7 +94,7 @@ jobs:
           delta = 0
           for n, begin in enumerate(headers):
               stop = headers[n + 1] if n + 1 < len(headers) else len(section)
-              match = re.match(r"@@ -(\\d+)(?:,(\\d+))? \\+(\\d+)(?:,(\\d+))? @@", section[begin])
+              match = re.match(r"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", section[begin])
               if not match:
                   raise SystemExit(f"Cannot parse GuideScreen hunk: {section[begin]}")
               old_start = int(match.group(1))
