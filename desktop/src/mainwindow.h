@@ -17,6 +17,7 @@ public:
 private:
     void importPlaylist();
     void importPlaylistUrl();
+    void importXtreamPlaylist();
     void applyPlaylist(QVector<Channel> loaded, const QString &name);
     void playSelected(int row);
     void filterGroup(int row);
