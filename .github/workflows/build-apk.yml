@@ -50,6 +50,9 @@ jobs:
                       continue
                   else:
                       break
+              if old_start == 1099:
+                  while old and new and old[0] == new[0] and old[0] != "@Composable":
+                      old.pop(0); new.pop(0)
               if not old:
                   index = max(0, old_start + delta)
               else:
