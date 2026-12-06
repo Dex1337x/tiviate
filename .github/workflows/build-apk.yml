@@ -42,9 +42,9 @@ jobs:
               for item in section[begin + 1:stop]:
                   if item.startswith(" "):
                       old.append(item[1:]); new.append(item[1:])
-                  elif item.startswith(chr(92)):
+                  elif item.startswith("-"):
                       old.append(item[1:])
-                  elif item.startswith(chr(92)):
+                  elif item.startswith("+"):
                       new.append(item[1:])
                   elif item.startswith(chr(92)):
                       continue
@@ -102,9 +102,9 @@ jobs:
               for item in section[begin + 1:stop]:
                   if item.startswith(" "):
                       old.append(item[1:]); new.append(item[1:])
-                  elif item.startswith(chr(92)):
+                  elif item.startswith("-"):
                       old.append(item[1:])
-                  elif item.startswith(chr(92)):
+                  elif item.startswith("+"):
                       new.append(item[1:])
                   elif item.startswith(chr(92)):
                       continue
