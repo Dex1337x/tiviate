@@ -113,7 +113,7 @@ fun WelcomeScreen() {
                 LaunchedEffect(Unit) {
                     while (true) {
                         app.tiviate.data.RemoteSetup.checkNow(context, graph.http, { app.tiviate.ui.remoteBackup(graph) }, app.tiviate.BuildConfig.VERSION_NAME)
-                        kotlinx.coroutines.delay(8_000)
+                        kotlinx.coroutines.delay(10_000)
                     }
                 }
             }

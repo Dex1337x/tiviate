@@ -146,7 +146,7 @@ async function ask(c, msg, show) {
   await putFile(c, "to-tv.json", await seal(c, msg));
   const until = Date.now() + 4 * 60000;
   while (Date.now() < until) {
-    show("Sent. Waiting for the box (it checks every 30 to 90 seconds, Vivate has to be open)... " + Math.round((until - Date.now()) / 1000) + "s");
+    show("Sent. Waiting for the box (it checks every 20 seconds, Vivate has to be open)... " + Math.round((until - Date.now()) / 1000) + "s");
     await new Promise(r => setTimeout(r, 6000));
     const box = await getFile(c, "from-tv.json").catch(() => null);
     if (!box) continue;

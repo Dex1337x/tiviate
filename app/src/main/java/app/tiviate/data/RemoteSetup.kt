@@ -110,6 +110,18 @@ object RemoteSetup {
     private fun url(p: Prefs, file: String) = "https://api.github.com/repos/$REPO/contents/remote/${p.deviceId}/$file"
 
     private fun get(http: OkHttpClient, p: Prefs, file: String, raw: Boolean): String? {
+        // Reading the panel's message: GitHub's raw file server, not the API. The API allows 60 unsigned requests
+        // an hour per home connection, so checking from a box (or two) ran out and remote setup stopped answering.
+        // The changing query skips the raw server's 5 minute cache.
+        if (raw) {
+            val r = Request.Builder().url("https://raw.githubusercontent.com/$REPO/$BRANCH/remote/${p.deviceId}/$file?t=${System.currentTimeMillis()}")
+                .header("Cache-Control", "no-cache").build()
+            http.newCall(r).execute().use { resp ->
+                if (resp.code == 404) return null
+                if (resp.isSuccessful) return resp.body?.string()
+                _status.value = "GitHub said ${resp.code}"
+            }
+        }
         val b = Request.Builder().url(url(p, file) + "?ref=$BRANCH&t=${System.currentTimeMillis() / 1000}")
             .header("Accept", if (raw) "application/vnd.github.raw+json" else "application/vnd.github+json")
             .header("Cache-Control", "no-cache")
@@ -145,7 +157,7 @@ object RemoteSetup {
                 runCatching { withContext(Dispatchers.IO) { check(http, p, backup, version) } }
                     .onFailure { _status.value = it.message ?: "Could not reach GitHub" }
             }
-            delay(if (p.token.isBlank()) 90_000L else 30_000L)
+            delay(20_000L)
         }
     }
 
