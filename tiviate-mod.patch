@@ -7759,16 +7759,24 @@ diff --git a/app/src/main/java/app/tiviate/ui/guide/GuideScreen.kt b/app/src/mai
 index cdbd7fd..e8aa322 100644
 --- a/app/src/main/java/app/tiviate/ui/guide/GuideScreen.kt
 +++ b/app/src/main/java/app/tiviate/ui/guide/GuideScreen.kt
-@@ -108,3 +108,4 @@ fun GuideScreen() {
+@@ -108,3 +108,8 @@ fun GuideScreen() {
      LaunchedEffect(side) { if (side == SideNav.GRID) railStart = RailItem.TV }
      val playlists by vm.playlists.collectAsStateWithLifecycle()
 +    var playlistPickerOpen by remember { mutableStateOf(false) }
      val playlist by vm.playlist.collectAsStateWithLifecycle()
-@@ -401,3 +402,4 @@ fun GuideScreen() {
++    // Keep a route to the TV menu even when a playlist was removed or cannot be restored.
++    LaunchedEffect(ready, playlist?.id) { if (ready && playlist == null) { side = SideNav.RAIL; railStart = RailItem.TV } }
+@@ -401,7 +402,9 @@ fun GuideScreen() {
      BackHandler(enabled = LocalScreenActive.current) {
          when {
 +            playlistPickerOpen -> playlistPickerOpen = false
              sheet != null -> sheet = null
+             details != null -> details = null
+             side == SideNav.RAIL -> side = SideNav.GROUPS
+-            side == SideNav.GROUPS -> { commitBrowse(); side = SideNav.GRID }
++            side == SideNav.GROUPS -> { commitBrowse(); side = if (playlist == null) SideNav.RAIL else SideNav.GRID }
++            side == SideNav.GRID && ready && playlist == null -> side = SideNav.RAIL
+             listView || tabsFocused -> { listView = false; tabsFocused = false; tick++ }
 @@ -444,4 +446,5 @@ GuideScreen() {
                  NavRail(
                      onSearch = { side = SideNav.GRID; nav.push(Screen.Search) },
@@ -7819,6 +7827,17 @@ index cdbd7fd..e8aa322 100644
              AndroidKeyEvent.KEYCODE_CHANNEL_UP, AndroidKeyEvent.KEYCODE_PAGE_UP ->
                  visibleRows().let { n -> state.moveRow(-n, rows, rowProgrammes((state.row - n).coerceAtLeast(0))) }
              AndroidKeyEvent.KEYCODE_CHANNEL_DOWN, AndroidKeyEvent.KEYCODE_PAGE_DOWN ->
+@@ -513,6 +539,10 @@ fun GuideScreen() {
+         BoxWithConstraints(
+             Modifier.fillMaxWidth().weight(0.6f).padding(horizontal = 12.dp)
+                 // One holder takes the keys for the grid and "This channel" alike (the guide's own key handling).
+                 .focusRequester(gridFocus).focusable().onKeyEvent { handleKey(it.nativeKeyEvent) },
+         ) {
++            if (playlist == null) Text(
++                t("No playlist selected. Open the TV menu to switch playlists or Settings to add one."),
++                modifier = Modifier.align(Alignment.Center), style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.BodySize),
++            )
+             val stripWidth = maxWidth - GUIDE_CHANNEL_WIDTH
 @@ -503,11 +529,14 @@ fun GuideScreen() {
                  }
              }
@@ -7956,6 +7975,68 @@ index eab4f2b..6ed0bc2 100644
          )
      }
  }
+@@ -206,12 +206,15 @@ fun GroupsColumn(
+                 }
+                 val count = (e as? GroupEntry.Pick)?.count
++                var focused by remember { androidx.compose.runtime.mutableStateOf(false) }
++                val active = isSelected || focused
+                 FocusSurface(
+                     onClick = { browse.flush(); when (e) { is GroupEntry.Pick -> onPick(e.category); is GroupEntry.SwitchPlaylist -> onSwitch(e.playlist) } },
+                     onLongClick = (e as? GroupEntry.Pick)?.let { p -> { onHold(p.category) } },
+                     modifier = (if (i == selectedIndex) Modifier.focusRequester(first) else Modifier)
+                         .then(if (i == playlistsAt) Modifier.focusRequester(playlistFocus) else Modifier)
+                         .fillMaxWidth()
+-                        .onFocusChanged { if (it.isFocused && e is GroupEntry.Pick) browse.focus(e.category) }
++                        .onFocusChanged { focused = it.isFocused; if (it.isFocused && e is GroupEntry.Pick) browse.focus(e.category) }
+                         .testTag("group_" + (if (e is GroupEntry.Pick) e.label else "playlist_${(e as GroupEntry.SwitchPlaylist).playlist.id}")),
+                     container = if (isSelected) Tokens.Selected else Color.Transparent,
++                    focusedContainer = Tokens.Cyan.copy(alpha = 0.58f),
+                     shape = Tokens.SmallShape,
+                     scale = 1.02f,
+                 ) {
+@@ -222,13 +225,13 @@ fun GroupsColumn(
+                         horizontalArrangement = Arrangement.spacedBy(12.dp),
+                     ) {
+-                        Icon(icon, contentDescription = null, tint = if (isSelected) Tokens.Cyan else Tokens.TextSecondary, modifier = Modifier.size(20.dp))
++                        Icon(icon, contentDescription = null, tint = if (active) Tokens.Cyan else Tokens.TextSecondary, modifier = Modifier.size(20.dp))
+                         Text(
+                             label,
+                             modifier = Modifier.weight(1f),
+                             maxLines = 1,
+                             overflow = TextOverflow.Ellipsis,
+                             style = TextStyle(
+-                                color = if (isSelected) Tokens.Cyan else Tokens.Text,
++                                color = if (active) Tokens.Cyan else Tokens.Text,
+                                 fontSize = Tokens.BodySize,
+-                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
++                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                             ),
+                         )
+@@ -238,7 +241,7 @@ fun GroupsColumn(
+                             Text(
+                                 "$it",
+-                                style = TextStyle(color = if (isSelected) Tokens.Cyan else Tokens.TextSecondary, fontSize = Tokens.CaptionSize, fontWeight = FontWeight.SemiBold),
++                                style = TextStyle(color = if (active) Tokens.Cyan else Tokens.TextSecondary, fontSize = Tokens.CaptionSize, fontWeight = FontWeight.SemiBold),
+                                 modifier = Modifier.background(Tokens.Raised, Tokens.PillShape).padding(horizontal = 9.dp, vertical = 2.dp),
+                             )
+@@ -313,9 +316,13 @@ private fun RailRow(icon: ImageVector, label: String, tag: String, onClick: () -> Unit, modifier: Modifier = Modifier, selected: Boolean = false) {
+-    FocusSurface(onClick = onClick, modifier = modifier.fillMaxWidth().testTag(tag), container = if (selected) Tokens.Selected else Color.Transparent, shape = Tokens.SmallShape, scale = 1.02f) {
++    var focused by remember { androidx.compose.runtime.mutableStateOf(false) }
++    val active = selected || focused
++    FocusSurface(
++        onClick = onClick, modifier = modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }.testTag(tag),
++        container = if (selected) Tokens.Selected else Color.Transparent, focusedContainer = Tokens.Cyan.copy(alpha = 0.58f),
++        shape = Tokens.SmallShape, scale = 1.02f,
++    ) {
+         Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+-            Icon(icon, contentDescription = null, tint = if (selected) Tokens.Cyan else Tokens.Text, modifier = Modifier.size(22.dp))
+-            Text(label, style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize, fontWeight = FontWeight.Medium))
++            Icon(icon, contentDescription = null, tint = if (active) Tokens.Cyan else Tokens.Text, modifier = Modifier.size(22.dp))
++            Text(label, style = TextStyle(color = if (active) Tokens.Cyan else Tokens.Text, fontSize = Tokens.BodySize, fontWeight = FontWeight.Medium))
+         }
+     }
+ }
+
 diff --git a/app/src/main/java/app/tiviate/ui/images/Images.kt b/app/src/main/java/app/tiviate/ui/images/Images.kt
 index 1997715..c58cce4 100644
 --- a/app/src/main/java/app/tiviate/ui/images/Images.kt
@@ -11312,3 +11393,31 @@ index d9407ca..0000000 100644
 -    LaunchedEffect(below == null) { focusSoon(first) }
 +    LaunchedEffect(title, below == null) { if (below == null) focusSoon(first) }
      BoxWithConstraints(Modifier.fillMaxSize().testTag("library_details")) {
+diff --git a/app/src/main/java/app/tiviate/ui/guide/GuideViewModel.kt b/app/src/main/java/app/tiviate/ui/guide/GuideViewModel.kt
+index bde792b71c6fa6c12072f2fb3399ce7f7d26c954..a79cffbe6428cc93e94e1d7f00afda6c8b6dcb65 100644
+--- a/app/src/main/java/app/tiviate/ui/guide/GuideViewModel.kt
++++ b/app/src/main/java/app/tiviate/ui/guide/GuideViewModel.kt
+@@ -69,17 +69,30 @@ class GuideViewModel(private val graph: AppGraph) : ViewModel() {
+     /** Called each time the guide opens: picks up the active playlist, group and playing channel. */
+     fun open() {
+         _ready.value = false
+         viewModelScope.launch {
+             val settings = graph.settings.settings.first()
+-            val pid = settings.activePlaylistId ?: return@launch
+-            val p = graph.playlists.get(pid) ?: return@launch
++            val enabled = graph.playlists.playlists.first().filter { it.enabled }
++            val p = enabled.firstOrNull { it.id == settings.activePlaylistId } ?: enabled.firstOrNull()
++            if (p == null) {
++                _playlist.value = null
++                _category.value = Category.All
++                savedGroup = Category.remember(Category.All)
++                initialRow = 0
++                _ready.value = true
++                return@launch
++            }
++            if (settings.activePlaylistId != p.id) {
++                graph.settings.update { it.copy(activePlaylistId = p.id, lastGroup = null, lastChannelKey = null) }
++            }
+             _category.value = if (settings.favoritesOnly) Category.Favorites else Category.restore(settings.lastGroup)
+             savedGroup = settings.lastGroup
+             _playlist.value = p
