@@ -34,7 +34,7 @@ object RemoteSetup {
     private const val ITERATIONS = 150_000
 
     /** A setup the panel sent, waiting for the viewer's yes. */
-    data class Incoming(val at: Long, val backup: String, val summary: String, val auto: Boolean = false)
+    data class Incoming(val at: Long, val backup: String, val summary: String, val auto: Boolean = false, val locks: JSONObject? = null)
 
     private val _incoming = MutableStateFlow<Incoming?>(null)
     val incoming: StateFlow<Incoming?> = _incoming
@@ -48,6 +48,12 @@ object RemoteSetup {
         var deviceId: String get() = sp.getString("id", "").orEmpty(); set(v) = sp.edit().putString("id", v).apply()
         var code: String get() = sp.getString("code", "").orEmpty(); set(v) = sp.edit().putString("code", v).apply()
         var token: String get() = sp.getString("token", "").orEmpty(); set(v) = sp.edit().putString("token", v).apply()
+        // Set from the panel: what the box's own viewer may not see or change.
+        var hideSources: Boolean get() = sp.getBoolean("hide_sources", false); set(v) = sp.edit().putBoolean("hide_sources", v).apply()
+        var hideBackup: Boolean get() = sp.getBoolean("hide_backup", false); set(v) = sp.edit().putBoolean("hide_backup", v).apply()
+        var lockPanel: Boolean get() = sp.getBoolean("lock_panel", false); set(v) = sp.edit().putBoolean("lock_panel", v).apply()
+        fun locks() = JSONObject().put("hideSources", hideSources).put("hideBackup", hideBackup).put("lockPanel", lockPanel)
+        fun setLocks(o: JSONObject) { hideSources = o.optBoolean("hideSources"); hideBackup = o.optBoolean("hideBackup"); lockPanel = o.optBoolean("lockPanel") }
         var lastAt: Long get() = sp.getLong("last", 0L); set(v) = sp.edit().putLong("last", v).apply()
 
         /** A fresh id and code (also used to lock out every panel that knew the old code). */
@@ -162,12 +168,12 @@ object RemoteSetup {
         msg.optString("token").takeIf { it.isNotBlank() }?.let { p.token = it }
         when (msg.optString("kind")) {
             "pull" -> {
-                reply(http, p, at, JSONObject().put("kind", "setup").put("version", version).put("backup", backup()))
+                reply(http, p, at, JSONObject().put("kind", "setup").put("version", version).put("locks", p.locks()).put("backup", backup()))
                 _status.value = "Setup sent to the panel"
             }
             "apply" -> {
                 val b = msg.optJSONObject("backup") ?: return
-                val inc = Incoming(at, b.toString(), summary(b))
+                val inc = Incoming(at, b.toString(), summary(b), locks = msg.optJSONObject("locks"))
                 _incoming.value = inc.copy(auto = !p.ask)
             }
         }
@@ -177,6 +183,7 @@ object RemoteSetup {
     suspend fun answer(context: Context, http: OkHttpClient, inc: Incoming, ok: Boolean, error: String? = null) {
         _incoming.value = null
         val p = prefs(context)
+        if (ok && error == null) inc.locks?.let { p.setLocks(it) }
         runCatching { withContext(Dispatchers.IO) { reply(http, p, inc.at, JSONObject().put("kind", if (ok && error == null) "applied" else "declined").put("error", error ?: "")) } }
         _status.value = if (ok && error == null) "Setup from the panel applied" else "Setup from the panel declined"
     }

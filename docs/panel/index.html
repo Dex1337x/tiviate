@@ -64,6 +64,7 @@ footer{color:var(--dim);font-size:12px;text-align:center;padding:20px}
   <div id="tab-addons" class="hidden"></div>
   <div id="tab-vpn" class="hidden"></div>
   <div id="tab-settings" class="hidden"></div>
+  <div id="tab-locks" class="hidden"></div>
   <div id="tab-raw" class="hidden"><p class="hint">The whole setup as the box keeps it. Edits here replace everything above when you send.</p><textarea id="raw"></textarea></div>
   <div class="row">
     <button class="main" id="btnSend">Send to the box</button>
@@ -81,7 +82,7 @@ footer{color:var(--dim);font-size:12px;text-align:center;padding:20px}
 const REPO = "Dex1337x/tiviate", BRANCH = "vivate-remote", API = "https://api.github.com/repos/" + REPO;
 const $ = id => document.getElementById(id);
 $("repoName").textContent = REPO;
-let setup = null, keyCache = null;
+let setup = null, keyCache = null, locks = { hideSources: false, hideBackup: false, lockPanel: false };
 
 // ---------- storage ----------
 const saved = JSON.parse(localStorage.getItem("vivatePanel") || "{}");
@@ -164,6 +165,7 @@ $("btnPull").onclick = async () => {
     const c = creds();
     const reply = await ask(c, { kind: "pull" }, t => say("pullMsg", t));
     setup = JSON.parse(reply.backup);
+    if (reply.locks) locks = reply.locks;
     $("state").textContent = "Connected to " + (reply.device || c.dev) + ", Vivate " + (reply.version || "");
     say("pullMsg", "Loaded.", "ok");
     render();
@@ -177,7 +179,7 @@ $("btnSend").onclick = async () => {
     const c = creds();
     collect();
     if (!confirm("Replace the box's whole setup with this one?")) { busy(false); return; }
-    const reply = await ask(c, { kind: "apply", backup: setup }, t => say("sendMsg", t));
+    const reply = await ask(c, { kind: "apply", backup: setup, locks }, t => say("sendMsg", t));
     if (reply.kind === "applied") say("sendMsg", "Applied on the box. It reloads its playlists now.", "ok");
     else say("sendMsg", reply.error ? "The box couldn't apply it: " + reply.error : "Declined on the box.", "err");
   } catch (e) { say("sendMsg", e.message, "err"); }
@@ -198,7 +200,7 @@ $("fileIn").onchange = async e => {
 };
 
 // ---------- editor ----------
-const TABS = [["playlists", "Playlists"], ["guides", "Guides"], ["addons", "Addons"], ["vpn", "VPN"], ["settings", "Settings"], ["raw", "Raw"]];
+const TABS = [["playlists", "Playlists"], ["guides", "Guides"], ["addons", "Addons"], ["vpn", "VPN"], ["settings", "Settings"], ["locks", "Box locks"], ["raw", "Raw"]];
 let tab = "playlists";
 function showTab(id) {
   if (tab === "raw" && id !== "raw") { try { setup = JSON.parse($("raw").value); render(id); return; } catch { alert("The raw setup isn't valid JSON."); return; } }
@@ -297,6 +299,12 @@ function render(goTo) {
     + Object.keys(s).sort().map(k => `<tr><td>${esc(k)}</td><td>${input(k, s[k], "s")}</td></tr>`).join("")
     + `</table><p class="hint">Players</p><table>` + Object.keys(pl).sort().map(k => `<tr><td>${esc(k)}</td><td>${input(k, pl[k], "p")}</td></tr>`).join("") + `</table>`;
 
+  // Locks: what the box's own viewer can't see or change (applied with the next send).
+  $("tab-locks").innerHTML = `<p class="hint">For a box you set up for someone else. These take effect when you send.</p>
+    <label><input type="checkbox" id="lk-hideSources" ${locks.hideSources ? "checked" : ""}> Hide playlist and guide links and logins on the box (no Edit button)</label>
+    <label><input type="checkbox" id="lk-hideBackup" ${locks.hideBackup ? "checked" : ""}> Hide backup and export on the box (logins would be in the file)</label>
+    <label><input type="checkbox" id="lk-lockPanel" ${locks.lockPanel ? "checked" : ""}> Lock the web panel setting so it can't be turned off or given a new code on the box</label>`;
+
   // remove buttons
   document.querySelectorAll("#editor [data-del]").forEach(b => b.onclick = () => {
     collect(); const i = +b.dataset.i;
@@ -340,6 +348,7 @@ function collect() {
     else if (e.t === "ss") e.v = el.value.split(",").map(x => x.trim()).filter(Boolean);
     else e.v = el.value;
   });
+  ["hideSources", "hideBackup", "lockPanel"].forEach(k => { if ($("lk-" + k)) locks[k] = $("lk-" + k).checked; });
   setup.createdAt = Date.now();
 }
 </script>

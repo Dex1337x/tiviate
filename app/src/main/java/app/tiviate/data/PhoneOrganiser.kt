@@ -162,9 +162,10 @@ class PhoneOrganiser(
                 out.put("account", JSONObject().put("status", a.status ?: "").put("expires", a.expiresAtMs ?: 0L)
                     .put("max", a.maxConnections ?: 0).put("active", a.activeConnections ?: 0))
             }
+            val hide = vpnContext?.let { app.tiviate.data.RemoteSetup.prefs(it).hideSources } ?: false
             out.put("guides", JSONArray().apply {
                 repo.epgSources.first().filter { it.origin == EpgOrigin.MANUAL || it.playlistId == playlistId }.forEach { s ->
-                    put(JSONObject().put("id", s.id).put("name", s.name).put("url", XtreamUrls.redact(s.url)).put("on", s.enabled)
+                    put(JSONObject().put("id", s.id).put("name", s.name).put("url", if (hide) "" else XtreamUrls.redact(s.url)).put("on", s.enabled)
                         .put("own", s.origin == EpgOrigin.AUTO).put("updated", s.lastSyncAt ?: 0L).put("error", s.lastError ?: ""))
                 }
             })

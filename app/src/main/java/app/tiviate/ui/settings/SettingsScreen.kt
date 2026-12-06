@@ -236,7 +236,6 @@ private fun SectionContent(section: Section) {
                         "General" to { GeneralSection() },
                         "Remote control" to { RemoteSection() },
                         "API keys" to { ApiKeysSection() },
-                        "Web panel" to { WebPanelSection() },
                         "Other" to { OtherSection() },
                     ),
                 )
@@ -254,7 +253,13 @@ private fun SectionContent(section: Section) {
                         "Profiles" to { ProfilesSection() },
                     ),
                 )
-                Section.ABOUT -> AboutSection()
+                Section.ABOUT -> SubTabs(
+                    "about",
+                    listOf<Pair<String, @Composable () -> Unit>>(
+                        "About" to { AboutSection() },
+                        "Web panel" to { WebPanelSection() },
+                    ),
+                )
             }
 }
 /**
@@ -1094,7 +1099,8 @@ private fun PlaylistCard(index: Int, p: PlaylistEntity, active: Boolean, movable
                     }
                 }
             }, tag = "playlist_refresh_$index")
-            ActionButton(t("Edit"), { nav.push(Screen.AddPlaylist(p.type, editId = p.id)) }, tag = "playlist_edit_$index", icon = Icons.Rounded.Edit)
+            // Vivate: the web panel can hide the playlists' links and logins on this box.
+            if (!app.tiviate.data.RemoteSetup.prefs(androidx.compose.ui.platform.LocalContext.current).hideSources) ActionButton(t("Edit"), { nav.push(Screen.AddPlaylist(p.type, editId = p.id)) }, tag = "playlist_edit_$index", icon = Icons.Rounded.Edit)
             ActionButton(t("Names editor"), { namesEditor = !namesEditor }, tag = "playlist_names_$index", icon = Icons.Rounded.TextFields)
             if (hasLibrary) ActionButton(t("What to load"), { loadChoices = !loadChoices }, tag = "playlist_load_$index", icon = Icons.Rounded.Tune)
             if (countries.size > 1) ActionButton(t("Choose countries"), { choosingCountries = true }, tag = "playlist_countries_$index", icon = Icons.Rounded.Public)
@@ -1138,7 +1144,7 @@ private fun GuideSection() {
                     s.name + (if (s.origin == EpgOrigin.AUTO) "  (from playlist)" else "") + if (!s.enabled) "  · " + t("Off") else "",
                     style = TextStyle(color = if (s.enabled) Tokens.Text else Tokens.TextSecondary, fontSize = Tokens.BodySize, fontWeight = FontWeight.Medium),
                 )
-                Text(XtreamUrls.redact(s.url), maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize))
+                if (!app.tiviate.data.RemoteSetup.prefs(androidx.compose.ui.platform.LocalContext.current).hideSources) Text(XtreamUrls.redact(s.url), maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize))
                 Caption(s.lastSyncAt?.let { tf("Updated %s", DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it))) } ?: t("Not updated yet"))
                 s.lastError?.let { Text(t(it), style = TextStyle(color = Tokens.Danger, fontSize = Tokens.CaptionSize)) } // known errors are translated
                 var renaming by remember(s.id) { mutableStateOf(false) }
@@ -1778,6 +1784,13 @@ private fun WebPanelSection() {
     val status by app.tiviate.data.RemoteSetup.status.collectAsStateWithLifecycle()
     SectionColumn {
         Heading(t("Web panel"))
+        if (p.lockPanel && enabled) {
+            Caption(t("This box is managed from the web panel."))
+            ActionButton(t("Check now"), {
+                scope.launch { app.tiviate.data.RemoteSetup.checkNow(context, graph.http, { app.tiviate.ui.remoteBackup(graph) }, BuildConfig.VERSION_NAME) }
+            }, tag = "remote_check_locked")
+            return@SectionColumn
+        }
         Caption(t("Change playlists, guides, addons, the VPN and settings from a browser anywhere, or see this box's setup. Off until you turn it on here."))
         ToggleRow(t("Allow remote setup"), enabled, {
             if (!p.enabled && p.code.isBlank()) p.newCode()
@@ -1805,7 +1818,7 @@ private fun OtherSection() {
     val settings by graph.settings.settings.collectAsStateWithLifecycle(AppSettings())
     var done by remember { mutableStateOf(false) }
     SectionColumn {
-        BackupRows()
+        if (!app.tiviate.data.RemoteSetup.prefs(androidx.compose.ui.platform.LocalContext.current).hideBackup) BackupRows()
         Heading(t("Recent channels"))
         ValueRow(t("Channels to keep"), "${settings.recentCount}", "setting_recent_count") {
             scope.launch { graph.settings.update { it.copy(recentCount = listOf(20, 50, 100).after(it.recentCount)) } }
