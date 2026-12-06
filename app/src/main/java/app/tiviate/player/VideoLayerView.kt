@@ -81,11 +81,22 @@ class VideoLayerView(context: Context) : FrameLayout(context) {
 
     /** Shows the picture in [picture], cut to [box] (both in this view's pixels). Moves and scales only. */
     fun place(picture: RectF, box: RectF) {
-        if (picture == this.picture && box == this.box) return
-        this.picture = RectF(picture)
-        this.box = RectF(box)
-        apply()
+        // Vivate: whole pixels, so tiny float changes from the layout don't move the picture back and forth.
+        val pic = RectF(picture.left.roundToInt().toFloat(), picture.top.roundToInt().toFloat(), picture.right.roundToInt().toFloat(), picture.bottom.roundToInt().toFloat())
+        val bx = RectF(box.left.roundToInt().toFloat(), box.top.roundToInt().toFloat(), box.right.roundToInt().toFloat(), box.bottom.roundToInt().toFloat())
+        if (pic == this.picture && bx == this.box) return
+        this.picture = pic
+        this.box = bx
+        // Vivate: before Android 10 a SurfaceView's place is updated a frame or more after the screen around it,
+        // so moving it with the menus made the small picture wobble (Fire TV Stick). There it moves once the
+        // menus have settled.
+        if (android.os.Build.VERSION.SDK_INT < 29) {
+            removeCallbacks(settle)
+            postDelayed(settle, 150)
+        } else apply()
     }
+
+    private val settle = Runnable { apply() }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         super.onLayout(changed, left, top, right, bottom)
