@@ -19,7 +19,69 @@ jobs:
 
       - name: Apply the Tiviate Mod changes (tiviate-mod.patch)
         run: |
-          git apply --3way --whitespace=nowarn tiviate-mod.patch
+          python3 - <<'PY'
+          from pathlib import Path
+          patch = Path("tiviate-mod.patch").read_text().splitlines(keepends=True)
+          target = "diff --git a/app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt "
+          sections, current, skip = [], [], False
+          for line in patch:
+              if line.startswith("diff --git "):
+                  if current and not skip:
+                      sections.extend(current)
+                  current = [line]
+                  skip = line.startswith(target)
+              else:
+                  current.append(line)
+          if current and not skip:
+              sections.extend(current)
+          Path("/tmp/tiviate-mod-rest.patch").write_text("".join(sections))
+          Path("/tmp/settings-screen.diff").write_text("".join(line for line in patch if False))
+          # Recover the omitted SettingsScreen section.
+          i = next(i for i, line in enumerate(patch) if line.startswith(target))
+          j = next((j for j in range(i + 1, len(patch)) if patch[j].startswith("diff --git ")), len(patch))
+          Path("/tmp/settings-screen.diff").write_text("".join(patch[i:j]))
+          PY
+          git apply --3way --whitespace=nowarn /tmp/tiviate-mod-rest.patch
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          diff = Path("/tmp/settings-screen.diff").read_text().splitlines()
+          path = Path("app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt")
+          lines = path.read_text().splitlines()
+          headers = [i for i, line in enumerate(diff) if line.startswith("@@ ")]
+          delta = 0
+          for n, begin in enumerate(headers):
+              end = headers[n + 1] if n + 1 < len(headers) else len(diff)
+              header = diff[begin]
+              match = re.match(r"@@ -(\\d+)(?:,(\\d+))? \\+(\\d+)(?:,(\\d+))? @@", header)
+              if not match:
+                  raise SystemExit(f"Cannot parse SettingsScreen hunk: {header}")
+              old_start = int(match.group(1))
+              body = diff[begin + 1:end]
+              old, new = [], []
+              for item in body:
+                  if item.startswith(" "):
+                      old.append(item[1:]); new.append(item[1:])
+                  elif item.startswith("-"):
+                      old.append(item[1:])
+                  elif item.startswith("+"):
+                      new.append(item[1:])
+                  elif item.startswith("\\\\"):
+                      continue
+                  else:
+                      break
+              if not old:
+                  index = max(0, old_start + delta)
+              else:
+                  positions = [i for i in range(len(lines) - len(old) + 1) if lines[i:i + len(old)] == old]
+                  if not positions:
+                      raise SystemExit(f"SettingsScreen hunk did not match at original line {old_start}: {header}")
+                  expected = max(0, old_start - 1 + delta)
+                  index = min(positions, key=lambda value: abs(value - expected))
+              lines[index:index + len(old)] = new
+              delta += len(new) - len(old)
+          path.write_text("\\n".join(lines) + "\\n")
+          PY
           git --no-pager diff --stat
 
       - uses: actions/setup-java@v5
