@@ -47,14 +47,22 @@ fun AddonBrowse(series: Boolean, modifier: Modifier = Modifier) {
     val catalogs = remember(Addons.installed, type) {
         Addons.installed.flatMap { a -> a.catalogs.filter { it.type == type && !it.searchOnly }.map { a to it } }
     }
-    var chosen by remember(type, catalogs) { mutableStateOf(catalogs.firstOrNull()) }
-    var query by remember(type) { mutableStateOf("") }
-    var titles by remember { mutableStateOf<List<Addons.Meta>?>(null) }
+    val mem = AddonMemory.forType(type)
+    var chosen by remember(type, catalogs) { mutableStateOf(catalogs.firstOrNull { (a, c) -> a.manifestUrl + c.id == mem.catalog } ?: catalogs.firstOrNull()) }
+    var query by remember(type) { mutableStateOf(mem.query) }
+    var titles by remember(type) { mutableStateOf(mem.titles) }
+    val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState(mem.firstItem)
+    // Remembered for Back: catalog, search, titles and scroll place.
+    LaunchedEffect(chosen, query) { mem.catalog = chosen?.let { (a, c) -> a.manifestUrl + c.id }; mem.query = query }
+    LaunchedEffect(titles) { mem.titles = titles }
+    LaunchedEffect(gridState) { androidx.compose.runtime.snapshotFlow { gridState.firstVisibleItemIndex }.collect { mem.firstItem = it } }
     var page by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     val first = remember { androidx.compose.ui.focus.FocusRequester() }
 
+    var firstLoad by remember(type) { mutableStateOf(mem.titles != null) }
     LaunchedEffect(chosen, query) {
+        if (firstLoad) { firstLoad = false; return@LaunchedEffect } // coming back: keep what was there
         titles = null
         page = 0
         kotlinx.coroutines.delay(if (query.isBlank()) 0 else 450)
@@ -93,7 +101,7 @@ fun AddonBrowse(series: Boolean, modifier: Modifier = Modifier) {
             list == null -> Text(t("Loading…"), style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.BodySize))
             list.isEmpty() -> Text(t("Nothing found"), style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.BodySize))
             else -> LazyVerticalGrid(
-                GridCells.Adaptive(130.dp), Modifier.fillMaxSize().testTag("addon_grid"),
+                GridCells.Adaptive(130.dp), Modifier.fillMaxSize().testTag("addon_grid"), state = gridState,
                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 items(list, key = { it.id }) { m ->
@@ -242,4 +250,13 @@ private fun SourceList(streams: List<Addons.Stream>?, status: String?, onPlay: (
             }
         }
     }
+}
+
+/** Vivate: where the viewer was in Movies & Series, kept while the app runs so Back returns there. */
+object AddonMemory {
+    class Place { var catalog: String? = null; var query = ""; var titles: List<Addons.Meta>? = null; var firstItem = 0 }
+    var source by mutableStateOf(-1)
+    var seriesTab by mutableStateOf(false)
+    private val places = HashMap<String, Place>()
+    fun forType(type: String) = places.getOrPut(type) { Place() }
 }

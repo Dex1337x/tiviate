@@ -121,9 +121,12 @@ fun LibraryScreen() {
     val ownCount by remember(pid) { pid?.let { graph.library.count(it) } ?: kotlinx.coroutines.flow.flowOf(0) }.collectAsStateWithLifecycle(0)
     if (addons.isEmpty()) { PlaylistLibraryScreen(); return }
     // 0 = the playlist's library, 1 = addon films, 2 = addon series.
-    var source by rememberSaveable { mutableStateOf(-1) }
+    // Kept while the app runs: Back from a title or the player lands on the same source.
+    var source by AddonMemory::source
     val shown = if (source < 0) (if (ownCount > 0) 0 else 1) else source
     var picking by remember { mutableStateOf(false) }
+    // Back on addon Series goes to addon Movies first, then leaves.
+    androidx.activity.compose.BackHandler(enabled = shown == 2) { source = 1 }
     val playlistName by graph.settings.screenSettings.map { s -> s.activePlaylistId }.collectAsStateWithLifecycle(null)
     val playlistRow by remember(playlistName) { graph.playlists.playlists.map { l -> l.firstOrNull { it.id == playlistName }?.name } }.collectAsStateWithLifecycle(null)
     val choices = listOfNotNull(
@@ -179,7 +182,10 @@ private fun PlaylistLibraryScreen() {
     val phone = !tv && LocalFormFactor.current == FormFactor.PHONE
     val settings by graph.settings.screenSettings.collectAsStateWithLifecycle(AppSettings())
     val pid = settings.activePlaylistId ?: return
-    var seriesTab by rememberSaveable { mutableStateOf(false) }
+    // Vivate: kept while the app runs, so Back from a series or the player returns to Series; Back on Series goes to
+    // Movies first, then leaves.
+    var seriesTab by AddonMemory::seriesTab
+    androidx.activity.compose.BackHandler(enabled = seriesTab) { seriesTab = false }
     var query by rememberSaveable { mutableStateOf("") }
     val search = query.trim()
     var heroImage by remember { mutableStateOf<String?>(null) }
