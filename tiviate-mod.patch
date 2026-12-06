@@ -7759,7 +7759,7 @@ diff --git a/app/src/main/java/app/tiviate/ui/guide/GuideScreen.kt b/app/src/mai
 index cdbd7fd..e8aa322 100644
 --- a/app/src/main/java/app/tiviate/ui/guide/GuideScreen.kt
 +++ b/app/src/main/java/app/tiviate/ui/guide/GuideScreen.kt
-@@ -108,3 +108,8 @@ fun GuideScreen() {
+@@ -108,3 +108,6 @@ fun GuideScreen() {
      LaunchedEffect(side) { if (side == SideNav.GRID) railStart = RailItem.TV }
      val playlists by vm.playlists.collectAsStateWithLifecycle()
 +    var playlistPickerOpen by remember { mutableStateOf(false) }
@@ -7975,7 +7975,7 @@ index eab4f2b..6ed0bc2 100644
          )
      }
  }
-@@ -206,12 +206,15 @@ fun GroupsColumn(
+@@ -206,14 +206,17 @@ fun GroupsColumn(
                  }
                  val count = (e as? GroupEntry.Pick)?.count
 +                var focused by remember { androidx.compose.runtime.mutableStateOf(false) }
@@ -7994,7 +7994,7 @@ index eab4f2b..6ed0bc2 100644
                      shape = Tokens.SmallShape,
                      scale = 1.02f,
                  ) {
-@@ -222,13 +225,13 @@ fun GroupsColumn(
+@@ -222,14 +225,14 @@ fun GroupsColumn(
                          horizontalArrangement = Arrangement.spacedBy(12.dp),
                      ) {
 -                        Icon(icon, contentDescription = null, tint = if (isSelected) Tokens.Cyan else Tokens.TextSecondary, modifier = Modifier.size(20.dp))
@@ -8012,14 +8012,14 @@ index eab4f2b..6ed0bc2 100644
 +                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                              ),
                          )
-@@ -238,7 +241,7 @@ fun GroupsColumn(
+@@ -238,5 +241,5 @@ fun GroupsColumn(
                              Text(
                                  "$it",
 -                                style = TextStyle(color = if (isSelected) Tokens.Cyan else Tokens.TextSecondary, fontSize = Tokens.CaptionSize, fontWeight = FontWeight.SemiBold),
 +                                style = TextStyle(color = if (active) Tokens.Cyan else Tokens.TextSecondary, fontSize = Tokens.CaptionSize, fontWeight = FontWeight.SemiBold),
                                  modifier = Modifier.background(Tokens.Raised, Tokens.PillShape).padding(horizontal = 9.dp, vertical = 2.dp),
                              )
-@@ -313,9 +316,13 @@ private fun RailRow(icon: ImageVector, label: String, tag: String, onClick: () -> Unit, modifier: Modifier = Modifier, selected: Boolean = false) {
+@@ -313,8 +316,14 @@ private fun RailRow(icon: ImageVector, label: String, tag: String, onClick: () -> Unit, modifier: Modifier = Modifier, selected: Boolean = false) {
 -    FocusSurface(onClick = onClick, modifier = modifier.fillMaxWidth().testTag(tag), container = if (selected) Tokens.Selected else Color.Transparent, shape = Tokens.SmallShape, scale = 1.02f) {
 +    var focused by remember { androidx.compose.runtime.mutableStateOf(false) }
 +    val active = selected || focused
@@ -11397,7 +11397,7 @@ diff --git a/app/src/main/java/app/tiviate/ui/guide/GuideViewModel.kt b/app/src/
 index bde792b71c6fa6c12072f2fb3399ce7f7d26c954..a79cffbe6428cc93e94e1d7f00afda6c8b6dcb65 100644
 --- a/app/src/main/java/app/tiviate/ui/guide/GuideViewModel.kt
 +++ b/app/src/main/java/app/tiviate/ui/guide/GuideViewModel.kt
-@@ -69,17 +69,30 @@ class GuideViewModel(private val graph: AppGraph) : ViewModel() {
+@@ -69,11 +69,22 @@ class GuideViewModel(private val graph: AppGraph) : ViewModel() {
      /** Called each time the guide opens: picks up the active playlist, group and playing channel. */
      fun open() {
          _ready.value = false
