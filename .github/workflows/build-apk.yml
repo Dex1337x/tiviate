@@ -53,7 +53,7 @@ jobs:
           for n, begin in enumerate(headers):
               end = headers[n + 1] if n + 1 < len(headers) else len(diff)
               header = diff[begin]
-              match = re.match(r"@@ -(\\d+)(?:,(\\d+))? \\+(\\d+)(?:,(\\d+))? @@", header)
+              match = re.match(r"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", header)
               if not match:
                   raise SystemExit(f"Cannot parse SettingsScreen hunk: {header}")
               old_start = int(match.group(1))
@@ -80,7 +80,7 @@ jobs:
                   index = min(positions, key=lambda value: abs(value - expected))
               lines[index:index + len(old)] = new
               delta += len(new) - len(old)
-          path.write_text("\\n".join(lines) + "\\n")
+          path.write_text("\n".join(lines) + "\n")
           PY
           git --no-pager diff --stat
 
