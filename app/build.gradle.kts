@@ -1,4 +1,6 @@
 import java.util.Properties
+import org.gradle.api.tasks.testing.Test
+import org.gradle.jvm.toolchain.JavaLanguageVersion
 
 plugins {
     alias(libs.plugins.android.application)
@@ -69,17 +71,22 @@ android {
     testOptions {
         unitTests.isIncludeAndroidResources = true
         unitTests.isReturnDefaultValues = true
-        // Preserve per-test output so a killed Robolectric worker identifies the last test it reached.
-        unitTests.all {
-            it.testLogging.events("started", "passed", "skipped", "failed")
-            it.testLogging.showStandardStreams = true
-        }
         execution = "ANDROIDX_TEST_ORCHESTRATOR"
         animationsDisabled = true
     }
 
     packaging {
         resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "META-INF/versions/9/OSGI-INF/MANIFEST.MF")
+    }
+}
+
+tasks.withType<Test>().configureEach {
+    javaLauncher = javaToolchains.launcherFor {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+    testLogging {
+        events("started", "passed", "skipped", "failed")
+        showStandardStreams = true
     }
 }
 
