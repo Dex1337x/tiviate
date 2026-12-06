@@ -69,6 +69,11 @@ android {
     testOptions {
         unitTests.isIncludeAndroidResources = true
         unitTests.isReturnDefaultValues = true
+        // Preserve per-test output so a killed Robolectric worker identifies the last test it reached.
+        unitTests.all {
+            it.testLogging.events("started", "passed", "skipped", "failed")
+            it.testLogging.showStandardStreams = true
+        }
         execution = "ANDROIDX_TEST_ORCHESTRATOR"
         animationsDisabled = true
     }
