@@ -47,9 +47,16 @@ object Weather {
         }
     }
 
+    /** Vivate: "auto" (by the box's country), "C" or "F". */
+    fun unit(context: Context): String = context.getSharedPreferences("vivate_weather", Context.MODE_PRIVATE).getString("unit", "auto") ?: "auto"
+    fun setUnit(context: Context, unit: String) = context.getSharedPreferences("vivate_weather", Context.MODE_PRIVATE).edit().putString("unit", unit).apply()
+
+    /** Fetches it again now (after the unit changed). */
+    suspend fun refreshNow(context: Context, http: OkHttpClient, town: String?) { runCatching { refresh(context, http, town) } }
+
     private suspend fun refresh(context: Context, http: OkHttpClient, town: String?) = withContext(Dispatchers.IO) {
         val place = locate(context, http, town) ?: return@withContext
-        val fahrenheit = Locale.getDefault().country in setOf("US", "LR", "MM")
+        val fahrenheit = when (unit(context)) { "F" -> true; "C" -> false; else -> Locale.getDefault().country in setOf("US", "LR", "MM") }
         val url = "https://api.open-meteo.com/v1/forecast?latitude=${place.lat}&longitude=${place.lon}" +
             "&current=temperature_2m,weather_code,is_day" + (if (fahrenheit) "&temperature_unit=fahrenheit" else "")
         val o = JSONObject(get(http, url)).getJSONObject("current")

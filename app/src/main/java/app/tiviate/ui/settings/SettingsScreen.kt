@@ -1712,6 +1712,13 @@ private fun AppearanceSection() {
             var town by remember(settings.weatherTown) { mutableStateOf(settings.weatherTown.orEmpty()) }
             TvTextField(t("Weather for (town, optional)"), town, { town = it }, tag = "setting_weather_town", hint = t("Empty: where the box is"))
             ActionButton(t("Save town"), { update { it.copy(weatherTown = town.trim().ifEmpty { null }) } })
+            // Vivate: °C or °F (automatic: by the box's country).
+            var unit by remember { mutableStateOf(app.tiviate.data.Weather.unit(ctx)) }
+            ValueRow(t("Temperature"), when (unit) { "C" -> "°C"; "F" -> "°F"; else -> t("Automatic") }, "setting_weather_unit") {
+                unit = listOf("auto", "C", "F").after(unit)
+                app.tiviate.data.Weather.setUnit(ctx, unit)
+                scope.launch { app.tiviate.data.Weather.refreshNow(ctx, graph.http, settings.weatherTown) }
+            }
             Caption(t("Empty: the weather is for where the box is (its location, or else its internet connection). A town typed here always wins."))
         }
         // Vivate: channel line-ups.
