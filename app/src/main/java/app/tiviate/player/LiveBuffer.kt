@@ -35,6 +35,9 @@ class LiveBuffer(private val dir: File, private val http: OkHttpClient, val wind
     private var init: String? = null
     private var newConnection = false
     private var job: Job? = null
+    /** Vivate: bumped by every stop. A start that a stop overtook must not go on downloading with no player
+     *  (it held the provider's only connection for hours and filled the phone's storage). */
+    @Volatile private var generation = 0
 
     /** Still taking the stream in (false once it stopped for good: the engine then starts it again). */
     @Volatile var alive = false
@@ -43,6 +46,7 @@ class LiveBuffer(private val dir: File, private val http: OkHttpClient, val wind
     /** Starts taking [url] in; the local list once [READY] segments are there, or null when it can't (the channel then plays as usual). */
     suspend fun start(url: String, userAgent: String, headers: Map<String, String>): String? {
         stop()
+        val mine = generation
         synchronized(lock) {
             segments.clear()
             nextSequence = 0
@@ -51,7 +55,7 @@ class LiveBuffer(private val dir: File, private val http: OkHttpClient, val wind
             newConnection = false
         }
         dir.deleteRecursively()
-        if (!dir.mkdirs() || dir.usableSpace < MIN_FREE) return null
+        if (!dir.mkdirs() || dir.usableSpace < MIN_FREE || generation != mine) return null
         val ready = CompletableDeferred<Boolean>()
         alive = true
         job = scope.launch {
@@ -64,6 +68,7 @@ class LiveBuffer(private val dir: File, private val http: OkHttpClient, val wind
                 ready.complete(false)
             }
         }
+        if (generation != mine) { job?.cancel(); alive = false; return null }
         if (withTimeoutOrNull(START_TIMEOUT_MS) { ready.await() } != true) {
             stop()
             return null
@@ -73,6 +78,7 @@ class LiveBuffer(private val dir: File, private val http: OkHttpClient, val wind
 
     /** Stops taking the stream in; [clear] also deletes what was kept. */
     fun stop() {
+        generation++
         job?.cancel()
         job = null
         alive = false

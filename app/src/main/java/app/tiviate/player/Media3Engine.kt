@@ -825,7 +825,7 @@ class Media3Engine(
         bufferedLocal = null
         bufferScope.launch {
             val local = buffer.start(r.url, r.userAgent, r.headers)
-            if (request?.url != r.url) return@launch // another channel meanwhile
+            if (request?.url != r.url) { if (request == null) buffer.clear(); return@launch } // another channel meanwhile, or stopped
             if (local == null) unbufferable = r.url else bufferedLocal = local
             startCurrent()
         }
