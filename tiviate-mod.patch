@@ -8548,7 +8548,11 @@ index 56d31d3..86960a8 100644
          settings.activePlaylistId?.let { pid ->
              Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                  ActionButton(if (unguided == null) t("Channels without a guide") else t("Hide the list"), {
-@@ -1103,93 +1174,129 @@
+@@ -1098,98 +1169,134 @@
+             }
+         }
+     }
+ }
 -@Composable
 -private fun PlayerSection() {
 -    val graph = LocalGraph.current
