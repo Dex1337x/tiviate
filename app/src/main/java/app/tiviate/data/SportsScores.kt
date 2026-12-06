@@ -1,6 +1,6 @@
 package app.tiviate.data
 
-import androidx.sqlite.db.SimpleSQLiteQuery
+import app.tiviate.data.db.dbQuery
 import app.tiviate.core.match.GameMatcher
 import app.tiviate.core.match.QualityTag
 import app.tiviate.core.match.Seen
@@ -247,7 +247,7 @@ class SportsScores(
             val until = if (onNow) now else group.minOf { it.startMs } + 20 * MIN
             val terms = group.flatMap { GameMatcher.terms(it, league(it)) }.distinct()
             // 400 terms (800 arguments) stay under SQLite's 999 on Fire OS 7.
-            val rows = terms.chunked(400).flatMap { db.epg().programmesRaw(guide(playlistId, from, to, until, it)) }.distinctBy { it.id }
+            val rows = terms.chunked(400).flatMap { db.raw().programmesRaw(guide(playlistId, from, to, until, it)) }.distinctBy { it.id }
             for (p in rows) for (g in group) {
                 val fits = onNow || (p.startMs in g.startMs - 120 * MIN..g.startMs + league(g).lateMin * MIN && p.stopMs > g.startMs + 20 * MIN)
                 if (fits) GameMatcher.programme(g, league(g), p.title, p.subtitle)?.let { hits += Triple(g, p, it) }
@@ -296,7 +296,7 @@ class SportsScores(
     }
 
     /** Programmes on the playlist's visible channels that start in [[from], [to]], are still on at [until] and name one of [terms]. */
-    private fun guide(playlistId: Long, from: Long, to: Long, until: Long, terms: List<String>) = SimpleSQLiteQuery(
+    private fun guide(playlistId: Long, from: Long, to: Long, until: Long, terms: List<String>) = dbQuery(
         """SELECT p.* FROM programme p JOIN epg_source s ON s.id = p.sourceId AND p.generation = s.activeGeneration
            WHERE p.startMs >= ? AND p.startMs <= ? AND p.stopMs > ?
              AND p.epgRef IN (SELECT c.epgRef FROM channel c WHERE c.playlistId = ? AND ${ChannelQuery.VISIBLE})

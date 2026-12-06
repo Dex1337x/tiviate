@@ -1,6 +1,7 @@
 package app.tiviate.data
 
-import androidx.sqlite.db.SimpleSQLiteQuery
+import app.tiviate.data.db.DbQuery
+import app.tiviate.data.db.dbQuery
 
 /**
  * One place that decides which channels a category shows and in what order, so the list, the
@@ -51,10 +52,10 @@ object ChannelQuery {
     }
 
     /** [foldRepeats]: a channel listed several times shows once (its first row): the repeats carry the "#k" key suffix [app.tiviate.core.match.StableKeyAssigner] gives them. */
-    fun select(playlistId: Long, category: Category, sort: ChannelSort, columns: String = "c.*", includeHidden: Boolean = false, foldRepeats: Boolean = false): SimpleSQLiteQuery {
+    fun select(playlistId: Long, category: Category, sort: ChannelSort, columns: String = "c.*", includeHidden: Boolean = false, foldRepeats: Boolean = false): DbQuery {
         val p = parts(playlistId, category, sort, includeHidden)
         val where = if (foldRepeats) "${p.where} AND $NOT_A_REPEAT" else p.where
-        return SimpleSQLiteQuery("SELECT $columns FROM ${p.from} WHERE $where ORDER BY ${p.orderBy}", p.args.toTypedArray())
+        return dbQuery("SELECT $columns FROM ${p.from} WHERE $where ORDER BY ${p.orderBy}", p.args.toTypedArray())
     }
 
     // shortcut: up to 999 rows of one channel, far beyond any real multi-source list.

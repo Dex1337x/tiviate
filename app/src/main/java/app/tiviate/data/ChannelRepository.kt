@@ -148,7 +148,7 @@ class ChannelRepository(
             val channelsOnly = (category == Category.All || category is Category.Group) && sort != ChannelSort.MOST_WATCHED
             Pager(PagingConfig(pageSize = 60, prefetchDistance = 40, enablePlaceholders = true, maxSize = 600, jumpThreshold = 180)) {
                 // A history write every minute used to reload every open list (a stutter 5 s after each tune).
-                if (channelsOnly) db.channels().pageChannelsRaw(query) else db.channels().pageRaw(query)
+                if (channelsOnly) db.raw().pageChannelsRaw(query) else db.raw().pageRaw(query)
             }.flow
         }
 
@@ -156,12 +156,12 @@ class ChannelRepository(
     // With the setting on, the browsing lists show one row per channel (repeats play as extra sources): zapping skips the repeats too.
     private suspend fun orderedIds(playlistId: Long, category: Category): List<Long> {
         val fold = repeatsAsSources.first() && (category == Category.All || category is Category.Group)
-        return db.channels().idsRaw(ChannelQuery.select(playlistId, category, sortFor(category), columns = "c.id", foldRepeats = fold))
+        return db.raw().idsRaw(ChannelQuery.select(playlistId, category, sortFor(category), columns = "c.id", foldRepeats = fold))
     }
 
     /** All channels of [category] in list order (managers and pickers). */
     suspend fun list(playlistId: Long, category: Category, includeHidden: Boolean = false): List<ChannelEntity> =
-        db.channels().listRaw(ChannelQuery.select(playlistId, category, sortFor(category), includeHidden = includeHidden))
+        db.raw().listRaw(ChannelQuery.select(playlistId, category, sortFor(category), includeHidden = includeHidden))
 
     suspend fun first(playlistId: Long, category: Category): ChannelEntity? =
         orderedIds(playlistId, category).firstOrNull()?.let { db.channels().byId(it) }
@@ -258,7 +258,7 @@ class ChannelRepository(
             Category.Recent, Category.AllFavorites, Category.CatchUp -> Unit
             Category.All, is Category.Group -> {
                 // Reuse the list's current sort keys so channels outside this list keep their places.
-                val current = db.channels().listRaw(ChannelQuery.select(playlistId, category, ChannelSort.MANUAL, includeHidden = true))
+                val current = db.raw().listRaw(ChannelQuery.select(playlistId, category, ChannelSort.MANUAL, includeHidden = true))
                 val slots = current.map { it.customSort ?: it.sortIndex }.sorted()
                 val byKey = current.associateBy { it.stableKey }
                 val ordered = orderedKeys.mapNotNull(byKey::get) + current.filter { it.stableKey !in orderedKeys.toSet() }
@@ -409,7 +409,7 @@ class ChannelRepository(
         if (found.isEmpty() && db.channels().visibleNames(playlistId).any { nameMatches(it, text) }) {
             // The index missed channels that are there (GitHub #52: a TV found nothing for "ТНТ"): it is built again.
             EventLog.problem("Search", "the index missed channels, rebuilding it")
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { db.openHelper.writableDatabase.execSQL("INSERT INTO channel_fts(channel_fts) VALUES('rebuild')") }
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.tiviate.data.db.DbSql(db).exec("INSERT INTO channel_fts(channel_fts) VALUES('rebuild')") }
             found = db.channels().search(playlistId, fts)
         }
         // "Favorites first in search" (Settings): a stable sort keeps the match order within each part.

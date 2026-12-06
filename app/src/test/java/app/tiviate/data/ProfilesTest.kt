@@ -45,7 +45,7 @@ class ProfilesTest {
     }
 
     private suspend fun favorites(pid: Long) = db.favorites().observeKeys(pid).first().sorted()
-    private suspend fun all(pid: Long) = db.channels().listRaw(ChannelQuery.select(pid, Category.All, ChannelSort.PLAYLIST)).map { it.name }
+    private suspend fun all(pid: Long) = db.raw().listRaw(ChannelQuery.select(pid, Category.All, ChannelSort.PLAYLIST)).map { it.name }
 
     @Test
     fun eachProfileKeepsItsOwnFavoritesRecentsAndTeams() = runBlocking {
@@ -82,7 +82,7 @@ class ProfilesTest {
         assertEquals(listOf("Kids"), db.channels().categories(pid).first().map { it.name })
         assertNull("a number outside its groups tunes nothing", db.channels().byNumber(pid, 1))
         db.favorites().toggle(pid, "News One", nowMs = 1) // even a favourite from elsewhere stays out
-        assertEquals(emptyList<String>(), db.channels().listRaw(ChannelQuery.select(pid, Category.Favorites, ChannelSort.PLAYLIST)).map { it.name })
+        assertEquals(emptyList<String>(), db.raw().listRaw(ChannelQuery.select(pid, Category.Favorites, ChannelSort.PLAYLIST)).map { it.name })
 
         profiles.switchTo(me)
         assertEquals(listOf("News One", "Toon Time", "Sport Two", "Puppet Show"), all(pid))

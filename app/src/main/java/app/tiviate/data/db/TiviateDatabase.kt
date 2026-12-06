@@ -1,8 +1,6 @@
 package app.tiviate.data.db
 
-import android.content.Context
 import androidx.room.Database
-import androidx.room.Room
 import androidx.room.RoomDatabase
 
 @Database(
@@ -26,14 +24,6 @@ abstract class TiviateDatabase : RoomDatabase() {
     abstract fun vod(): VodDao
     abstract fun recordings(): RecordingDao
     abstract fun profiles(): ProfileDao
-
-    companion object {
-        fun create(context: Context): TiviateDatabase =
-            Room.databaseBuilder(context, TiviateDatabase::class.java, "tiviate.db")
-                .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
-                .addMigrations(*Migrations.ALL)
-                // Only a downgrade (older app over newer data) may start fresh; upgrades always migrate.
-                .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
-                .build()
-    }
+    /** Vivate: hand-built queries (their type differs between Android and the PC). */
+    abstract fun raw(): ChannelRawDao
 }

@@ -6,7 +6,7 @@ import app.tiviate.data.db.ChannelEntity
 import app.tiviate.data.db.ProgrammeEntity
 import app.tiviate.data.db.TiviateDatabase
 import app.tiviate.data.db.chunkedIn
-import androidx.sqlite.db.SimpleSQLiteQuery
+import app.tiviate.data.db.dbQuery
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -46,7 +46,7 @@ internal class SportsFinder(private val db: TiviateDatabase, private val clock: 
         val sportCategories = db.epg().categoriesBetween(playlistId, from, to, now).filter { SportsDetector.isSportCategory(it.split(SEP)) }
         // 900 categories and the query's 42 other arguments stay under SQLite's 999 (Fire OS 7).
         val rows = sportCategories.chunked(900).ifEmpty { listOf(emptyList()) }
-            .flatMap { db.epg().programmesRaw(candidates(playlistId, it, from, to, now)) }
+            .flatMap { db.raw().programmesRaw(candidates(playlistId, it, from, to, now)) }
             .distinctBy { it.id }
         val favorites = db.favorites().observeKeys(playlistId).first().toSet()
         val order = compareBy<ChannelEntity>({ it.stableKey !in favorites }, { it.sortIndex })
@@ -75,7 +75,7 @@ internal class SportsFinder(private val db: TiviateDatabase, private val clock: 
      * [categories], or with a title that may be a game or name a league on a channel that may be a sports one.
      * SportsDetector decides, channel by channel: these words only narrow the rows down.
      */
-    private fun candidates(playlistId: Long, categories: List<String>, from: Long, to: Long, now: Long) = SimpleSQLiteQuery(
+    private fun candidates(playlistId: Long, categories: List<String>, from: Long, to: Long, now: Long) = dbQuery(
         """SELECT p.* FROM programme p JOIN epg_source s ON s.id = p.sourceId AND p.generation = s.activeGeneration
            WHERE p.startMs >= ? AND p.startMs < ? AND p.stopMs > ?
              AND p.epgRef IN (SELECT c.epgRef FROM channel c WHERE c.playlistId = ? AND ${ChannelQuery.VISIBLE})

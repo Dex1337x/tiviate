@@ -24,7 +24,7 @@ import okhttp3.OkHttpClient
 class AppGraph(context: Context) {
     val appContext: Context = context.applicationContext
 
-    val db: TiviateDatabase by lazy { TiviateDatabase.create(appContext) }
+    val db: TiviateDatabase by lazy { app.tiviate.data.db.createDatabase(appContext) }
     val http: OkHttpClient by lazy { HttpClients.create() }
     val settings: SettingsStore by lazy { SettingsStore.create(appContext) }
     val appScope: CoroutineScope = CoroutineScope(

@@ -1,5 +1,6 @@
 package app.tiviate.data
 
+import app.tiviate.data.db.sql
 import androidx.room.withTransaction
 import app.tiviate.data.backup.Backup
 import app.tiviate.data.db.ProfileEntity
@@ -63,17 +64,17 @@ class Profiles(private val db: TiviateDatabase, private val settings: SettingsSt
         val s = settings.settings.first()
         if (s.activeProfileId == id) return
         val target = db.profiles().get(id) ?: return
-        val sql = db.openHelper.writableDatabase
+        val sql = db.sql()
         db.withTransaction {
             s.activeProfileId?.let { from ->
                 val own = JSONObject()
-                for (table in OWN) own.put(table, Backup.rows(sql.query("SELECT * FROM `$table`")))
-                sql.execSQL("UPDATE profile SET data = ?, teams = ? WHERE id = ?", arrayOf<Any>(own.toString(), s.sportsTeams.joinToString(RS), from))
+                for (table in OWN) own.put(table, sql.rows("SELECT * FROM `$table`"))
+                sql.exec("UPDATE profile SET data = ?, teams = ? WHERE id = ?", arrayOf<Any>(own.toString(), s.sportsTeams.joinToString(RS), from))
             }
-            for (table in OWN) sql.execSQL("DELETE FROM `$table`")
+            for (table in OWN) sql.exec("DELETE FROM `$table`")
             val theirs = target.data?.let(::JSONObject) ?: JSONObject()
             for (table in OWN) Backup.insertAll(sql, table, theirs.optJSONArray(table))
-            sql.execSQL("UPDATE profile SET data = NULL WHERE id = ?", arrayOf<Any>(id))
+            sql.exec("UPDATE profile SET data = NULL WHERE id = ?", arrayOf<Any>(id))
             applyKids(target)
         }
         settings.update { it.copy(activeProfileId = id, sportsTeams = target.teams.split(RS).filter { t -> t.isNotEmpty() }.toSet()) }
@@ -81,13 +82,13 @@ class Profiles(private val db: TiviateDatabase, private val settings: SettingsSt
 
     /** kids_group: [p]'s groups and a (0, "") row while [p] is a kids profile, else nothing. */
     private fun applyKids(p: ProfileEntity?) {
-        val sql = db.openHelper.writableDatabase
-        sql.execSQL("DELETE FROM kids_group")
+        val sql = db.sql()
+        sql.exec("DELETE FROM kids_group")
         if (p?.kids != true) return
-        sql.execSQL("INSERT INTO kids_group (playlistId, name) VALUES (0, '')")
+        sql.exec("INSERT INTO kids_group (playlistId, name) VALUES (0, '')")
         for (key in decode(p.allowed)) {
             val playlistId = key.substringBefore(US).toLongOrNull() ?: continue
-            sql.execSQL("INSERT OR IGNORE INTO kids_group (playlistId, name) VALUES (?, ?)", arrayOf<Any>(playlistId, key.substringAfter(US)))
+            sql.exec("INSERT OR IGNORE INTO kids_group (playlistId, name) VALUES (?, ?)", arrayOf<Any>(playlistId, key.substringAfter(US)))
         }
     }
 

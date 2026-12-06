@@ -1,9 +1,9 @@
 package app.tiviate.data.backup
 
-import android.content.ContentValues
-import android.database.Cursor
 import app.tiviate.data.SettingsStore
+import app.tiviate.data.db.DbSql
 import app.tiviate.data.db.TiviateDatabase
+import app.tiviate.data.db.sql
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -25,30 +25,28 @@ class Backup(
     private val tables = listOf("playlist", "favorite", "history", "group_pref", "custom_group", "custom_group_member", "profile", "kids_group")
 
     suspend fun toJson(nowMs: Long = System.currentTimeMillis()): String = withContext(Dispatchers.IO) {
-        val sql = db.openHelper.readableDatabase
+        val sql = db.sql()
         val out = JSONObject()
             .put("app", "Vivate")
             .put("format", FORMAT)
             .put("version", appVersion)
             .put("createdAt", nowMs)
         val t = JSONObject()
-        for (table in tables) t.put(table, rows(sql.query("SELECT * FROM `$table`")))
+        for (table in tables) t.put(table, sql.rows("SELECT * FROM `$table`"))
         // Only the guide links the viewer added: the playlists' own guides come back with the playlists.
-        t.put("epg_source", rows(sql.query("SELECT * FROM epg_source WHERE origin = 'MANUAL'")))
+        t.put("epg_source", sql.rows("SELECT * FROM epg_source WHERE origin = 'MANUAL'"))
         out.put("tables", t)
         // The playlists' own guide sources are recreated (with new ids) when they reload; hand-assigned guide
         // channels point at them by id, so keep which old id belonged to which playlist.
-        out.put("autoSources", rows(sql.query("SELECT id, playlistId FROM epg_source WHERE origin = 'AUTO' AND playlistId IS NOT NULL")))
+        out.put("autoSources", sql.rows("SELECT id, playlistId FROM epg_source WHERE origin = 'AUTO' AND playlistId IS NOT NULL"))
         // Tiviate Mod: the playlists' own guides' on/off and place in the list, and the mod's own settings.
-        out.put("autoGuides", rows(sql.query("SELECT playlistId, name, enabled, priority FROM epg_source WHERE origin = 'AUTO' AND playlistId IS NOT NULL")))
+        out.put("autoGuides", sql.rows("SELECT playlistId, name, enabled, priority FROM epg_source WHERE origin = 'AUTO' AND playlistId IS NOT NULL"))
         context?.let { out.put("mod", ModBackup.export(it)) }
         out.put(
             "channels",
-            rows(
-                sql.query(
-                    "SELECT playlistId, stableKey, hidden, customSort, name, renamed, epgOverride, ownNumber FROM channel " +
-                        "WHERE hidden = 1 OR customSort IS NOT NULL OR renamed = 1 OR epgOverride IS NOT NULL OR ownNumber IS NOT NULL",
-                ),
+            sql.rows(
+                "SELECT playlistId, stableKey, hidden, customSort, name, renamed, epgOverride, ownNumber FROM channel " +
+                    "WHERE hidden = 1 OR customSort IS NOT NULL OR renamed = 1 OR epgOverride IS NOT NULL OR ownNumber IS NOT NULL",
             ),
         )
         out.put("settings", encodeSettings(settings.exportRaw()))
@@ -65,18 +63,14 @@ class Backup(
         require(root.optInt("format") in 1..FORMAT) { "This backup was made by a newer Vivate" }
         val t = root.getJSONObject("tables")
         withContext(Dispatchers.IO) {
-            val sql = db.openHelper.writableDatabase
+            val sql = db.sql()
             // One transaction for clearing and filling: if any row can't be written, nothing is lost.
-            sql.beginTransaction()
-            try {
-                for (table in CLEAR_ORDER) sql.execSQL("DELETE FROM `$table`")
+            sql.transaction {
+                for (table in CLEAR_ORDER) sql.exec("DELETE FROM `$table`")
                 // A restored playlist counts as not loaded until its reload finishes: a restore cut short (GitHub #45)
                 // then loads it at the next start, instead of it looking loaded with no channels.
-                for (table in tables) insertAll(sql, table, t.optJSONArray(table)) { if (table == "playlist") it.putNull("lastSyncAt") }
-                insertAll(sql, "epg_source", t.optJSONArray("epg_source")) { it.put("activeGeneration", 0); it.putNull("lastSyncAt") }
-                sql.setTransactionSuccessful()
-            } finally {
-                sql.endTransaction()
+                for (table in tables) insertAll(sql, table, t.optJSONArray(table)) { if (table == "playlist") it["lastSyncAt"] = null }
+                insertAll(sql, "epg_source", t.optJSONArray("epg_source")) { it["activeGeneration"] = 0L; it["lastSyncAt"] = null }
             }
         }
         settings.importRaw(decodeSettings(root.optJSONObject("settings") ?: JSONObject()))
@@ -104,12 +98,12 @@ class Backup(
         val oldAutoSource = HashMap<Long, Long>() // old guide source id -> its playlist
         root.optJSONArray("autoSources")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { oldAutoSource[it.getLong("id")] = it.getLong("playlistId") } }
         withContext(Dispatchers.IO) {
-            val sql = db.openHelper.writableDatabase
+            val sql = db.sql()
             for (i in 0 until channels.length()) {
                 val c = channels.getJSONObject(i)
                 val override = c.optString("epgOverride").takeIf { !c.isNull("epgOverride") && it.isNotEmpty() }
                     ?.let { remapGuideRef(it, oldAutoSource) }
-                sql.execSQL(
+                sql.exec(
                     "UPDATE channel SET hidden = ?, customSort = ?, renamed = ?, " +
                         "name = CASE WHEN ? = 1 THEN ? ELSE name END, epgOverride = ?, " +
                         "epgRef = CASE WHEN ? = 'none' THEN NULL ELSE COALESCE(?, epgRef) END, " +
@@ -138,45 +132,25 @@ class Backup(
 
     companion object {
         /** A table's rows as JSON (also how [app.tiviate.data.Profiles] keeps a profile's own rows). */
-        internal fun rows(cursor: Cursor): JSONArray = cursor.use { c ->
-            val arr = JSONArray()
-            while (c.moveToNext()) {
-                val o = JSONObject()
-                for (i in 0 until c.columnCount) {
-                    val name = c.getColumnName(i)
-                    when (c.getType(i)) {
-                        Cursor.FIELD_TYPE_NULL -> o.put(name, JSONObject.NULL)
-                        Cursor.FIELD_TYPE_INTEGER -> o.put(name, c.getLong(i))
-                        Cursor.FIELD_TYPE_FLOAT -> o.put(name, c.getDouble(i))
-                        Cursor.FIELD_TYPE_STRING -> o.put(name, c.getString(i))
-                        else -> Unit // no blobs in these tables
-                    }
-                }
-                arr.put(o)
-            }
-            arr
-        }
-
-        internal fun insertAll(sql: androidx.sqlite.db.SupportSQLiteDatabase, table: String, arr: JSONArray?, adjust: (ContentValues) -> Unit = {}) {
+        internal fun insertAll(sql: DbSql, table: String, arr: JSONArray?, adjust: (MutableMap<String, Any?>) -> Unit = {}) {
             if (arr == null) return
             // Columns this version has: a backup from a newer Tiviate may carry extra ones.
-            val columns = sql.query("PRAGMA table_info(`$table`)").use { c -> buildSet { while (c.moveToNext()) add(c.getString(c.getColumnIndexOrThrow("name"))) } }
+            val columns = sql.columns(table)
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
-                val cv = ContentValues()
+                val values = HashMap<String, Any?>()
                 for (k in o.keys()) {
                     if (k !in columns) continue
-                    when (val v = o.get(k)) {
-                        JSONObject.NULL -> cv.putNull(k)
-                        is Int -> cv.put(k, v.toLong())
-                        is Long -> cv.put(k, v)
-                        is Double -> cv.put(k, v)
-                        is Boolean -> cv.put(k, if (v) 1L else 0L)
-                        else -> cv.put(k, v.toString())
+                    values[k] = when (val v = o.get(k)) {
+                        JSONObject.NULL -> null
+                        is Int -> v.toLong()
+                        is Boolean -> if (v) 1L else 0L
+                        is Long, is Double -> v
+                        else -> v.toString()
                     }
                 }
-                adjust(cv)
-                sql.insert(table, android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE, cv)
+                adjust(values)
+                sql.insert(table, values)
             }
         }
 

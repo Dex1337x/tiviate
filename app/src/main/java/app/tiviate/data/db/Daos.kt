@@ -5,8 +5,6 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
-import androidx.room.RawQuery
-import androidx.sqlite.db.SupportSQLiteQuery
 import androidx.room.Transaction
 import androidx.room.Update
 import app.tiviate.data.ChannelQuery
@@ -134,19 +132,6 @@ interface ChannelDao {
     )
     fun allGroups(playlistId: Long): Flow<List<GroupRow>>
 
-    @RawQuery(observedEntities = [ChannelEntity::class, FavoriteEntity::class, HistoryEntity::class, GroupPrefEntity::class, CustomGroupMemberEntity::class])
-    fun pageRaw(query: SupportSQLiteQuery): PagingSource<Int, ChannelEntity>
-
-    /**
-     * For lists that only read the channel and group tables (All channels and the provider's groups in any
-     * order but "most watched"): saving watch history or a favourite doesn't reload them.
-     */
-    @RawQuery(observedEntities = [ChannelEntity::class, GroupPrefEntity::class])
-    fun pageChannelsRaw(query: SupportSQLiteQuery): PagingSource<Int, ChannelEntity>
-
-    @RawQuery suspend fun idsRaw(query: SupportSQLiteQuery): List<Long>
-
-    @RawQuery suspend fun listRaw(query: SupportSQLiteQuery): List<ChannelEntity>
 
     @Query("SELECT * FROM channel WHERE id = :id") suspend fun byId(id: Long): ChannelEntity?
 
@@ -457,8 +442,6 @@ interface EpgDao {
     )
     suspend fun categoriesBetween(playlistId: Long, fromMs: Long, toMs: Long, nowMs: Long): List<String>
 
-    /** Sports, step 2 (built in SportsFinder: Room's compile-time check of its many LIKEs never finishes). */
-    @RawQuery suspend fun programmesRaw(query: SupportSQLiteQuery): List<ProgrammeEntity>
 
     @Query("SELECT COUNT(*) FROM programme WHERE sourceId = :sourceId") suspend fun countProgrammes(sourceId: Long): Int
 

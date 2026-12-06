@@ -460,7 +460,7 @@ class ChannelRepositoryTest {
         val pid = seed()
         repo.reorder(pid, Category.Group("News"), listOf("D", "C", "A"))
         repo.reorder(pid, Category.All, listOf("B", "A", "C", "D"))
-        suspend fun names(c: Category) = db.channels().listRaw(ChannelQuery.select(pid, c, ChannelSort.MANUAL, includeHidden = true)).map { it.name }
+        suspend fun names(c: Category) = db.raw().listRaw(ChannelQuery.select(pid, c, ChannelSort.MANUAL, includeHidden = true)).map { it.name }
         assertNotEquals(listOf("A", "B", "C", "D"), names(Category.All))
         repo.resetOrder(pid, Category.Group("News"))
         assertEquals(listOf("A", "C", "D"), names(Category.Group("News")))
@@ -540,7 +540,7 @@ class ChannelRepositoryTest {
     @Test
     fun theFoldedListCountsOneRowPerChannel() = runBlocking {
         val pid = seedRepeats()
-        val source = db.channels().pageChannelsRaw(ChannelQuery.select(pid, Category.All, ChannelSort.PLAYLIST, foldRepeats = true))
+        val source = db.raw().pageChannelsRaw(ChannelQuery.select(pid, Category.All, ChannelSort.PLAYLIST, foldRepeats = true))
         val page = source.load(androidx.paging.PagingSource.LoadParams.Refresh(0, 60, true)) as androidx.paging.PagingSource.LoadResult.Page
         assertEquals(listOf("News One", "Sport Two"), page.data.map { it.name })
         assertEquals(0, page.itemsAfter)
