@@ -90,13 +90,14 @@ class VideoLayerView(context: Context) : FrameLayout(context) {
         // Vivate: before Android 10 a SurfaceView's place is updated a frame or more after the screen around it,
         // so moving it with the menus made the small picture wobble (Fire TV Stick). There it moves once the
         // menus have settled.
-        if (android.os.Build.VERSION.SDK_INT < 29) {
+        if (OLD_ANDROID) {
             removeCallbacks(settle)
             postDelayed(settle, 150)
         } else apply()
     }
 
     private val settle = Runnable { apply() }
+    private val OLD_ANDROID = android.os.Build.VERSION.SDK_INT < 29
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         super.onLayout(changed, left, top, right, bottom)
@@ -109,21 +110,37 @@ class VideoLayerView(context: Context) : FrameLayout(context) {
         val w = width
         val h = height
         if (w <= 0 || h <= 0 || p.width() <= 0f || p.height() <= 0f) return
-        val sx = p.width() / w
-        val sy = p.height() / h
-        surface.pivotX = 0f
-        surface.pivotY = 0f
-        surface.scaleX = sx
-        surface.scaleY = sy
-        surface.translationX = p.left
-        surface.translationY = p.top
+        var sx = p.width() / w
+        var sy = p.height() / h
+        if (OLD_ANDROID) {
+            // Vivate: before Android 10 a scaled SurfaceView is drawn one way by the display hardware and another by
+            // the GPU, and the box switches between them whenever anything on screen redraws: the small picture
+            // shook by a pixel or two (Fire TV Stick). There the surface is given its real size and place instead.
+            val lp = surface.layoutParams as LayoutParams
+            val nw = p.width().roundToInt(); val nh = p.height().roundToInt(); val nl = p.left.roundToInt(); val nt = p.top.roundToInt()
+            if (lp.width != nw || lp.height != nh || lp.leftMargin != nl || lp.topMargin != nt) {
+                lp.width = nw; lp.height = nh; lp.leftMargin = nl; lp.topMargin = nt
+                surface.layoutParams = lp
+            }
+            surface.scaleX = 1f; surface.scaleY = 1f; surface.translationX = 0f; surface.translationY = 0f
+            sx = 1f; sy = 1f
+        } else {
+            surface.pivotX = 0f
+            surface.pivotY = 0f
+            surface.scaleX = sx
+            surface.scaleY = sy
+            surface.translationX = p.left
+            surface.translationY = p.top
+        }
         // Zoomed past its place: keep the picture inside it (in the surface's own, unscaled pixels).
         val l = max(p.left, b.left)
         val t = max(p.top, b.top)
         val r = min(p.right, b.right)
         val bt = min(p.bottom, b.bottom)
         val clip = Rect(((l - p.left) / sx).roundToInt(), ((t - p.top) / sy).roundToInt(), ((r - p.left) / sx).roundToInt(), ((bt - p.top) / sy).roundToInt())
-        if (clip.left <= 0 && clip.top <= 0 && clip.right >= w && clip.bottom >= h) {
+        val fullW = if (OLD_ANDROID) p.width().roundToInt() else w
+        val fullH = if (OLD_ANDROID) p.height().roundToInt() else h
+        if (clip.left <= 0 && clip.top <= 0 && clip.right >= fullW && clip.bottom >= fullH) {
             if (surface.clipBounds != null) surface.clipBounds = null
         } else if (surface.clipBounds != clip) {
             surface.clipBounds = clip
