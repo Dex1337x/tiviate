@@ -165,9 +165,13 @@ class LiveBuffer(private val dir: File, private val http: OkHttpClient, val wind
         segments.addLast(Segment(sequence, file, durationUs, newConnection))
         newConnection = false
         var total = segments.sumOf { it.durationUs }
-        while (segments.size > READY && (total - segments.first().durationUs >= windowMs * 1000 || dir.usableSpace < RESERVE)) {
+        // Vivate: also a size cap. A stream whose segments report no length never filled the time window, so the
+        // buffer grew until the phone was full.
+        var bytes = segments.sumOf { it.file.length() }
+        while (segments.size > READY && (total - segments.first().durationUs >= windowMs * 1000 || dir.usableSpace < RESERVE || bytes > MAX_BYTES)) {
             val old = segments.removeFirst()
             total -= old.durationUs
+            bytes -= old.file.length()
             if (old.discontinuity) droppedDiscontinuities++
             old.file.delete()
         }
@@ -215,5 +219,6 @@ class LiveBuffer(private val dir: File, private val http: OkHttpClient, val wind
         /** Not started with less free; the oldest go early below [RESERVE]. */
         private const val MIN_FREE = 300L * 1024 * 1024
         private const val RESERVE = 200L * 1024 * 1024
+        private const val MAX_BYTES = 2_000L * 1024 * 1024
     }
 }

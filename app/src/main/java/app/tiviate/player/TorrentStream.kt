@@ -28,6 +28,11 @@ object TorrentStream {
     @Volatile private var info: TorrentInfo? = null
     @Volatile private var fileIndex = 0
     private var dir: File? = null
+    /** Where the player is reading: the download stays at most [AHEAD] beyond it, so a film never fills the phone. */
+    @Volatile private var readPos = 0L
+    private const val AHEAD = 1_500L * 1024 * 1024
+    private const val RESUME_AT = 700L * 1024 * 1024
+    private const val KEEP_FREE = 2_000L * 1024 * 1024
 
     private val TRACKERS = listOf(
         "udp://tracker.opentrackr.org:1337/announce",
@@ -55,7 +60,23 @@ object TorrentStream {
         s.download(ti, cache, null, priorities, null, TorrentFlags.SEQUENTIAL_DOWNLOAD)
         val h = s.find(ti.infoHash()) ?: error("The torrent didn't start")
         h.setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
+        runCatching { h.unsetFlags(TorrentFlags.AUTO_MANAGED) }
         handle = h
+        readPos = 0L
+        thread(name = "VivateP2PLimit", isDaemon = true) {
+            var paused = false
+            while (handle === h) {
+                runCatching {
+                    val ahead = h.status().totalDone() - readPos
+                    val full = cache.usableSpace < KEEP_FREE
+                    // The player is waiting on data (it jumped back or ahead): never hold that up.
+                    val waiting = !h.havePiece(ti.mapFile(idx, readPos.coerceIn(0L, files.fileSize(idx) - 1), 1).piece())
+                    if (!paused && !waiting && (ahead > AHEAD || full)) { h.pause(); paused = true }
+                    else if (paused && (waiting || (ahead < RESUME_AT && !full))) { h.resume(); paused = false }
+                }
+                Thread.sleep(3_000)
+            }
+        }
         info = ti
         fileIndex = idx
         val path = File(cache, files.filePath(idx))
@@ -99,6 +120,7 @@ object TorrentStream {
         val last = ti.mapFile(fileIndex, (from + len - 1).coerceAtLeast(from), 1).piece()
         for (p in first..last) {
             if (h.havePiece(p)) continue
+            runCatching { h.resume() } // paused for being far ahead, but the player jumped here
             // The next few pieces get deadlines, nearest first, so the player never waits on far-off data.
             for (k in 0 until 8) runCatching { h.setPieceDeadline(p + k, 300 + k * 200) }
             var waited = 0
@@ -141,6 +163,7 @@ object TorrentStream {
         var pos = rangeStart
         while (pos <= rangeEnd) {
             val n = minOf(chunk, rangeEnd - pos + 1)
+            readPos = pos
             if (!waitFor(pos, n)) break
             // The file may not exist on disk until its first piece is written.
             var tries = 0
