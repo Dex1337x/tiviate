@@ -19,7 +19,7 @@ jobs:
 
       - name: Apply the Tiviate Mod changes (tiviate-mod.patch)
         run: |
-          git apply --3way --whitespace=nowarn --exclude=app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt tiviate-mod.patch
+          git apply --3way --whitespace=nowarn --ignore-space-change --exclude=app/src/main/java/app/tiviate/ui/settings/SettingsScreen.kt tiviate-mod.patch
           python3 - <<'PY'
           from pathlib import Path
           import re
