@@ -122,6 +122,9 @@ fun AppRoot() {
     LaunchedEffect(Unit) { graph.appScope.launch { app.tiviate.data.Weather.run(context.applicationContext, graph.http, graph.settings.settings) } }
     // Tiviate Mod: the accounts' expiry and state (side menu, and the player's backup accounts).
     LaunchedEffect(Unit) { graph.appScope.launch { app.tiviate.data.AccountExpiry.run(graph) } }
+    // Vivate: notifications show the VPN's state. On first start (and later starts while they're still off) Vivate
+    // asks for them, unless the viewer chose "Don't ask again".
+    VpnNotificationPrompt()
     // Tiviate Mod: channel line-ups laid over the playlist, again after each change and each sync.
     LaunchedEffect(Unit) {
         graph.appScope.launch {
@@ -400,4 +403,37 @@ internal suspend fun fadeInScreen(fade: androidx.compose.animation.core.Animatab
         // A fade cut short by the previous screen change must not leave everything dimmed.
         fade.snapTo(1f)
     }
+}
+
+@Composable
+private fun VpnNotificationPrompt() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    if (android.os.Build.VERSION.SDK_INT < 33) return
+    val prefs = remember { context.getSharedPreferences("vivate_prompts", android.content.Context.MODE_PRIVATE) }
+    fun granted() = androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    var show by remember { mutableStateOf(!granted() && !prefs.getBoolean("vpn_notifications_never", false)) }
+    val ask = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { ok ->
+        if (!ok) {
+            // Android stops showing its own question after two refusals: open Vivate's notification settings instead.
+            runCatching {
+                context.startActivity(
+                    android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }
+        }
+    }
+    if (!show) return
+    app.tiviate.ui.player.ChoiceDialog(
+        app.tiviate.ui.t("Turn on notifications?"),
+        listOf(
+            app.tiviate.ui.player.Choice(app.tiviate.ui.t("Allow notifications"), true) { show = false; ask.launch(android.Manifest.permission.POST_NOTIFICATIONS) },
+            app.tiviate.ui.player.Choice(app.tiviate.ui.t("Not now"), false) { show = false },
+            app.tiviate.ui.player.Choice(app.tiviate.ui.t("Don't ask again"), false) { show = false; prefs.edit().putBoolean("vpn_notifications_never", true).apply() },
+        ),
+        message = app.tiviate.ui.t("Vivate uses a notification to show whether the VPN is connected, and to keep it running."),
+        tag = "vpn_notifications_prompt",
+        onDismiss = { show = false },
+    )
 }
