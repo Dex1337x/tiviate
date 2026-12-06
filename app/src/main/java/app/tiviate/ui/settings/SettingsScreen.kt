@@ -36,6 +36,10 @@ import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.SettingsRemote
 import androidx.compose.material.icons.rounded.SportsSoccer
 import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.VpnKey
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.focusable
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.CalendarMonth
@@ -120,9 +124,9 @@ private enum class Section(val tag: String, val english: String, val icon: Image
     GENERAL("section_general", "General", Icons.Rounded.Tune),
     PLAYLISTS("section_playlists", "Playlists", Icons.Rounded.PlaylistPlay),
     GUIDE("section_guide", "TV guide", Icons.Rounded.CalendarMonth),
-    SPORTS("section_sports", "Sports", Icons.Rounded.SportsSoccer),
     APPEARANCE("section_appearance", "Appearance", Icons.Rounded.Palette),
     PLAYER("section_player", "Playback", Icons.Rounded.PlayCircle),
+    VPN("section_vpn", "VPN", Icons.Rounded.VpnKey),
     REMOTE("section_remote", "Remote control", Icons.Rounded.SettingsRemote),
     RECORDING("section_recording", "Recording", Icons.Rounded.FiberManualRecord),
     PARENTAL("section_parental", "Parental control", Icons.Rounded.Lock),
@@ -228,10 +232,10 @@ private fun SectionContent(section: Section) {
             when (section) {
                 Section.GENERAL -> GeneralSection()
                 Section.PLAYLISTS -> PlaylistsSection()
-                Section.GUIDE -> GuideSection()
-                Section.SPORTS -> SportsSection()
+                Section.GUIDE -> GuideAndSportsSection()
                 Section.APPEARANCE -> AppearanceSection()
                 Section.PLAYER -> PlayerSection()
+                Section.VPN -> VpnSection()
                 Section.REMOTE -> RemoteSection()
                 Section.RECORDING -> RecordingSection()
                 Section.PARENTAL -> ParentalSection()
@@ -240,6 +244,29 @@ private fun SectionContent(section: Section) {
                 Section.OTHER -> OtherSection()
                 Section.ABOUT -> AboutSection()
             }
+}
+@Composable
+private fun GuideAndSportsSection() {
+    var sports by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(t("TV guide") to false, t("Sports") to true).forEach { (label, isSports) ->
+                val selected = sports == isSports
+                FocusSurface(
+                    onClick = { sports = isSports },
+                    modifier = Modifier.weight(1f).testTag(if (isSports) "guide_settings_sports" else "guide_settings_epg"),
+                    container = if (selected) Tokens.Selected else Tokens.Surface,
+                    shape = Tokens.SmallShape,
+                    scale = 1f,
+                ) {
+                    Text(label, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp), style = TextStyle(color = if (selected) Tokens.Cyan else Tokens.Text, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold))
+                }
+            }
+        }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            if (sports) SportsSection() else GuideSection()
+        }
+    }
 }
 
 /**
@@ -449,7 +476,12 @@ private fun Caption(text: String) = Text(text, style = TextStyle(color = Tokens.
 @Composable
 private fun ValueRow(label: String, value: String, tag: String, onClick: () -> Unit) {
     FocusSurface(onClick = onClick, modifier = Modifier.fillMaxWidth().testTag(tag), shape = Tokens.SmallShape, scale = 1.01f) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (app.tiviate.ui.LocalFormFactor.current != app.tiviate.ui.FormFactor.TV && androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.25f) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(label, style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize))
+                Text(value, style = TextStyle(color = Tokens.Cyan, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold))
+            }
+        } else Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(label, modifier = Modifier.weight(1f), style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize))
             Text(value, style = TextStyle(color = Tokens.Cyan, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold))
         }
@@ -480,6 +512,31 @@ private fun GeneralSection() {
     }
     SectionColumn {
         Heading(t("General"))
+        // Vivate: simple mode for older viewers (TVs only).
+        if (LocalFormFactor.current == FormFactor.TV) {
+            ToggleRow(t("Simple mode"), settings.simpleMode, { update { it.copy(simpleMode = !it.simpleMode) } }, tag = "setting_simple_mode")
+            Caption(t("Fullscreen TV only, for older viewers: Up and Down change the channel, OK shows what's on. To leave it, press Back five times in a row."))
+            ValueRow(t("Simple mode size"), settings.simpleSize.label, "setting_simple_size") { update { it.copy(simpleSize = app.tiviate.data.SimpleSize.entries.after(it.simpleSize)) } }
+            ValueRow(t("Simple mode banner"), tf("%d s", settings.simpleBannerSec), "setting_simple_banner") {
+                update { it.copy(simpleBannerSec = app.tiviate.data.SIMPLE_BANNER_SECONDS.after(it.simpleBannerSec)) }
+            }
+            Caption(t("How long the channel's name stays on screen after changing channel or pressing OK. Both can also be changed from the phone, while simple mode is on."))
+            // Vivate: which channels simple mode goes through, and the PIN to leave it.
+            val simpleChoices = listOf("FAVORITES", "ALL") + (if (settings.lineupsOn) settings.lineups.map { "LINEUP:$it" } else emptyList())
+            val ctxSimple = androidx.compose.ui.platform.LocalContext.current
+            fun simpleLabel(v: String) = when {
+                v == "ALL" -> t("All channels")
+                v.startsWith("LINEUP:") -> app.tiviate.data.Lineups.all(ctxSimple).firstOrNull { it.id == v.removePrefix("LINEUP:") }?.let { "${it.flag} ${it.name}" } ?: t("Line-up")
+                else -> t("Favorites (or all channels)")
+            }
+            ValueRow(t("Simple mode channels"), simpleLabel(settings.simpleChannels), "setting_simple_channels") {
+                update { it.copy(simpleChannels = simpleChoices.after(it.simpleChannels)) }
+            }
+            ToggleRow(t("Start in simple mode"), settings.simpleOnStart, { update { it.copy(simpleOnStart = !it.simpleOnStart) } }, tag = "setting_simple_start")
+            Caption(t("Each time Tiviate opens, it's in simple mode (with \"Start Tiviate when the TV turns on\", from the moment the TV is on)."))
+            ToggleRow(t("Lock simple mode with the PIN"), settings.simpleLock, { update { it.copy(simpleLock = !it.simpleLock) } }, tag = "setting_simple_lock")
+            Caption(t("Leaving simple mode then needs the parental control PIN (set it in Parental control)."))
+        }
         ValueRow(t("Language"), settings.language?.let { tag -> app.tiviate.ui.I18n.LANGUAGES.firstOrNull { it.first == tag }?.second } ?: t("TV's language"), "setting_language") { pickLanguage = true }
         ToggleRow(t("Open last channel fullscreen on start"), settings.startFullscreen, { update { it.copy(startFullscreen = !it.startFullscreen) } }, tag = "setting_start_fullscreen")
         // Phones upright (GitHub discussion #42): the last channel plays below the list; a TV always resumes it.
@@ -801,7 +858,7 @@ private fun PlaylistsSection() {
                 val organiser = remember(active) {
                     app.tiviate.data.PhoneOrganiser(
                         graph.channels, active,
-                        backup = { app.tiviate.data.backup.Backup(graph.db, graph.settings, BuildConfig.VERSION_NAME).toJson() },
+                        backup = { app.tiviate.data.backup.Backup(graph.db, graph.settings, BuildConfig.VERSION_NAME, graph.appContext).toJson() },
                         restore = { json ->
                             require(org.json.JSONObject(json).optString("app") == "Tiviate") { "Not a Tiviate backup" }
                             graph.appScope.launch {
@@ -810,6 +867,14 @@ private fun PlaylistsSection() {
                             }
                         },
                         addGuide = { url -> graph.playlists.addEpgSource(url) },
+                        playlists = graph.playlists,
+                        settings = graph.settings,
+                        inBackground = { block -> graph.appScope.launch { runCatching { block() } } },
+                        clearPictures = {
+                            activity?.let { coil3.SingletonImageLoader.get(it).let { l -> l.memoryCache?.clear(); l.diskCache?.clear() } }
+                        },
+                        vpnContext = activity?.applicationContext,
+                        http = graph.http,
                     )
                 }
                 app.tiviate.ui.components.PhonePanel(app.tiviate.data.PhoneLink.Form.ORGANISE, onReceive = {}, Modifier.fillMaxWidth(), onAsk = organiser::answer)
@@ -955,13 +1020,16 @@ private fun GuideSection() {
         }
         return
     }
-    val manualSources = sources.count { it.origin == EpgOrigin.MANUAL }
     SectionColumn {
         Heading(t("TV guide sources"))
         Caption(t("The guide from your playlist is added automatically. Add more XMLTV links (plain, .gz or .xz) to fill gaps."))
+        Caption("Turn any guide off or on, and move them up or down: when two guides have the same channel, the higher one wins.")
         sources.forEach { s ->
             Column(Modifier.fillMaxWidth().background(Tokens.Surface, Tokens.Shape).padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(s.name + if (s.origin == EpgOrigin.AUTO) "  (from playlist)" else "", style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize, fontWeight = FontWeight.Medium))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(s.name + if (s.origin == EpgOrigin.AUTO) "  (from playlist)" else "", style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize, fontWeight = FontWeight.Medium))
+                    if (!s.enabled) Text(t("Off"), style = TextStyle(color = Tokens.Text, fontSize = Tokens.CaptionSize, fontWeight = FontWeight.Bold), modifier = Modifier.background(Tokens.TextSecondary.copy(alpha = 0.35f), Tokens.PillShape).padding(horizontal = 10.dp, vertical = 2.dp).testTag("epg_off_${s.id}"))
+                }
                 Text(XtreamUrls.redact(s.url), maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize))
                 Caption(s.lastSyncAt?.let { tf("Updated %s", DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it))) } ?: t("Not updated yet"))
                 s.lastError?.let { Text(t(it), style = TextStyle(color = Tokens.Danger, fontSize = Tokens.CaptionSize)) } // known errors are translated
@@ -979,8 +1047,16 @@ private fun GuideSection() {
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (!renaming) ActionButton(t("Rename"), { renaming = true }, tag = "epg_rename_${s.id}")
+                    // Any source can be turned off, the playlist's own guide too; the guide then updates without it.
+                    ActionButton(if (s.enabled) t("Turn off") else t("Turn on"), {
+                        scope.launch {
+                            graph.playlists.setEpgSourceEnabled(s.id, !s.enabled)
+                            val pid = settings.activePlaylistId
+                            if (pid != null && !updating) graph.appScope.launch { runCatching { graph.playlists.refreshGuide(pid) } }
+                        }
+                    }, tag = "epg_toggle_${s.id}")
                     if (s.origin == EpgOrigin.MANUAL) ActionButton(t("Remove"), { scope.launch { graph.playlists.deleteEpgSource(s.id) } })
-                    if (s.origin == EpgOrigin.MANUAL && manualSources > 1) {
+                    if (sources.size > 1) {
                         ActionButton(t("Move up"), { scope.launch { graph.playlists.moveEpgSource(s.id, up = true) } }, tag = "epg_up_${s.id}")
                         ActionButton(t("Move down"), { scope.launch { graph.playlists.moveEpgSource(s.id, up = false) } }, tag = "epg_down_${s.id}")
                     }
@@ -997,7 +1073,7 @@ private fun GuideSection() {
                 if (!updating) graph.appScope.launch { runCatching { graph.playlists.refreshGuide(pid) } }
             }, primary = true, tag = "epg_refresh")
         }
-        if (manualSources > 1) Caption(t("When two guide links have the same channel, the higher one wins (from the next guide update)."))
+        if (sources.size > 1) Caption(t("When two guide links have the same channel, the higher one wins (from the next guide update)."))
         settings.activePlaylistId?.let { pid ->
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 ActionButton(if (unguided == null) t("Channels without a guide") else t("Hide the list"), {
@@ -1106,90 +1182,278 @@ private fun PlayerSection() {
     val scope = rememberCoroutineScope()
     val settings by graph.settings.settings.collectAsStateWithLifecycle(AppSettings())
     fun update(transform: (AppSettings) -> AppSettings) = scope.launch { graph.settings.update(transform) }
+    val groups = listOf("Player", "Video", "Audio", "Subtitles", "Live TV")
+    var group by remember { mutableStateOf("Player") }
     SectionColumn {
         Heading(t("Playback"))
-        val label = settings.bufferPreset.label
-        FocusSurface(onClick = { update { it.copy(bufferPreset = nextPreset(it.bufferPreset)) } }, modifier = Modifier.fillMaxWidth().testTag("setting_buffer")) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(t("Buffer size"), modifier = Modifier.weight(1f), style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize))
-                Text(label, style = TextStyle(color = Tokens.Cyan, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            groups.forEach { item ->
+                val selected = group == item
+                FocusSurface(
+                    onClick = { group = item },
+                    modifier = Modifier.testTag("playback_group_${item.lowercase().replace(' ', '_')}"),
+                    container = if (selected) Tokens.Selected else Tokens.Surface,
+                    shape = Tokens.SmallShape,
+                    scale = 1f,
+                ) {
+                    Text(t(item), modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp), style = TextStyle(color = if (selected) Tokens.Cyan else Tokens.Text, fontSize = Tokens.BodySize, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium))
+                }
             }
         }
-        Caption(t("A bigger buffer helps if channels often pause to load; a smaller one changes channels faster on a good connection."))
-        ToggleRow(t("Prefer software video decoder"), settings.preferSoftwareDecoder, { update { it.copy(preferSoftwareDecoder = !it.preferSoftwareDecoder) } }, tag = "setting_software")
-        ToggleRow(t("Prefer software audio decoder"), settings.preferSoftwareAudio, { update { it.copy(preferSoftwareAudio = !it.preferSoftwareAudio) } }, tag = "setting_software_audio")
-        Caption(t("Turn on if a channel plays without sound or the sound stutters."))
-        ToggleRow(t("Audio passthrough (Dolby, DTS)"), settings.audioPassthrough, { update { it.copy(audioPassthrough = !it.audioPassthrough) } }, tag = "setting_passthrough")
-        Caption(t("Surround sound goes to the TV, soundbar or receiver as it is, when it can take it. Turn off if one gives no sound: Tiviate then decodes it."))
-        ToggleRow(t("Always highest quality"), settings.highestQuality, { update { it.copy(highestQuality = !it.highestQuality) } }, tag = "setting_highest_quality")
-        Caption(t("Off: automatic — the quality follows your connection."))
-        ToggleRow(t("Tunneled playback"), settings.tunneling, { update { it.copy(tunneling = !it.tunneling) } }, tag = "setting_tunneling")
-        ToggleRow(t("Match TV refresh rate to video"), settings.matchRefreshRate, { update { it.copy(matchRefreshRate = !it.matchRefreshRate) } }, tag = "setting_afr")
-        Caption(t("Refresh-rate matching removes judder on 25/50 fps channels; the screen may blink when it switches."))
-        ToggleRow(t("Prefer surround sound (5.1/7.1) when a channel has it"), settings.preferSurround, { update { it.copy(preferSurround = !it.preferSurround) } }, tag = "setting_surround")
-        ValueRow(t("Audio sync"), app.tiviate.ui.player.audioSyncLabel(settings.audioOffsetMs), "setting_audio_sync") {
-            update { it.copy(audioOffsetMs = listOf(0, 50, 100, 150, 200, 300, 400, 500, -500, -400, -300, -200, -150, -100, -50).after(it.audioOffsetMs)) }
-        }
-        ToggleRow(t("Black screen while switching channels"), settings.blackOnSwitch, { update { it.copy(blackOnSwitch = !it.blackOnSwitch) } }, tag = "setting_black")
-        ToggleRow(t("Use TextureView for the video"), settings.videoTextureView, { update { it.copy(videoTextureView = !it.videoTextureView) } }, tag = "setting_texture_view")
-        Caption(t("Keeps the last picture on screen while switching (some TVs turn green without it); may cost HDR or overlays on others."))
-        ToggleRow(t("Rewind live TV"), settings.liveRewind, { update { it.copy(liveRewind = !it.liveRewind) } }, tag = "setting_live_rewind")
-        if (settings.liveRewind) {
-            ValueRow(t("Keep the last"), tf("%d min", settings.liveRewindMinutes), "setting_live_rewind_minutes") {
-                update { it.copy(liveRewindMinutes = listOf(15, 30, 60, 120).after(it.liveRewindMinutes)) }
+        Heading(t(group))
+        when (group) {
+            "Player" -> {
+                ValueRow(t("Player"), settings.player.label, "setting_player") { update { it.copy(player = app.tiviate.data.PlayerChoice.entries.after(it.player)) } }
+                Caption(t("VLC is the main player. Media3 is the built-in fallback; Lite is tried for compatible live streams."))
+                val enginePrefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("player_engine_memory", android.content.Context.MODE_PRIVATE)
+                var enabledPlayers by remember { mutableStateOf(app.tiviate.data.PlayerChoice.entries.filter { enginePrefs.getBoolean("engine_enabled_${it.name}", true) }.toSet()) }
+                app.tiviate.data.PlayerChoice.entries.forEach { choice ->
+                    ToggleRow(tf("Enable %s", choice.label), choice in enabledPlayers, {
+                        if (enabledPlayers.size > 1 || choice !in enabledPlayers) {
+                            val next = if (choice in enabledPlayers) enabledPlayers - choice else enabledPlayers + choice
+                            enabledPlayers = next
+                            enginePrefs.edit().putBoolean("engine_enabled_${choice.name}", choice in next).apply()
+                            graph.appScope.launch { graph.player.retry() }
+                        }
+                    }, tag = "setting_engine_${choice.name.lowercase()}")
+                }
+                Caption(t("At least one playback engine must remain enabled."))
+                val label = settings.bufferPreset.label
+                FocusSurface(onClick = { update { it.copy(bufferPreset = nextPreset(it.bufferPreset)) } }, modifier = Modifier.fillMaxWidth().testTag("setting_buffer")) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(t("Buffer size"), modifier = Modifier.weight(1f), style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize))
+                        Text(label, style = TextStyle(color = Tokens.Cyan, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold))
+                    }
+                }
+                Caption(t("A bigger buffer helps if channels often pause to load; a smaller one changes channels faster on a good connection."))
+                ToggleRow(t("Play from another playlist when a channel can't play"), settings.failoverToOtherPlaylists, { update { it.copy(failoverToOtherPlaylists = !it.failoverToOtherPlaylists) } }, tag = "setting_failover")
+                Caption(t("Backup order: your playlists' order in Settings → Playlists."))
+                ToggleRow(t("Play a channel's repeats as its sources"), settings.repeatsAsSources, { update { it.copy(repeatsAsSources = !it.repeatsAsSources) } }, tag = "setting_repeats_as_sources")
+                Caption(t("Multi-source lists show one row; Sources in the player picks a link."))
+                if (settings.repeatsAsSources) {
+                    ToggleRow(t("Try the channel's other sources in the same list"), settings.failoverWithinPlaylist, { update { it.copy(failoverWithinPlaylist = !it.failoverWithinPlaylist) } }, tag = "setting_failover_siblings")
+                    Caption(t("Play the next link when one source fails."))
+                }
+                ToggleRow(t("Always open channels in another player"), settings.alwaysExternalPlayer, { update { it.copy(alwaysExternalPlayer = !it.alwaysExternalPlayer) } }, tag = "setting_external")
+                ToggleRow(t("Picture-in-picture when Home is pressed"), settings.pipOnHome, { update { it.copy(pipOnHome = !it.pipOnHome) } }, tag = "setting_pip_home")
+                if (app.tiviate.ui.LocalFormFactor.current != app.tiviate.ui.FormFactor.TV) {
+                    val bgContext = androidx.compose.ui.platform.LocalContext.current
+                    val askNotifications = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
+                    ToggleRow(t("Keep playing in the background"), settings.backgroundPlayback, {
+                        val turningOn = !settings.backgroundPlayback
+                        update { it.copy(backgroundPlayback = turningOn) }
+                        if (turningOn && android.os.Build.VERSION.SDK_INT >= 33 &&
+                            bgContext.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                        ) askNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                    }, tag = "setting_background_playback")
+                    Caption(t("Leaving the app or turning the screen off keeps sound playing in the notification."))
+                }
+                ToggleRow(t("Play the next episode automatically"), settings.autoNextEpisode, { update { it.copy(autoNextEpisode = !it.autoNextEpisode) } }, tag = "setting_auto_next")
+                ToggleRow(t("Speed button for films and episodes"), settings.filmSpeed, { update { it.copy(filmSpeed = !it.filmSpeed) } }, tag = "setting_film_speed")
+                Caption(t("Play films and episodes from 0.5× to 2×."))
+            }
+            "Video" -> {
+                ToggleRow(t("Prefer software video decoder"), settings.preferSoftwareDecoder, { update { it.copy(preferSoftwareDecoder = !it.preferSoftwareDecoder) } }, tag = "setting_software")
+                ToggleRow(t("Always highest quality"), settings.highestQuality, { update { it.copy(highestQuality = !it.highestQuality) } }, tag = "setting_highest_quality")
+                Caption(t("Off: automatic quality follows your connection."))
+                ToggleRow(t("Tunneled playback"), settings.tunneling, { update { it.copy(tunneling = !it.tunneling) } }, tag = "setting_tunneling")
+                ToggleRow(t("Match TV refresh rate to video"), settings.matchRefreshRate, { update { it.copy(matchRefreshRate = !it.matchRefreshRate) } }, tag = "setting_afr")
+                Caption(t("Reduces judder for 25/50 fps video; the screen may blink when it switches."))
+                ToggleRow(t("Multi-view: one big picture and three small"), settings.multiViewBig, { update { it.copy(multiViewBig = !it.multiViewBig) } }, tag = "setting_multiview_big")
+                ToggleRow(t("Black screen while switching channels"), settings.blackOnSwitch, { update { it.copy(blackOnSwitch = !it.blackOnSwitch) } }, tag = "setting_black")
+                ToggleRow(t("Use TextureView for the video"), settings.videoTextureView, { update { it.copy(videoTextureView = !it.videoTextureView) } }, tag = "setting_texture_view")
+                Caption(t("Some TVs need TextureView to avoid a green picture; others lose HDR or overlays."))
+                ValueRow(t("Display mode"), settings.displayMode.label, "setting_display_mode") { update { it.copy(displayMode = app.tiviate.data.DisplayMode.entries.after(it.displayMode)) } }
+                ValueRow(t("Zoom"), "${settings.zoomPercent}%", "setting_zoom") { update { it.copy(zoomPercent = listOf(100, 110, 120, 130, 140, 150).after(it.zoomPercent)) } }
+            }
+            "Audio" -> {
+                ToggleRow(t("Prefer software audio decoder"), settings.preferSoftwareAudio, { update { it.copy(preferSoftwareAudio = !it.preferSoftwareAudio) } }, tag = "setting_software_audio")
+                Caption(t("Turn on if a channel plays without sound or the sound stutters."))
+                ToggleRow(t("Audio passthrough (Dolby, DTS)"), settings.audioPassthrough, { update { it.copy(audioPassthrough = !it.audioPassthrough) } }, tag = "setting_passthrough")
+                Caption(t("Surround sound goes to the TV or receiver as-is when it supports it. Turn off if there is no sound."))
+                ToggleRow(t("Prefer surround sound (5.1/7.1) when a channel has it"), settings.preferSurround, { update { it.copy(preferSurround = !it.preferSurround) } }, tag = "setting_surround")
+                ValueRow(t("Audio sync"), app.tiviate.ui.player.audioSyncLabel(settings.audioOffsetMs), "setting_audio_sync") {
+                    update { it.copy(audioOffsetMs = listOf(0, 50, 100, 150, 200, 300, 400, 500, -500, -400, -300, -200, -150, -100, -50).after(it.audioOffsetMs)) }
+                }
+                ValueRow(t("Audio language"), settings.preferredAudioLanguage?.let { java.util.Locale.forLanguageTag(it).displayLanguage.ifBlank { it } } ?: t("Not set"), "setting_audio_lang") {
+                    update { if (it.preferredAudioLanguage != null) it.copy(preferredAudioLanguage = null) else it }
+                }
+                Caption(t("Choose a language while watching: Down → Audio → use it for all channels. OK here clears it."))
+            }
+            "Subtitles" -> {
+                val captionContext = androidx.compose.ui.platform.LocalContext.current
+                ActionButton(t("Subtitle style (TV settings)"), {
+                    runCatching { captionContext.startActivity(android.content.Intent(android.provider.Settings.ACTION_CAPTIONING_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                }, tag = "setting_caption_style")
+                Caption(t("Subtitle size, colour and background come from the TV's caption settings."))
+                ToggleRow(t("Subtitles on"), settings.subtitlesForAll, { update { it.copy(subtitlesForAll = !it.subtitlesForAll) } }, tag = "setting_subs_all")
+                ToggleRow(t("Subtitles on for English channels"), settings.englishSubtitles, { update { it.copy(englishSubtitles = !it.englishSubtitles) } }, tag = "setting_subs_english")
+            }
+            "Live TV" -> {
+                ToggleRow(t("Rewind live TV"), settings.liveRewind, { update { it.copy(liveRewind = !it.liveRewind) } }, tag = "setting_live_rewind")
+                if (settings.liveRewind) {
+                    ValueRow(t("Keep the last"), tf("%d min", settings.liveRewindMinutes), "setting_live_rewind_minutes") {
+                        update { it.copy(liveRewindMinutes = listOf(15, 30, 60, 120).after(it.liveRewindMinutes)) }
+                    }
+                }
+                Caption(t("Pause and rewind live channels; it uses about 1 GB an hour in HD."))
+                ValueRow(t("Skip with Left/Right in the archive"), settings.archiveSkipSec.let { if (it < 60) tf("%d s", it) else tf("%d min", it / 60) }, "setting_archive_skip") {
+                    update { it.copy(archiveSkipSec = listOf(5, 10, 15, 30, 60, 120, 300).after(it.archiveSkipSec)) }
+                }
+                ToggleRow(t("Try catch-up even when the playlist says nothing about it"), settings.catchupGuess, { update { it.copy(catchupGuess = !it.catchupGuess) } }, tag = "setting_catchup_guess")
             }
         }
-        Caption(t("Pause and go back on any live channel: Tiviate keeps the last minutes on the device while you watch (about 1 GB an hour in HD). Channels take a moment longer to start."))
-        // GitHub #53: how far Left/Right skip in the archive (to jump past adverts).
-        ValueRow(t("Skip with Left/Right in the archive"), settings.archiveSkipSec.let { if (it < 60) tf("%d s", it) else tf("%d min", it / 60) }, "setting_archive_skip") {
-            update { it.copy(archiveSkipSec = listOf(5, 10, 15, 30, 60, 120, 300).after(it.archiveSkipSec)) }
+    }
+}
+/** Vivate: Private Internet Access for this app only (see [app.tiviate.vpn.PiaVpn]). */
+@Composable
+private fun VpnSection() {
+    val graph = LocalGraph.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val prefs = remember { app.tiviate.vpn.PiaVpn.prefs(context) }
+    var user by remember { mutableStateOf(prefs.user) }
+    var pass by remember { mutableStateOf(prefs.pass) }
+    var region by remember { mutableStateOf(prefs.region) }
+    var auto by remember { mutableStateOf(prefs.autoConnect) }
+    var regions by remember { mutableStateOf<List<app.tiviate.vpn.PiaVpn.Region>>(emptyList()) }
+    val status by app.tiviate.vpn.PiaVpn.status.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { regions = runCatching { app.tiviate.vpn.PiaVpn.regions(graph.http) }.getOrDefault(emptyList()) }
+    fun save() { prefs.user = user; if (pass.isNotEmpty()) prefs.pass = pass; prefs.region = region }
+    // Server picker: null = closed, "" = the list of countries, "IE" = that country's servers.
+    var picker by remember { mutableStateOf<String?>(null) }
+    var pings by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
+    // Ping every region when the picker opens, so the nearest countries come first.
+    LaunchedEffect(picker != null, regions.size) {
+        if (picker != null && regions.isNotEmpty()) pings = runCatching { app.tiviate.vpn.PiaVpn.pings(regions) }.getOrDefault(emptyMap())
+    }
+    picker?.let { country ->
+        val vpn = app.tiviate.vpn.PiaVpn
+        androidx.activity.compose.BackHandler { picker = if (country.isEmpty()) null else "" }
+        val choose: (String) -> Unit = { id -> region = id; prefs.region = id; picker = null }
+        val ms = { id: String -> pings[id] ?: Long.MAX_VALUE }
+        val pingLabel = { best: Long -> if (best == Long.MAX_VALUE) "" else " · $best ms" }
+        if (country.isEmpty()) {
+            // Nearest (lowest ping) first; countries that didn't answer (or before the pings are in) by name.
+            val byCountry = regions.groupBy { it.country }.toList()
+                .sortedWith(compareBy({ (_, list) -> list.minOf { ms(it.id) } }, { vpn.countryName(it.first) }))
+            val choices = listOf(app.tiviate.ui.player.Choice("⚡ Auto (fastest)", region == vpn.AUTO) { choose(vpn.AUTO) }) +
+                byCountry.map { (code, list) ->
+                    val best = list.minOf { ms(it.id) }
+                    val label = (vpn.flag(code) + " " + vpn.countryName(code)).trim() + pingLabel(best) + if (list.size > 1) "  (${list.size})" else ""
+                    app.tiviate.ui.player.Choice(label, list.any { it.id == region }) { if (list.size == 1) choose(list[0].id) else picker = code }
+                }
+            app.tiviate.ui.player.ChoiceDialog(
+                "VPN server", choices, empty = "Loading PIA's servers…", tag = "vpn_countries", onDismiss = { picker = null },
+                message = if (pings.isEmpty()) "Measuring ping…" else "Nearest first",
+            )
+        } else {
+            val list = regions.filter { it.country == country }.sortedWith(compareBy({ ms(it.id) }, { it.name }))
+            app.tiviate.ui.player.ChoiceDialog(
+                (vpn.flag(country) + " " + vpn.countryName(country)).trim(),
+                list.map { r -> app.tiviate.ui.player.Choice(r.name + pingLabel(ms(r.id)), r.id == region) { choose(r.id) } },
+                tag = "vpn_regions", onDismiss = { picker = "" },
+            )
         }
-        ToggleRow(t("Speed button for films and episodes"), settings.filmSpeed, { update { it.copy(filmSpeed = !it.filmSpeed) } }, tag = "setting_film_speed")
-        Caption(t("Play films and episodes from 0.5× to 2×. Live channels always play at normal speed."))
-        ToggleRow(t("Multi-view: one big picture and three small"), settings.multiViewBig, { update { it.copy(multiViewBig = !it.multiViewBig) } }, tag = "setting_multiview_big")
-        Caption(t("Off: four pictures of the same size."))
-        ToggleRow(t("Play from another playlist when a channel can't play"), settings.failoverToOtherPlaylists, { update { it.copy(failoverToOtherPlaylists = !it.failoverToOtherPlaylists) } }, tag = "setting_failover")
-        ToggleRow(t("Play a channel's repeats as its sources"), settings.repeatsAsSources, { update { it.copy(repeatsAsSources = !it.repeatsAsSources) } }, tag = "setting_repeats_as_sources")
-        Caption(t("Multi-source lists (one channel listed with several links) show one row; the player's Sources option picks a link."))
-        // Only with repeats as sources: the player looks up a channel's other links then.
-        if (settings.repeatsAsSources) {
-            ToggleRow(t("Try the channel's other sources in the same list"), settings.failoverWithinPlaylist, { update { it.copy(failoverWithinPlaylist = !it.failoverWithinPlaylist) } }, tag = "setting_failover_siblings")
-            Caption(t("Multi-source lists (one channel listed with several links) play the next link when one fails."))
+        return
+    }
+    val connectNow = { graph.appScope.launch { app.tiviate.vpn.PiaVpn.connect(context, graph.http) }; Unit }
+    // Android asks once whether Vivate may set up a VPN; after that it connects straight away (and at start).
+    val allow = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) {
+        if (app.tiviate.vpn.PiaVpn.permissionIntent(context) == null) connectNow()
+    }
+    val requestVpnPermission = {
+        val ask = app.tiviate.vpn.PiaVpn.permissionIntent(context)
+        if (ask != null) allow.launch(ask) else connectNow()
+    }
+    val notificationPermission = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { requestVpnPermission() }
+    val beginVpnConnection = {
+        save()
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        else requestVpnPermission()
+    }
+    SectionColumn {
+        Heading("VPN (Private Internet Access)")
+        Caption("Only Vivate's traffic goes through PIA; the rest of this box stays on its normal connection.")
+        TvTextField("PIA username", user, { user = it }, tag = "vpn_user", hint = "p1234567", keyboardType = androidx.compose.ui.text.input.KeyboardType.Text)
+        TvTextField("PIA password", pass, { pass = it }, tag = "vpn_pass", password = true)
+        val regionName = if (region == app.tiviate.vpn.PiaVpn.AUTO) "Auto (fastest)" else regions.firstOrNull { it.id == region }?.name ?: region
+        val regionFlag = regions.firstOrNull { it.id == region }?.let { app.tiviate.vpn.PiaVpn.flag(it.country) + " " }.orEmpty()
+        ValueRow("Server", regionFlag + regionName, "vpn_region") {
+            if (regions.isEmpty()) graph.appScope.launch { regions = runCatching { app.tiviate.vpn.PiaVpn.regions(graph.http) }.getOrDefault(emptyList()) }
+            picker = ""
         }
-        ToggleRow(t("Try catch-up even when the playlist says nothing about it"), settings.catchupGuess, { update { it.copy(catchupGuess = !it.catchupGuess) } }, tag = "setting_catchup_guess")
-        ToggleRow(t("Always open channels in another player"), settings.alwaysExternalPlayer, { update { it.copy(alwaysExternalPlayer = !it.alwaysExternalPlayer) } }, tag = "setting_external")
-        ToggleRow(t("Picture-in-picture when Home is pressed"), settings.pipOnHome, { update { it.copy(pipOnHome = !it.pipOnHome) } }, tag = "setting_pip_home")
-        // Phones and tablets only: on TVs it would lag and fail.
-        if (app.tiviate.ui.LocalFormFactor.current != app.tiviate.ui.FormFactor.TV) {
-            val bgContext = androidx.compose.ui.platform.LocalContext.current
-            // Android 13+: the notification with play/pause and stop needs this permission.
-            val askNotifications = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
-            ToggleRow(t("Keep playing in the background"), settings.backgroundPlayback, {
-                val turningOn = !settings.backgroundPlayback
-                update { it.copy(backgroundPlayback = !it.backgroundPlayback) }
-                if (turningOn && android.os.Build.VERSION.SDK_INT >= 33 &&
-                    bgContext.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
-                ) askNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-            }, tag = "setting_background_playback")
-            Caption(t("Leaving Tiviate or turning the screen off keeps the sound playing, with play/pause in the notification."))
+        ToggleRow("Connect automatically when Vivate starts", auto, { auto = !auto; prefs.autoConnect = auto }, tag = "vpn_auto")
+        val state = when (status.state) {
+            app.tiviate.vpn.PiaVpn.State.ON -> "Connected" + (status.region?.let { " · $it" } ?: "")
+            app.tiviate.vpn.PiaVpn.State.CONNECTING -> "Connecting…"
+            app.tiviate.vpn.PiaVpn.State.ERROR -> "Not connected: " + (status.message ?: "error")
+            app.tiviate.vpn.PiaVpn.State.OFF -> "Not connected"
         }
-        ToggleRow(t("Play the next episode automatically"), settings.autoNextEpisode, { update { it.copy(autoNextEpisode = !it.autoNextEpisode) } }, tag = "setting_auto_next")
-        val captionContext = androidx.compose.ui.platform.LocalContext.current
-        ActionButton(t("Subtitle style (TV settings)"), {
-            runCatching { captionContext.startActivity(android.content.Intent(android.provider.Settings.ACTION_CAPTIONING_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
-        }, tag = "setting_caption_style")
-        Caption(t("Subtitles use the size, colour and background chosen in the TV's caption settings."))
-        Heading(t("For all channels"))
-        ValueRow(
-            t("Audio language"),
-            settings.preferredAudioLanguage?.let { java.util.Locale.forLanguageTag(it).displayLanguage.ifBlank { it } } ?: t("Not set"),
-            "setting_audio_lang",
-        ) { if (settings.preferredAudioLanguage != null) update { it.copy(preferredAudioLanguage = null) } }
-        Caption(t("Choose it while watching: Down → Audio → \"Use this language for all channels\". OK here clears it."))
-        ToggleRow(t("Subtitles on"), settings.subtitlesForAll, { update { it.copy(subtitlesForAll = !it.subtitlesForAll) } }, tag = "setting_subs_all")
-        ToggleRow(t("Subtitles on for English channels"), settings.englishSubtitles, { update { it.copy(englishSubtitles = !it.englishSubtitles) } }, tag = "setting_subs_english")
-        ValueRow(t("Display mode"), settings.displayMode.label, "setting_display_mode") { update { it.copy(displayMode = DisplayMode.entries.after(it.displayMode)) } }
-        ValueRow(t("Zoom"), "${settings.zoomPercent}%", "setting_zoom") { update { it.copy(zoomPercent = listOf(100, 110, 120, 130, 140, 150).after(it.zoomPercent)) } }
+        Text(state, style = TextStyle(color = if (status.state == app.tiviate.vpn.PiaVpn.State.ON) Tokens.Cyan else Tokens.Text, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold), modifier = Modifier.testTag("vpn_status"))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (status.state == app.tiviate.vpn.PiaVpn.State.ON || status.state == app.tiviate.vpn.PiaVpn.State.CONNECTING) {
+                ActionButton("Disconnect", { graph.appScope.launch { app.tiviate.vpn.PiaVpn.disconnect() } }, tag = "vpn_disconnect")
+            } else {
+                ActionButton("Connect", beginVpnConnection, primary = true, tag = "vpn_connect")
+            }
+            ActionButton("Save", { save() }, tag = "vpn_save")
+        }
+        Caption("Server: pick a country, then a city when it has several; Auto uses the fastest one. You can also set all of this from your phone: Settings → Playlists → Organise from your phone.")
+        val savedPlaylists by graph.playlists.playlists.collectAsStateWithLifecycle(emptyList())
+        var checking by remember { mutableStateOf(false) }
+        var report by remember { mutableStateOf<app.tiviate.vpn.ConnectionDiagnostics.Report?>(null) }
+        ActionButton(if (checking) "Checking…" else "Test connection", {
+            if (!checking) {
+                checking = true
+                graph.appScope.launch {
+                    report = app.tiviate.vpn.ConnectionDiagnostics.run(context, graph.http, savedPlaylists, status.state == app.tiviate.vpn.PiaVpn.State.ON)
+                    checking = false
+                }
+            }
+        }, primary = true, tag = "vpn_test_connection")
+        Caption("Checks the VPN, internet access, download speed, and every saved playlist link. The speed test downloads about 5 MB.")
+        report?.let { result ->
+            // Compact, horizontally navigable results; focus gets a visible selection and scrolls into view.
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                @Composable fun ResultTile(title: String, detail: String, icon: androidx.compose.ui.graphics.vector.ImageVector, tag: String) {
+                    var focused by remember(tag) { mutableStateOf(false) }
+                    FocusSurface(
+                        onClick = {},
+                        modifier = Modifier.width(156.dp).onFocusChanged { focused = it.isFocused }.testTag(tag),
+                        container = if (focused) Tokens.Selected else Tokens.Surface,
+                        shape = Tokens.SmallShape,
+                        scale = 1f,
+                    ) {
+                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                Icon(icon, contentDescription = null, tint = if (focused) Tokens.Cyan else Tokens.TextSecondary, modifier = Modifier.size(18.dp))
+                                Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(color = if (focused) Tokens.Cyan else Tokens.Text, fontSize = Tokens.CaptionSize, fontWeight = FontWeight.SemiBold))
+                            }
+                            Text(detail, maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize))
+                        }
+                    }
+                }
+                ResultTile("VPN", if (result.vpnConnected) "Connected" else "Off", Icons.Rounded.VpnKey, "vpn_test_vpn")
+                ResultTile("Internet", if (result.internetConnected) "Reachable" else "Not reachable", Icons.Rounded.Public, "vpn_test_internet")
+                ResultTile(
+                    "Speed",
+                    result.downloadMbps?.let { String.format(java.util.Locale.ROOT, "%.1f Mbps", it) } ?: (result.speedError ?: "Unavailable"),
+                    Icons.Rounded.Sync,
+                    "vpn_test_speed",
+                )
+                result.playlists.forEach { item ->
+                    ResultTile(item.name, (if (item.ok) "✓ " else "⚠ ") + item.detail, if (item.ok) Icons.Rounded.VerifiedUser else Icons.Rounded.Info, "vpn_test_playlist_${item.id}")
+                }
+            }
+        }
     }
 }
 
@@ -1274,6 +1538,49 @@ private fun AppearanceSection() {
         ValueRow(t("Clock size"), settings.clockSize.label, "setting_clock_size") { update { it.copy(clockSize = app.tiviate.data.ClockSize.entries.after(it.clockSize)) } }
         ToggleRow(t("Show the date"), settings.clockShowDate, { update { it.copy(clockShowDate = !it.clockShowDate) } }, tag = "setting_clock_date")
         ValueRow(t("Clock on the video"), settings.clockCorner.label, "setting_clock_corner") { update { it.copy(clockCorner = app.tiviate.data.ClockCorner.entries.after(it.clockCorner)) } }
+        // Vivate: the VPN's status and the weather beside the clock.
+        ToggleRow(t("Show the VPN's status"), settings.clockVpn, { update { it.copy(clockVpn = !it.clockVpn) } }, tag = "setting_clock_vpn")
+        val askLocation = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        ToggleRow(t("Show the weather"), settings.clockWeather, {
+            val turningOn = !settings.clockWeather
+            update { it.copy(clockWeather = turningOn) }
+            if (turningOn && settings.weatherTown.isNullOrBlank() && !app.tiviate.data.Weather.locationAllowed(ctx)) {
+                runCatching { askLocation.launch(android.Manifest.permission.ACCESS_COARSE_LOCATION) }
+            }
+        }, tag = "setting_clock_weather")
+        if (settings.clockWeather) {
+            var town by remember(settings.weatherTown) { mutableStateOf(settings.weatherTown.orEmpty()) }
+            TvTextField(t("Weather for (town, optional)"), town, { town = it }, tag = "setting_weather_town", hint = t("Empty: where the box is"))
+            ActionButton(t("Save town"), { update { it.copy(weatherTown = town.trim().ifEmpty { null }) } })
+            Caption(t("Empty: the weather is for where the box is (its location, or else its internet connection). A town typed here always wins."))
+        }
+        // Vivate: channel line-ups.
+        Heading(t("Channel line-ups"))
+        ToggleRow(t("Use channel line-ups"), settings.lineupsOn, { update { it.copy(lineupsOn = !it.lineupsOn) } }, tag = "setting_lineups")
+        Caption(t("One section per country with all its channels, numbered from 1: first in a well-known service's order (Polsat Box, Saorview, Freeview), then the rest grouped by kind. Paste your own line-ups from your phone."))
+        if (settings.lineupsOn) {
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            val changed by app.tiviate.data.Lineups.changes.collectAsStateWithLifecycle()
+            val lineups = remember(changed) { app.tiviate.data.Lineups.all(ctx) }
+            lineups.forEach { l ->
+                val on = l.id in settings.lineups
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    app.tiviate.ui.components.LineupBadge(l, 36.dp)
+                    Box(Modifier.weight(1f)) {
+                        ToggleRow("${l.flag} ${l.name}", on, { update { s -> s.copy(lineups = if (on) s.lineups - l.id else s.lineups + l.id) } }, tag = "lineup_${l.id}")
+                    }
+                    if (on && settings.lineups.indexOf(l.id) > 0) {
+                        ActionButton(t("Move up"), {
+                            update { s -> val i = s.lineups.indexOf(l.id); if (i > 0) s.copy(lineups = s.lineups.toMutableList().apply { removeAt(i); add(i - 1, l.id) }) else s }
+                        }, tag = "lineup_up_${l.id}")
+                    }
+                }
+            }
+            ToggleRow(t("Use the first line-up's channel numbers"), settings.lineupNumbers, { update { it.copy(lineupNumbers = !it.lineupNumbers) } }, tag = "setting_lineup_numbers")
+            Caption(t("Typing 1 then plays its channel 1. Turning this off gives the channels their old numbers back."))
+            ToggleRow(t("Add the country's other channels after a line-up"), settings.lineupRest, { update { it.copy(lineupRest = !it.lineupRest) } }, tag = "setting_lineup_rest")
+        }
         Heading(t("Groups list"))
         ToggleRow(t("Show \"All channels\""), settings.showAllChannels, { update { it.copy(showAllChannels = !it.showAllChannels) } }, tag = "setting_show_all")
         ToggleRow(t("Show \"Favorites\""), settings.showFavoritesGroup, { update { it.copy(showFavoritesGroup = !it.showFavoritesGroup) } }, tag = "setting_show_favorites")
@@ -1288,6 +1595,13 @@ private fun AppearanceSection() {
             val nav = LocalNavigator.current
             ActionButton(t("Manage groups"), { nav.push(Screen.ManageGroups(pid)) }, tag = "setting_manage_groups")
         }
+        Heading(t("Side menu"))
+        ToggleRow(t("Show Sports"), !settings.hideSports, { update { it.copy(hideSports = !it.hideSports) } }, tag = "setting_menu_sports")
+        ToggleRow(t("Show Movies & Series"), !settings.hideLibrary, { update { it.copy(hideLibrary = !it.hideLibrary) } }, tag = "setting_menu_library")
+        ToggleRow(t("Show Recordings"), !settings.hideRecordings, { update { it.copy(hideRecordings = !it.hideRecordings) } }, tag = "setting_menu_recordings")
+        ToggleRow(t("Show Playlists"), settings.showPlaylistsInMenu, { update { it.copy(showPlaylistsInMenu = !it.showPlaylistsInMenu) } }, tag = "setting_menu_playlists")
+        ToggleRow(t("Show when the account runs out"), settings.menuExpiry, { update { it.copy(menuExpiry = !it.menuExpiry) } }, tag = "setting_menu_expiry")
+        Caption(t("With several accounts, the one that runs out soonest."))
         Heading(t("Screens"))
         ToggleRow(t("TV guide over the full-screen video"), settings.guideOverlay, { update { it.copy(guideOverlay = !it.guideOverlay) } }, tag = "setting_guide_overlay")
         ToggleRow(t("Channel list with a small video window"), settings.listPreview, { update { it.copy(listPreview = !it.listPreview) } }, tag = "setting_list_preview")
@@ -1352,25 +1666,10 @@ private fun OtherSection() {
 @Composable
 private fun AboutSection() {
     SectionColumn {
-        Heading("Tiviate ${BuildConfig.VERSION_NAME}")
-        Caption(t("A player for your own IPTV playlists. Tiviate doesn't provide any channels or content."))
-        // Who made it.
-        Row(
-            Modifier.fillMaxWidth().background(Tokens.Surface, Tokens.Shape).padding(18.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Box(Modifier.size(56.dp).background(Tokens.BrandGradient, CircleShape), contentAlignment = Alignment.Center) {
-                Text("AK", style = TextStyle(color = Tokens.Text, fontSize = Tokens.HeadingSize, fontWeight = FontWeight.Bold))
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(tf("Made by %s", AUTHOR_NAME), style = TextStyle(color = Tokens.Text, fontSize = Tokens.HeadingSize, fontWeight = FontWeight.SemiBold))
-                Text("github.com/$AUTHOR_GITHUB", style = TextStyle(color = Tokens.Cyan, fontSize = Tokens.BodySize, fontWeight = FontWeight.Medium))
-                Caption(tf("Source code and updates: %s", PROJECT_URL))
-            }
-        }
+        app.tiviate.ui.components.TiviateLogo(40.dp, Tokens.TitleSize, Modifier.padding(bottom = 4.dp))
+        Heading("Vivate " + BuildConfig.VERSION_NAME)
+        DeviceSpecs()
         if (BuildConfig.SELF_UPDATE) UpdateRows()
-        SupportRows()
         Text(t("Licence: GNU GPL v3.0"), style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize))
         val context = androidx.compose.ui.platform.LocalContext.current
         val scope = rememberCoroutineScope()
@@ -1378,6 +1677,7 @@ private fun AboutSection() {
         ActionButton(t("Send logs"), { scope.launch { if (!app.tiviate.data.Logs.share(context)) logNote = t("No app on this device can receive the log.") } }, tag = "about_send_logs")
         Caption(logNote ?: t("Shares Tiviate's recent log as a text file for a bug report. Links are cut down to their server name and logins are taken out."))
         // Owner (4 Dec 2026): a report straight to the developer, also from a TV with no app to share to (GitHub #31).
+        // Vivate: reports go to the modder's GitHub (issues), never to the original developer.
         if (app.tiviate.data.Reports.available) {
             val graph = LocalGraph.current
             val settings by graph.settings.screenSettings.collectAsStateWithLifecycle(AppSettings())
@@ -1400,6 +1700,27 @@ private fun AboutSection() {
                 t("DataStore, Paging (Apache-2.0); OkHttp & Okio, Moshi (Apache-2.0); Coil (Apache-2.0); XZ for Java (0BSD); Kotlin (Apache-2.0); ") +
                 t("Jellyfin FFmpeg decoder and FFmpeg (GPL-3.0)."),
         )
+        // Vivate: credits, small.
+        Caption("Vivate by $MOD_AUTHOR · github.com/${BuildConfig.UPDATE_REPO}")
+        Caption("Based on Tiviate by $AUTHOR_NAME (github.com/$AUTHOR_GITHUB), GNU GPL v3.0")
+    }
+}
+
+/** Vivate: what this box is, at the top of About. */
+@Composable
+private fun DeviceSpecs() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val rows = remember { app.tiviate.data.DeviceInfo.rows(context) }
+    Column(
+        Modifier.fillMaxWidth().background(Tokens.Surface, Tokens.Shape).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        for ((k, v) in rows) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(t(k), modifier = Modifier.width(150.dp), style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize))
+                Text(v, style = TextStyle(color = Tokens.Text, fontSize = Tokens.CaptionSize, fontWeight = FontWeight.Medium))
+            }
+        }
     }
 }
 
@@ -1446,6 +1767,9 @@ const val UPI_URI = "upi://pay?pa=$UPI_ID&pn=Amit%20Kumar&cu=INR"
 const val AUTHOR_NAME = "Amit Kumar"
 const val AUTHOR_GITHUB = "Amitk2108"
 const val PROJECT_URL = "github.com/Amitk2108/tiviate"
+/** Vivate: the modified build (app id ending in .mod) and who modded it. */
+val IS_MOD: Boolean get() = BuildConfig.APPLICATION_ID.endsWith(".mod")
+const val MOD_AUTHOR = "Dex1337x"
 
 
 @Composable
@@ -1496,7 +1820,7 @@ internal fun restoreBackup(graph: app.tiviate.AppGraph, activity: android.app.Ac
 /** A backup's data, settings and channels; then the guides and films in the background. */
 internal suspend fun restoreJson(graph: app.tiviate.AppGraph, json: String) {
     graph.player.stop()
-    app.tiviate.data.backup.Backup(graph.db, graph.settings, BuildConfig.VERSION_NAME).restore(json) { id -> graph.playlists.syncChannels(id) }
+    app.tiviate.data.backup.Backup(graph.db, graph.settings, BuildConfig.VERSION_NAME, graph.appContext).restore(json) { id -> graph.playlists.syncChannels(id) }
     graph.playlists.loadGuidesAndLibraries()
 }
 
@@ -1577,7 +1901,7 @@ private fun BackupRows() {
     var busy by remember { mutableStateOf(false) }
     var backups by remember { mutableStateOf(emptyList<app.tiviate.data.backup.BackupFile>()) }
     var confirm by remember { mutableStateOf<android.net.Uri?>(null) }
-    val backup = remember { app.tiviate.data.backup.Backup(graph.db, graph.settings, BuildConfig.VERSION_NAME) }
+    val backup = remember { app.tiviate.data.backup.Backup(graph.db, graph.settings, BuildConfig.VERSION_NAME, graph.appContext) }
     LaunchedEffect(Unit) { backups = app.tiviate.data.backup.BackupFiles.list(context) }
 
     fun restore(uri: android.net.Uri) {
@@ -1592,6 +1916,15 @@ private fun BackupRows() {
 
     Heading(t("Backup"))
     Caption(t("Backups include your playlist logins — keep the file private."))
+    // Vivate: export the whole setup to a phone with a QR code, for "Restore a backup" on another TV.
+    var exporting by remember { mutableStateOf(false) }
+    ActionButton(if (exporting) "Stop exporting" else "Export to your phone (QR code)", { exporting = !exporting }, primary = !exporting, tag = "backup_export_phone")
+    if (exporting) {
+        app.tiviate.ui.components.PhonePanel(
+            app.tiviate.data.PhoneLink.Form.EXPORT, onReceive = {}, Modifier.fillMaxWidth(),
+            onAsk = { f -> if (f["action"] == "backup") backup.toJson() else """{"error":"unknown"}""" },
+        )
+    }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         ActionButton(t("Back up now"), {
             if (busy) return@ActionButton

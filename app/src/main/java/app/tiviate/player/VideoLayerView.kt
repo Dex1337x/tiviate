@@ -1,0 +1,142 @@
+package app.tiviate.player
+
+import android.content.Context
+import android.graphics.Color
+import android.graphics.Rect
+import android.graphics.RectF
+import android.view.SurfaceView
+import android.view.View
+import android.widget.FrameLayout
+import androidx.annotation.OptIn
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.common.text.CueGroup
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.SubtitleView
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/**
+ * Tiviate Mod: the video layer, built the way TiviMate and Televizo show live TV. One SurfaceView, made once, that
+ * fills the screen and is never resized while it plays. Where the picture goes (fullscreen, the guide preview,
+ * display mode and zoom) is set by moving and scaling it ([place]), which the display hardware does for free and
+ * which never touches the decoder's buffers. Resizing the surface under a running hardware decoder is what froze
+ * the picture on Google TV boxes (the sound went on): the old layer resized it on every frame of the guide glide
+ * and whenever a channel's picture size arrived.
+ *
+ * No PlayerView: just the surface, subtitles and a black cover for "black screen while switching".
+ */
+@OptIn(UnstableApi::class)
+class VideoLayerView(context: Context) : FrameLayout(context) {
+    val surface = SurfaceView(context)
+    private val subtitles = SubtitleView(context)
+    private val shutter = View(context)
+    private var picture: RectF? = null
+    private var box: RectF? = null
+
+    /** "Black screen while switching": cover the old channel's last picture until the new one shows. */
+    var blackOnSwitch = false
+        set(value) {
+            field = value
+            if (!value) shutter.visibility = GONE
+        }
+
+    var player: Player? = null
+        set(value) {
+            if (field === value) return
+            field?.let { old -> runCatching { old.removeListener(listener); old.clearVideoSurfaceView(surface) } }
+            field = value
+            subtitles.setCues(emptyList())
+            value?.let { p ->
+                p.setVideoSurfaceView(surface)
+                p.addListener(listener)
+                subtitles.setCues(p.currentCues.cues)
+            }
+        }
+
+    private val listener = object : Player.Listener {
+        override fun onCues(cueGroup: CueGroup) = subtitles.setCues(cueGroup.cues)
+        override fun onRenderedFirstFrame() { shutter.visibility = GONE }
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (blackOnSwitch) shutter.visibility = VISIBLE
+        }
+    }
+
+    init {
+        isFocusable = false
+        clipChildren = true
+        setBackgroundColor(Color.TRANSPARENT)
+        surface.pivotX = 0f
+        surface.pivotY = 0f
+        addView(surface, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        shutter.setBackgroundColor(Color.BLACK)
+        shutter.visibility = GONE
+        addView(shutter, LayoutParams(0, 0))
+        // Subtitles follow the TV's caption style (Settings → Accessibility → Captions).
+        subtitles.setUserDefaultStyle()
+        subtitles.setUserDefaultTextSize()
+        addView(subtitles, LayoutParams(0, 0))
+    }
+
+    /** Shows the picture in [picture], cut to [box] (both in this view's pixels). Moves and scales only. */
+    fun place(picture: RectF, box: RectF) {
+        if (picture == this.picture && box == this.box) return
+        this.picture = RectF(picture)
+        this.box = RectF(box)
+        apply()
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        apply()
+    }
+
+    private fun apply() {
+        val p = picture ?: return
+        val b = box ?: return
+        val w = width
+        val h = height
+        if (w <= 0 || h <= 0 || p.width() <= 0f || p.height() <= 0f) return
+        val sx = p.width() / w
+        val sy = p.height() / h
+        surface.pivotX = 0f
+        surface.pivotY = 0f
+        surface.scaleX = sx
+        surface.scaleY = sy
+        surface.translationX = p.left
+        surface.translationY = p.top
+        // Zoomed past its place: keep the picture inside it (in the surface's own, unscaled pixels).
+        val l = max(p.left, b.left)
+        val t = max(p.top, b.top)
+        val r = min(p.right, b.right)
+        val bt = min(p.bottom, b.bottom)
+        val clip = Rect(((l - p.left) / sx).roundToInt(), ((t - p.top) / sy).roundToInt(), ((r - p.left) / sx).roundToInt(), ((bt - p.top) / sy).roundToInt())
+        if (clip.left <= 0 && clip.top <= 0 && clip.right >= w && clip.bottom >= h) {
+            if (surface.clipBounds != null) surface.clipBounds = null
+        } else if (surface.clipBounds != clip) {
+            surface.clipBounds = clip
+        }
+        // Subtitles and the black cover sit on the part of the picture that shows.
+        val vl = max(0f, l)
+        val vt = max(0f, t)
+        val vr = min(w.toFloat(), r)
+        val vb = min(h.toFloat(), bt)
+        fit(subtitles, vl, vt, vr, vb)
+        fit(shutter, vl, vt, vr, vb)
+    }
+
+    private fun fit(v: View, l: Float, t: Float, r: Float, b: Float) {
+        val lp = v.layoutParams as LayoutParams
+        val nw = max(0, (r - l).roundToInt())
+        val nh = max(0, (b - t).roundToInt())
+        val nl = l.roundToInt()
+        val nt = t.roundToInt()
+        if (lp.width == nw && lp.height == nh && lp.leftMargin == nl && lp.topMargin == nt) return
+        lp.width = nw
+        lp.height = nh
+        lp.leftMargin = nl
+        lp.topMargin = nt
+        v.layoutParams = lp
+    }
+}

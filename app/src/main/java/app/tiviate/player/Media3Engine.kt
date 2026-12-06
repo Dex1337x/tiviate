@@ -28,7 +28,6 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
-import androidx.media3.ui.PlayerView
 import app.tiviate.data.AppSettings
 import java.util.Locale
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -95,6 +94,56 @@ class Media3Engine(
     private var unbufferable: String? = null
     private val bufferScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
 
+    /**
+     * Tiviate Mod: the built-in player. Hardware decoding uses a plain Media3 player ([buildHardwarePlayer]); a
+     * watchdog restarts a channel whose picture stops while the sound goes on, and a channel that freezes twice
+     * plays with software decoding from then on (for this session).
+     */
+    private var softwareNow = false
+    private val softwareLinks = HashSet<String>()
+    /** Tiviate Mod: VLC plays instead of Media3 (Settings → Playback → "Use the VLC player"). */
+    private var vlc: VlcPlayback? = null
+    /** Tiviate Mod: which player holds the stream and the surface now. */
+    private enum class Out { MEDIA3, VLC, LITE }
+    private var out = Out.MEDIA3
+    private val vlcNow: Boolean get() = out == Out.VLC
+    private val liteNow: Boolean get() = out == Out.LITE
+    /** Tiviate Lite, Tiviate's own live-TV player, and the links it couldn't play (another player takes those). */
+    private var lite: app.tiviate.player.lite.LitePlayer? = null
+    private val liteUnsupported = HashSet<String>()
+    private var liteRendered = -1L
+    /** Tiviate Mod: the players' own volume (0..1 gain, from Settings' percent on a loudness curve). */
+    @Volatile private var volumeGain = gainOf(settings.playerVolume)
+
+    private fun gainOf(percent: Int): Float { val p = percent.coerceIn(0, 100) / 100f; return p * p }
+
+    /** Tiviate Mod: sets the players' own volume ([percent] 0..100) on whichever plays now and those to come. */
+    fun setPlayerVolume(percent: Int) {
+        volumeGain = gainOf(percent)
+        applyVolume()
+    }
+
+    private fun applyVolume() {
+        val g = volumeGain
+        player.volume = g
+        vlc?.setVolume(Math.round(g * 100))
+        lite?.setVolume(g)
+    }
+    private var liteStillSince = 0L
+    /** VLC couldn't start on this device (its native code is missing): Media3 plays. */
+    private var vlcBroken = false
+    /** A VLC failure is remembered per link so the next attempt uses Media3. */
+    private val vlcUnsupported = HashSet<String>()
+    /** Remembers the last player that actually started each channel, across app launches. */
+    private val engineMemory = context.getSharedPreferences("player_engine_memory", Context.MODE_PRIVATE)
+    private fun rememberSuccessfulEngine() {
+        val key = request?.channelKey ?: return
+        if (engineMemory.getString(key, null) != out.name) engineMemory.edit().putString(key, out.name).apply()
+    }
+    private var freezes = 0
+    private var lastRendered = -1
+    private var renderedAtMs = 0L
+
     /** Reddit (Mi Box S): MPEG-TS streams don't state their frame rate, so "Match refresh rate" measures it. */
     private val frameRateMeter = FrameRateMeter()
 
@@ -148,7 +197,9 @@ class Media3Engine(
     var startCount: Int = 0
         private set
     private var pausedAtMs: Long? = null
-    private var boundView: PlayerView? = null
+    private var boundView: VideoLayerView? = null
+    /** Tiviate Mod: the video decoder in use (for freeze reports). */
+    private var videoDecoder: String? = null
 
     private val retryRunnable = Runnable { startCurrent(keepPlace = true) }
     private val reconnector: Reconnector = Reconnector(
@@ -163,6 +214,7 @@ class Media3Engine(
     internal fun gaveUp(issue: PlaybackIssue, detail: String?) {
         handingOver = true // set before stop(): its idle event must not hide the spinner
         player.stop() // a stalled stream still holds the account's connection
+        vlc?.stop()
         when {
             onGiveUp?.invoke(issue, detail) != true -> showIssue(issue, detail)
             handingOver -> _state.update { it.copy(isBuffering = true, retrying = 0, notice = null) } // not answered at once: still looking
@@ -180,8 +232,18 @@ class Media3Engine(
     private val tick = object : Runnable {
         override fun run() {
             val p = player
-            if (request != null && pausedAtMs == null) {
+            val v = vlc
+            val l = lite
+            if (request != null && when (out) { Out.MEDIA3 -> p.isPlaying; Out.VLC -> v?.isPlaying == true; Out.LITE -> l?.isPlaying == true }) rememberSuccessfulEngine()
+            if (request != null && pausedAtMs == null && liteNow && l != null) {
+                val now = SystemClock.elapsedRealtime()
+                reconnector.onSample(now, l.isPlaying, _state.value.isBuffering, l.positionMs())
+                checkLite(l, now)
+            } else if (request != null && pausedAtMs == null && vlcNow && v != null) {
+                reconnector.onSample(SystemClock.elapsedRealtime(), v.isPlaying, _state.value.isBuffering, v.positionMs)
+            } else if (request != null && pausedAtMs == null) {
                 reconnector.onSample(SystemClock.elapsedRealtime(), p.isPlaying, p.playbackState == Player.STATE_BUFFERING, p.currentPosition)
+                checkFrozen(p)
             }
             main.postDelayed(this, 1_000)
         }
@@ -203,7 +265,7 @@ class Media3Engine(
                 request?.let {
                     if (!it.played) {
                         app.tiviate.data.EventLog.note("Player", "Playing ${app.tiviate.data.Logs.archiveForm(it.url)}")
-                        val film = player.isCurrentMediaItemSeekable && !player.isCurrentMediaItemLive && player.duration != C.TIME_UNSET
+                        val film = if (liteNow) false else if (vlcNow) vlc?.isFilm == true else player.isCurrentMediaItemSeekable && !player.isCurrentMediaItemLive && player.duration != C.TIME_UNSET
                         request = it.copy(played = true, film = film)
                     }
                 }
@@ -237,8 +299,226 @@ class Media3Engine(
     }
 
     // Declared after the listener/runnables above: Kotlin initialises properties in order.
-    var player: ExoPlayer = buildPlayer(settings)
+    var player: ExoPlayer = buildPlayer(settings, settings.preferSoftwareDecoder)
         private set
+
+    /** Tiviate Mod: what VLC reports, fed into the same handling as the Media3 player's events. */
+    private val vlcEvents = object : VlcPlayback.Events {
+        override fun onPlaying() {
+            _state.update { it.copy(isBuffering = false) }
+            listener.onIsPlayingChanged(true)
+        }
+        override fun onBuffering(buffering: Boolean) {
+            _state.update { it.copy(isBuffering = buffering || handingOver) }
+        }
+        override fun onPausedOrStopped() = listener.onIsPlayingChanged(false)
+        override fun onEnded() {
+            listener.onIsPlayingChanged(false)
+            listener.onPlaybackStateChanged(Player.STATE_ENDED)
+        }
+        override fun onError() {
+            val r = request ?: return
+            app.tiviate.data.EventLog.note("Player", "VLC couldn't play ${app.tiviate.data.Logs.archiveForm(r.url)}, played=${r.played}")
+            val next = r.alternatives.firstOrNull()
+            if (next != null && !r.played) {
+                request = r.copy(url = next, originalUrl = next, forcedMime = null, alternatives = r.alternatives.drop(1))
+                startCurrent()
+                return
+            }
+            vlcUnsupported += r.url
+            startCurrent(keepPlace = true)
+        }
+        override fun onVideoSize(width: Int, height: Int) {
+            _state.update { it.copy(videoWidth = width, videoHeight = height) }
+        }
+    }
+
+    /** Tiviate Mod: what Tiviate Lite says, fed into the same handling as the other players' events. */
+    private val liteEvents = object : app.tiviate.player.lite.LitePlayer.Events {
+        override fun onPlaying() {
+            _state.update { it.copy(isBuffering = false) }
+            listener.onIsPlayingChanged(true)
+        }
+        override fun onBuffering(buffering: Boolean) {
+            _state.update { it.copy(isBuffering = buffering || handingOver) }
+        }
+        override fun onEnded() {
+            listener.onIsPlayingChanged(false)
+            listener.onPlaybackStateChanged(Player.STATE_ENDED)
+        }
+        override fun onError(message: String, unsupported: Boolean) {
+            val r = request ?: return
+            if (unsupported) {
+                // Not for Tiviate Lite (sound it has no decoder for, encrypted HLS…): VLC (or Media3) plays it.
+                app.tiviate.data.EventLog.note("Player", "Tiviate Lite can't play ${app.tiviate.data.Logs.archiveForm(r.url)} ($message): another player takes it")
+                liteUnsupported += r.url
+                startCurrent(keepPlace = true)
+                return
+            }
+            app.tiviate.data.EventLog.note("Player", "Tiviate Lite: ${app.tiviate.data.Logs.archiveForm(r.url)}: $message, played=${r.played}")
+            val status = Regex("HTTP (\\d{3})").find(message)?.groupValues?.get(1)?.toIntOrNull()
+            val issue = if (status != null) PlaybackIssue.classify(status, PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS) else PlaybackIssue.NO_CONNECTION
+            reconnector.onIssue(issue, status?.let { "HTTP $it" } ?: message)
+        }
+        override fun onVideoSize(width: Int, height: Int, pixelRatio: Float) {
+            _state.update { it.copy(videoWidth = Math.round(width * pixelRatio), videoHeight = height) }
+        }
+        override fun onFrameRate(fps: Float) {
+            _state.update { it.copy(frameRate = fps) }
+        }
+        override fun onTracks() = Unit
+    }
+
+    /** Tiviate Mod: a picture that stopped for 5 s while Tiviate Lite plays: that channel goes to another player. */
+    private fun checkLite(l: app.tiviate.player.lite.LitePlayer, now: Long) {
+        val r = request ?: return
+        val st = l.stats()
+        if (!l.isPlaying || st.videoCodec == null || _state.value.isBuffering) { liteStillSince = now; liteRendered = st.rendered; return }
+        if (st.rendered != liteRendered) { liteRendered = st.rendered; liteStillSince = now; return }
+        if (now - liteStillSince < 5_000) return
+        app.tiviate.data.EventLog.note("Player", "Tiviate Lite: picture stopped on ${app.tiviate.data.Logs.archiveForm(r.url)} (${st.videoDecoder}): another player takes it")
+        liteUnsupported += r.url
+        liteStillSince = now
+        startCurrent(keepPlace = true)
+    }
+
+    /** Tiviate Mod: live channels over HTTP (TS or HLS) only: films, archives and Rewind live TV need seeking. */
+    private fun liteEligible(r: Request): Boolean {
+        if (archiveSpan != null || r.channelKey.startsWith("vod:") || r.startAtMs > 0 || r.alternatives.isNotEmpty() || settings.liveRewind) return false
+        val url = UdpProxy.rewrite(r.url, settings.udpProxy)
+        if (!url.startsWith("http://") && !url.startsWith("https://")) return false
+        val name = url.substringBefore('?').substringAfterLast('/').lowercase(Locale.ROOT)
+        val ext = if ('.' in name) name.substringAfterLast('.') else ""
+        return ext.isEmpty() || ext in setOf("ts", "m3u8", "m3u", "mpegts")
+    }
+
+    /** Tiviate Mod: the player for the current link: the one chosen in Settings, when it can play it. */
+    private fun wantedOut(): Out {
+        val r = request
+        if (r?.drm != null) return Out.MEDIA3 // only Media3 plays DRM
+        val remembered = r?.channelKey?.let { engineMemory.getString(it, null) }
+            ?.let { runCatching { app.tiviate.data.PlayerChoice.valueOf(it) }.getOrNull() } ?: settings.player
+        val order = when (remembered) {
+            app.tiviate.data.PlayerChoice.VLC -> listOf(app.tiviate.data.PlayerChoice.VLC, app.tiviate.data.PlayerChoice.MEDIA3, app.tiviate.data.PlayerChoice.LITE)
+            app.tiviate.data.PlayerChoice.MEDIA3 -> listOf(app.tiviate.data.PlayerChoice.MEDIA3, app.tiviate.data.PlayerChoice.VLC, app.tiviate.data.PlayerChoice.LITE)
+            app.tiviate.data.PlayerChoice.LITE -> listOf(app.tiviate.data.PlayerChoice.LITE, app.tiviate.data.PlayerChoice.VLC, app.tiviate.data.PlayerChoice.MEDIA3)
+        }
+        val target = order.firstOrNull { choice ->
+            if (!engineMemory.getBoolean("engine_enabled_${choice.name}", true)) false else when (choice) {
+                app.tiviate.data.PlayerChoice.MEDIA3 -> true
+                app.tiviate.data.PlayerChoice.VLC -> !vlcBroken && (r == null || r.url !in vlcUnsupported)
+                app.tiviate.data.PlayerChoice.LITE -> r != null && liteEligible(r) && r.url !in liteUnsupported
+            }
+        } ?: app.tiviate.data.PlayerChoice.MEDIA3
+        return when (target) {
+            app.tiviate.data.PlayerChoice.MEDIA3 -> Out.MEDIA3
+            app.tiviate.data.PlayerChoice.VLC -> Out.VLC
+            app.tiviate.data.PlayerChoice.LITE -> Out.LITE
+        }
+    }
+    /** Hands the stream and the picture from one player to another: one at a time holds them. */
+    private fun switchTo(target: Out) {
+        if (target == out) return
+        when (out) {
+            Out.MEDIA3 -> { player.stop(); player.clearMediaItems(); boundView?.player = null }
+            Out.VLC -> { vlc?.stop(); vlc?.detach() }
+            Out.LITE -> { lite?.stop(); lite?.setSurfaceHolder(null) }
+        }
+        out = Out.MEDIA3
+        when (target) {
+            Out.MEDIA3 -> boundView?.player = player
+            Out.VLC -> {
+                val v = vlc ?: runCatching { VlcPlayback(context, vlcEvents) }
+                    .onFailure {
+                        vlcBroken = true
+                        app.tiviate.data.EventLog.note("Player", "VLC isn't available on this device: ${it.message}")
+                        _state.update { s -> s.copy(notice = "VLC isn't available on this device: playing with the built-in player") }
+                    }
+                    .getOrNull()
+                if (v == null) { boundView?.player = player; return }
+                vlc = v
+                v.setVolume(Math.round(volumeGain * 100))
+                boundView?.let { v.attach(it.surface) }
+                out = Out.VLC
+            }
+            Out.LITE -> {
+                val l = lite ?: app.tiviate.player.lite.LitePlayer(liteEvents).also { lite = it }
+                l.setAudioOffsetUs(audioOffsetUs)
+                l.setVolume(volumeGain)
+                boundView?.let { l.setSurfaceHolder(it.surface.holder) }
+                liteRendered = -1
+                out = Out.LITE
+            }
+        }
+    }
+
+    /** Tiviate Mod: Tiviate Lite opens links with the channel's user agent and referrer, on the app's client. */
+    private val liteHttp by lazy { http.newBuilder().readTimeout(15, java.util.concurrent.TimeUnit.SECONDS).build() }
+
+    private fun liteOpener(r: Request) = app.tiviate.player.lite.LiveSource.Opener { u ->
+        val req = okhttp3.Request.Builder().url(u).header("User-Agent", r.userAgent)
+            .apply { r.headers.forEach { (k, v) -> header(k, v) } }
+            .build()
+        val call = liteHttp.newCall(req)
+        val resp = call.execute()
+        if (!resp.isSuccessful) {
+            val code = resp.code
+            resp.close()
+            throw java.io.IOException("HTTP $code")
+        }
+        object : app.tiviate.player.lite.LiveSource.Connection {
+            override fun stream(): java.io.InputStream = resp.body.byteStream()
+            override fun finalUrl(): String = resp.request.url.toString()
+            override fun close() { call.cancel(); resp.close() }
+        }
+    }
+
+    /** Tiviate Mod: software for everything when chosen in Settings, or for a channel that froze on hardware twice. */
+    private fun wantsSoftware(url: String?): Boolean = settings.preferSoftwareDecoder || (url != null && url in softwareLinks)
+
+    /** Tiviate Mod: rebuilds the player when this channel needs the other decoder. */
+    private fun ensureDecoder(url: String?) {
+        val target = wantedOut()
+        if (target != out) switchTo(target)
+        if (out != Out.MEDIA3) return
+        val software = wantsSoftware(url)
+        if (software == softwareNow) return
+        player.removeListener(listener)
+        player.release()
+        player = buildPlayer(settings, software)
+        applyPreferences(settings)
+        boundView?.player = player
+    }
+
+    /**
+     * Tiviate Mod: the picture stopped (no new frame on screen for [FREEZE_MS] while playing) but the sound goes on:
+     * restart the stream; the second time on the same channel, switch it to software decoding.
+     */
+    private fun checkFrozen(p: ExoPlayer) {
+        val r = request
+        if (r == null || softwareNow || !p.isPlaying || p.videoFormat == null) { lastRendered = -1; return }
+        val counters = p.videoDecoderCounters ?: return
+        counters.ensureUpdated()
+        val rendered = counters.renderedOutputBufferCount
+        val now = SystemClock.elapsedRealtime()
+        if (rendered != lastRendered) { lastRendered = rendered; renderedAtMs = now; return }
+        if (now - renderedAtMs < FREEZE_MS) return
+        lastRendered = -1
+        freezes++
+        val f = p.videoFormat
+        app.tiviate.data.EventLog.note(
+            "Player",
+            "Picture froze with hardware decoding (time $freezes): decoder ${videoDecoder ?: "?"}, " +
+                "${f?.sampleMimeType} ${f?.codecs ?: ""} ${f?.width}x${f?.height} ${f?.frameRate}fps, " +
+                "rendered ${counters.renderedOutputBufferCount}, dropped ${counters.droppedBufferCount}, skipped ${counters.skippedOutputBufferCount}, " +
+                "android ${android.os.Build.VERSION.SDK_INT} ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}",
+        )
+        if (freezes >= 2) {
+            softwareLinks += r.url
+            _state.update { it.copy(notice = "This channel froze with hardware decoding: playing it with software decoding") }
+        }
+        startCurrent(keepPlace = true)
+    }
 
     init {
         applyPreferences(settings)
@@ -261,7 +541,9 @@ class Media3Engine(
             .build()
     }
 
-    private fun buildPlayer(s: AppSettings): ExoPlayer {
+    private fun buildPlayer(s: AppSettings, software: Boolean): ExoPlayer {
+        softwareNow = software
+        if (!software) return buildHardwarePlayer(s)
         val renderers = object : DefaultRenderersFactory(context) {
             // Audio sync: the picture follows the audio clock, so shifting the reported clock shifts sound against picture.
             override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink? {
@@ -286,12 +568,15 @@ class Media3Engine(
             .setEnableDecoderFallback(true)
             // FFmpeg audio only when the device has no decoder for the track (AC3/DTS on many TV chips).
             .setExtensionRendererMode(if (s.preferSoftwareAudio) DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER else DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
-        if (s.preferSoftwareDecoder) renderers.setMediaCodecSelector(SOFTWARE_FIRST)
+        renderers.setMediaCodecSelector(SOFTWARE_FIRST) // this player is only built for software decoding now
 
         val preset = s.bufferPreset
+        // Tiviate Mod: the buffer is also capped in bytes by the device's memory. Time-only buffering could keep
+        // minutes of a high-bitrate stream in RAM and run a 2 GB box (Chromecast with Google TV) out of memory.
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(preset.minMs, preset.maxMs, preset.startMs, preset.restartMs)
-            .setPrioritizeTimeOverSizeThresholds(true)
+            .setTargetBufferBytes(bufferByteCap(context))
+            .setPrioritizeTimeOverSizeThresholds(false)
             .build()
         val trackSelector = DefaultTrackSelector(context).apply {
             setParameters(buildUponParameters().setTunnelingEnabled(s.tunneling && !s.videoTextureView)) // tunnelling needs a SurfaceView
@@ -306,7 +591,9 @@ class Media3Engine(
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
             .apply {
-                videoChangeFrameRateStrategy = C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS
+                // Tiviate Mod: no frame-rate hints to the display unless refresh-rate matching is on (on some Google TV
+                // boxes the hint alone makes the picture stall).
+                videoChangeFrameRateStrategy = if (s.matchRefreshRate) C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS else C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF
                 // shortcut: tunnelled playback reports no frames here, so a TS stream's rate stays unknown with tunnelling on.
                 setVideoFrameMetadataListener { presentationTimeUs, _, format, _ ->
                     if (format.frameRate <= 0) frameRateMeter.onFrame(presentationTimeUs)?.let { fps ->
@@ -314,23 +601,102 @@ class Media3Engine(
                     }
                 }
                 playWhenReady = true
+                volume = volumeGain
                 addListener(listener)
             }
     }
 
     /** Rebuilds the player when buffer/decoder/tunneling settings change, resuming the current channel. */
+    /**
+     * Tiviate Mod: hardware decoding with a plain Media3 player, as most Android TV apps use it: the device's own
+     * decoders (Media3 falls back to another when one fails), FFmpeg only for sound the device can't decode
+     * (AC3 / E-AC3 / DTS), Media3's own audio output (passthrough when the TV or amplifier supports it), a buffer
+     * capped by the device's memory, no tunnelling and no frame-rate hints to the display. None of the old player's
+     * extras (custom audio sink, per-frame frame-rate meter) sit in the video path any more.
+     */
+    private fun buildHardwarePlayer(s: AppSettings): ExoPlayer {
+        // Tiviate moves the picture between screens (channel list, guide, fullscreen), which hands the decoder a new
+        // surface while it plays. Hardware decoders on some boxes (Chromecast with Google TV) freeze when switched
+        // over live (MediaCodec.setOutputSurface) while the sound goes on. Media3's own workaround for such devices,
+        // used here for every decoder, releases the decoder and starts it again on the new surface instead.
+        val renderers = object : DefaultRenderersFactory(context) {
+            // Tiviate Mod: "Audio passthrough" off (the default now): Dolby and DTS are decoded here, not sent to the TV as
+            // they are. On TV boxes a passthrough output can report its position wrongly, and the picture, which follows
+            // the sound's clock, then stops while the sound goes on. Phones never pass through, which is why they played.
+            override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink? {
+                if (s.audioPassthrough) return super.buildAudioSink(context, enableFloatOutput, enableAudioOutputPlaybackParams)
+                @Suppress("DEPRECATION")
+                return androidx.media3.exoplayer.audio.DefaultAudioSink.Builder()
+                    .setAudioCapabilities(androidx.media3.exoplayer.audio.AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
+                    .build()
+            }
+
+            override fun buildVideoRenderers(
+                context: Context, extensionRendererMode: Int, mediaCodecSelector: MediaCodecSelector, enableDecoderFallback: Boolean,
+                eventHandler: Handler, eventListener: androidx.media3.exoplayer.video.VideoRendererEventListener, allowedVideoJoiningTimeMs: Long,
+                out: java.util.ArrayList<androidx.media3.exoplayer.Renderer>,
+            ) {
+                out.add(
+                    SurfaceSafeVideoRenderer(
+                        androidx.media3.exoplayer.video.MediaCodecVideoRenderer.Builder(context)
+                            .setMediaCodecSelector(mediaCodecSelector)
+                            .setAllowedJoiningTimeMs(allowedVideoJoiningTimeMs)
+                            .setEnableDecoderFallback(enableDecoderFallback)
+                            .setEventHandler(eventHandler)
+                            .setEventListener(eventListener)
+                            .setMaxDroppedFramesToNotify(50),
+                    ),
+                )
+            }
+        }
+            .setEnableDecoderFallback(true)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+        val preset = s.bufferPreset
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(preset.minMs, preset.maxMs, preset.startMs, preset.restartMs)
+            .setTargetBufferBytes(bufferByteCap(context))
+            .setPrioritizeTimeOverSizeThresholds(false)
+            .build()
+        return ExoPlayer.Builder(context, renderers)
+            .setLoadControl(loadControl)
+            .setTrackSelector(DefaultTrackSelector(context))
+            .setAudioAttributes(
+                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
+                /* handleAudioFocus = */ true,
+            )
+            .setWakeMode(C.WAKE_MODE_NETWORK)
+            .build()
+            .apply {
+                videoChangeFrameRateStrategy = C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF
+                playWhenReady = true
+                volume = volumeGain
+                addListener(listener)
+                addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+                    override fun onVideoDecoderInitialized(
+                        eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, decoderName: String,
+                        initializedTimestampMs: Long, initializationDurationMs: Long,
+                    ) { videoDecoder = decoderName }
+                })
+            }
+    }
+
     fun reconfigure(newSettings: AppSettings) {
         val needsRebuild = newSettings.bufferPreset != settings.bufferPreset ||
             newSettings.preferSoftwareDecoder != settings.preferSoftwareDecoder ||
             newSettings.preferSoftwareAudio != settings.preferSoftwareAudio ||
             newSettings.audioPassthrough != settings.audioPassthrough ||
             newSettings.tunneling != settings.tunneling ||
-            newSettings.videoTextureView != settings.videoTextureView
+            newSettings.videoTextureView != settings.videoTextureView ||
+            newSettings.player != settings.player
         val prefsChanged = newSettings.preferredAudioLanguage != settings.preferredAudioLanguage ||
             newSettings.subtitlesForAll != settings.subtitlesForAll ||
             newSettings.preferredTextLanguage != settings.preferredTextLanguage ||
             newSettings.highestQuality != settings.highestQuality
         audioOffsetUs = newSettings.audioOffsetMs * 1_000L
+        lite?.setAudioOffsetUs(audioOffsetUs)
+        if (newSettings.playerVolume != settings.playerVolume) setPlayerVolume(newSettings.playerVolume)
         settings = newSettings
         if (!needsRebuild) {
             if (prefsChanged) applyPreferences(newSettings)
@@ -338,10 +704,10 @@ class Media3Engine(
         }
         player.removeListener(listener)
         player.release()
-        player = buildPlayer(newSettings)
+        player = buildPlayer(newSettings, wantsSoftware(request?.url))
         applyPreferences(newSettings)
-        boundView?.player = player
-        if (request != null) startCurrent(keepPlace = true)
+        if (out == Out.MEDIA3) boundView?.player = player
+        if (request != null) startCurrent(keepPlace = true) else if (out != wantedOut()) switchTo(wantedOut())
     }
 
     override fun play(
@@ -360,6 +726,8 @@ class Media3Engine(
         surroundChecked = false
         subtitlesChecked = false
         frameRateMeter.reset()
+        freezes = 0
+        lastRendered = -1
         if (player.playbackParameters.speed != 1f) player.setPlaybackSpeed(1f) // a film's speed never carries over
         _state.value = PlaybackState(channelKey = channelKey, isBuffering = true)
         startCurrent()
@@ -370,6 +738,7 @@ class Media3Engine(
 
     private fun startCurrent(keepPlace: Boolean = false) {
         val r = request ?: return
+        ensureDecoder(r.url)
         handingOver = false
         // A film reconnecting mid-way carries on where it was (at its end it starts again, as before).
         val place = if (keepPlace && isFilm() && player.playbackState != Player.STATE_ENDED) player.currentPosition
@@ -395,6 +764,19 @@ class Media3Engine(
         }
         // Rewind live TV: an ordinary live link plays from the buffer once it has a few seconds (else as usual).
         val local = if (bufferable(r)) bufferedLocal?.takeIf { bufferedLink == r.url && liveBuffer?.alive == true } ?: run { startBuffer(r); return } else null
+        // Tiviate Mod: Tiviate Lite plays live links itself.
+        lite?.takeIf { liteNow }?.let { l ->
+            l.play(UdpProxy.rewrite(r.url, settings.udpProxy), liteOpener(r), settings.preferredAudioLanguage)
+            if (pausedAtMs != null) l.pause()
+            return
+        }
+        // Tiviate Mod: VLC plays the link itself (with the same user agent and referrer).
+        vlc?.takeIf { vlcNow }?.let { v ->
+            val proxied = UdpProxy.rewrite(r.url, settings.udpProxy)
+            v.play(local ?: proxied, r.userAgent, r.headers, place?.takeIf { it > 1 } ?: 0L)
+            if (pausedAtMs != null) v.pause()
+            return
+        }
         val item = MediaItem.Builder()
             .setUri(local ?: r.url)
             .setMimeType(if (local != null) androidx.media3.common.MimeTypes.APPLICATION_M3U8 else r.forcedMime ?: r.manifestMime ?: StreamType.mimeFromUrl(r.url))
@@ -411,7 +793,8 @@ class Media3Engine(
                 }
             }
             .build()
-        val factory = DefaultMediaSourceFactory(dataSource, EXTRACTORS)
+        // Tiviate Mod: hardware decoders start only from real keyframes (see EXTRACTORS_HARDWARE).
+        val factory = DefaultMediaSourceFactory(dataSource, if (softwareNow) EXTRACTORS else EXTRACTORS_HARDWARE)
         r.drm?.let { spec -> val manager = DrmSupport.sessionManager(spec, network); factory.setDrmSessionManagerProvider { manager } }
         val source = factory.createMediaSource(item)
         if (place != null) player.setMediaSource(source, place) else player.setMediaSource(source, /* resetPosition = */ true)
@@ -482,17 +865,17 @@ class Media3Engine(
         if (request == null) return
         val paused = pausedAtMs
         if (paused == null) {
-            player.pause()
+            when (out) { Out.VLC -> vlc?.pause(); Out.LITE -> lite?.pause(); Out.MEDIA3 -> player.pause() }
             pausedAtMs = SystemClock.elapsedRealtime()
             _state.update { it.copy(isPaused = true) }
         } else {
             pausedAtMs = null
             _state.update { it.copy(isPaused = false) }
             when {
-                isFilm() -> player.play() // a paused film carries on from the same place
+                isFilm() -> if (vlcNow) vlc?.resume() else player.play() // a paused film carries on from the same place (never Lite)
                 // Long pauses on live streams: rejoin the live edge with a fresh connection.
                 SystemClock.elapsedRealtime() - paused > LIVE_REJOIN_MS -> startCurrent()
-                else -> player.play()
+                else -> when (out) { Out.VLC -> vlc?.resume(); Out.LITE -> lite?.resume(); Out.MEDIA3 -> player.play() }
             }
         }
     }
@@ -532,6 +915,15 @@ class Media3Engine(
     @Volatile var archiveSpan: Pair<Long, Long>? = null
 
     override fun seekInfo(): SeekInfo? {
+        if (liteNow) return null // live only
+        vlc?.takeIf { vlcNow }?.let { v ->
+            archiveSpan?.let { span ->
+                val total = (span.second - span.first).coerceAtLeast(1L)
+                return SeekInfo(v.positionMs.coerceIn(0, total), total, live = false)
+            }
+            if (request == null || !v.isFilm) return null
+            return SeekInfo(v.positionMs.coerceIn(0, v.lengthMs), v.lengthMs, live = false)
+        }
         val p = player
         // An archive knows its own span before the player has parsed anything: the bar is there from the
         // first moment of the stretch, so it does not blink away between one stretch and the next.
@@ -551,6 +943,8 @@ class Media3Engine(
 
     override fun seekTo(positionMs: Long) {
         val info = seekInfo() ?: return
+        if (liteNow) return
+        if (vlcNow) { vlc?.seekTo(positionMs.coerceIn(0, info.durationMs)); return }
         val target = positionMs.coerceIn(0, info.durationMs)
         if (archiveSpan != null) app.tiviate.data.EventLog.note("Player", "Archive seek ${info.positionMs / 1000}s → ${target / 1000}s of ${info.durationMs / 1000}s")
         // Forward into the live end of a rewind window: back to the live edge (going back always goes back, even in a short window).
@@ -561,9 +955,9 @@ class Media3Engine(
         seekInfo()?.let { seekTo(it.positionMs + deltaMs) }
     }
 
-    override fun setSpeed(speed: Float) = player.setPlaybackSpeed(speed)
+    override fun setSpeed(speed: Float) { if (liteNow) return; if (vlcNow) vlc?.rate = speed else player.setPlaybackSpeed(speed) }
 
-    override val speed: Float get() = player.playbackParameters.speed
+    override val speed: Float get() = if (liteNow) 1f else if (vlcNow) vlc?.rate ?: 1f else player.playbackParameters.speed
 
     override fun stop() {
         // Callers may arrive from a background coroutine (e.g. after a playlist sync): the player only runs on its own thread.
@@ -574,6 +968,8 @@ class Media3Engine(
         handingOver = false
         player.stop()
         player.clearMediaItems()
+        vlc?.stop()
+        lite?.stop()
         _state.value = PlaybackState()
         liveBuffer?.clear()
         bufferedLink = null
@@ -584,13 +980,32 @@ class Media3Engine(
         liveBuffer?.clear()
         player.removeListener(listener)
         player.release()
+        vlc?.release()
+        vlc = null
+        lite?.release()
+        lite = null
+        out = Out.MEDIA3
     }
 
-    override fun audioTracks(): List<TrackOption> = options(C.TRACK_TYPE_AUDIO)
-    override fun textTracks(): List<TrackOption> = options(C.TRACK_TYPE_TEXT)
-    override fun videoTracks(): List<TrackOption> = options(C.TRACK_TYPE_VIDEO)
+    override fun audioTracks(): List<TrackOption> = when (out) {
+        Out.LITE -> lite?.audioOptions().orEmpty().map { TrackOption(0, it.pid, it.label, it.selected) }
+        Out.VLC -> vlc?.audioTracks().orEmpty()
+        Out.MEDIA3 -> options(C.TRACK_TYPE_AUDIO)
+    }
+    override fun textTracks(): List<TrackOption> = when (out) {
+        Out.LITE -> emptyList()
+        Out.VLC -> vlc?.textTracks().orEmpty()
+        Out.MEDIA3 -> options(C.TRACK_TYPE_TEXT)
+    }
+    override fun videoTracks(): List<TrackOption> = when (out) {
+        Out.LITE -> emptyList()
+        Out.VLC -> vlc?.videoTracks().orEmpty()
+        Out.MEDIA3 -> options(C.TRACK_TYPE_VIDEO)
+    }
 
     override fun selectVideo(option: TrackOption?) {
+        if (liteNow) return
+        if (vlcNow) { vlc?.selectVideo(option?.trackIndex); return }
         val builder = player.trackSelectionParameters.buildUpon()
         if (option == null) {
             builder.clearOverridesOfType(C.TRACK_TYPE_VIDEO)
@@ -605,6 +1020,21 @@ class Media3Engine(
     fun isAutoQuality(): Boolean = player.trackSelectionParameters.overrides.values.none { it.type == C.TRACK_TYPE_VIDEO }
 
     override fun stats(): PlaybackStats {
+        lite?.takeIf { liteNow }?.let { l ->
+            val st = l.stats()
+            return PlaybackStats(
+                videoCodec = st.videoCodec?.uppercase(Locale.ROOT),
+                width = st.width,
+                height = st.height,
+                frameRate = st.fps.takeIf { it > 0 },
+                audioCodec = st.audioCodec?.uppercase(Locale.ROOT),
+                audioChannels = st.channels,
+                sampleRate = st.sampleRate,
+                bufferedMs = st.bufferedMs,
+                droppedFrames = st.dropped.toInt(),
+            )
+        }
+        vlc?.takeIf { vlcNow }?.let { return it.stats() }
         val v = player.videoFormat
         val a = player.audioFormat
         return PlaybackStats(
@@ -626,6 +1056,8 @@ class Media3Engine(
         (f.codecs?.substringBefore('.')?.takeIf { it.isNotBlank() } ?: f.sampleMimeType?.substringAfter('/') ?: "?").uppercase(Locale.ROOT)
 
     override fun selectAudio(option: TrackOption) {
+        if (liteNow) { lite?.selectAudio(option.trackIndex); return }
+        if (vlcNow) { vlc?.selectAudio(option.trackIndex); return }
         val group = player.currentTracks.groups.getOrNull(option.groupIndex) ?: return
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
@@ -634,6 +1066,8 @@ class Media3Engine(
     }
 
     override fun selectText(option: TrackOption?) {
+        if (liteNow) return
+        if (vlcNow) { vlc?.selectText(option?.trackIndex); return }
         val builder = player.trackSelectionParameters.buildUpon()
         if (option == null) {
             builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
@@ -645,9 +1079,13 @@ class Media3Engine(
         player.trackSelectionParameters = builder.build()
     }
 
-    override fun bindView(view: PlayerView) {
+    override fun bindView(view: VideoLayerView) {
         boundView = view
-        view.player = player
+        when (out) {
+            Out.VLC -> vlc?.attach(view.surface)
+            Out.LITE -> lite?.setSurfaceHolder(view.surface.holder)
+            Out.MEDIA3 -> view.player = player
+        }
     }
 
     private fun options(type: Int): List<TrackOption> {
@@ -700,6 +1138,18 @@ class Media3Engine(
             .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS)
             .setConstantBitrateSeekingEnabled(true)
 
+        /**
+         * Tiviate Mod: without FLAG_ALLOW_NON_IDR_KEYFRAMES. Starting a stream on a picture that isn't a full (IDR)
+         * keyframe is fine for software decoders, but hardware ones (Amlogic: Chromecast with Google TV and many
+         * boxes) can freeze a few seconds in. Playback now starts at the next real keyframe instead.
+         */
+        /** Tiviate Mod: no new frame on screen for this long while playing = frozen. */
+        private const val FREEZE_MS = 2_500L
+
+        private val EXTRACTORS_HARDWARE = DefaultExtractorsFactory()
+            .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS)
+            .setConstantBitrateSeekingEnabled(true)
+
         private val SOFTWARE_FIRST = MediaCodecSelector { mimeType, secure, tunneling ->
             MediaCodecUtil.getDecoderInfos(mimeType, secure, tunneling).sortedBy { it.hardwareAccelerated }
         }
@@ -739,3 +1189,30 @@ internal fun autoSubtitles(audioLanguage: String?, enabled: Boolean, forAll: Boo
 /** Which subtitle track: English first, then one without a language; none otherwise. */
 internal fun pickSubtitle(languages: List<String?>): Int? =
     languages.indexOfFirst(::isEnglish).takeIf { it >= 0 } ?: languages.indexOfFirst { it == null || it == "und" }.takeIf { it >= 0 }
+
+/**
+ * Tiviate Mod: the most video the player may hold in memory: low-RAM devices 32 MB, 2 GB boxes 48 MB,
+ * 3-4 GB (Google TV Streamer) 96 MB, more 160 MB. Still 30+ seconds of HD on any of them.
+ */
+internal fun bufferByteCap(context: Context): Int {
+    val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager ?: return 48 * 1024 * 1024
+    val info = android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+    val totalMb = info.totalMem / (1024L * 1024L)
+    val mb = when {
+        am.isLowRamDevice -> 32
+        totalMb <= 2_300L -> 48
+        totalMb <= 4_300L -> 96
+        else -> 160
+    }
+    return mb * 1024 * 1024
+}
+
+/**
+ * Tiviate Mod: a video renderer that never switches a running hardware decoder to a new surface: it releases the
+ * decoder and starts it again there (Media3's workaround for devices known to get MediaCodec.setOutputSurface wrong).
+ */
+@OptIn(UnstableApi::class)
+internal class SurfaceSafeVideoRenderer(builder: androidx.media3.exoplayer.video.MediaCodecVideoRenderer.Builder) :
+    androidx.media3.exoplayer.video.MediaCodecVideoRenderer(builder) {
+    override fun codecNeedsSetOutputSurfaceWorkaround(name: String): Boolean = true
+}

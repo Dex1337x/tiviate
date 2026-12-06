@@ -26,6 +26,9 @@ object AppIcons {
         Choice("dark", "app.tiviate.icon.Dark", "Dark", R.drawable.icon_preview_dark),
     )
 
+    /** Tiviate Mod: the icon a fresh install shows (the one enabled in the manifest). */
+    val default: Choice get() = all.first { it.key == "dark" }
+
     private fun prefs(context: Context) = context.getSharedPreferences("app_icon", Context.MODE_PRIVATE)
     private fun component(context: Context, c: Choice) = ComponentName(context.packageName, c.alias)
 
@@ -35,10 +38,10 @@ object AppIcons {
         return all.firstOrNull { c ->
             when (pm.getComponentEnabledSetting(component(context, c))) {
                 PackageManager.COMPONENT_ENABLED_STATE_ENABLED -> true
-                PackageManager.COMPONENT_ENABLED_STATE_DEFAULT -> c == all.first() // as the manifest says
+                PackageManager.COMPONENT_ENABLED_STATE_DEFAULT -> c == default // as the manifest says
                 else -> false
             }
-        } ?: all.first()
+        } ?: default
     }
 
     /** The icon picked but not shown yet (it changes when Tiviate leaves the screen), or null. */

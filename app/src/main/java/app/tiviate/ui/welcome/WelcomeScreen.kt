@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -41,11 +43,11 @@ fun WelcomeScreen() {
     val nav = LocalNavigator.current
     val first = remember { FocusRequester() }
     Column(
-        Modifier.fillMaxSize().padding(Tokens.SafeMargin).testTag("welcome_screen"),
+        Modifier.fillMaxSize().padding(Tokens.SafeMargin).verticalScroll(androidx.compose.foundation.rememberScrollState()).testTag("welcome_screen"),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Image(painterResource(R.mipmap.ic_launcher_foreground), contentDescription = null, modifier = Modifier.size(112.dp)) // the logo layer of the adaptive icon (the icon itself is XML)
+        app.tiviate.ui.components.TiviateMark(112.dp) // Tiviate Mod: as the dark app icon
         Spacer(Modifier.height(16.dp))
         Text(t("Welcome to Tiviate"), style = TextStyle(color = Tokens.Text, fontSize = Tokens.TitleSize, fontWeight = FontWeight.SemiBold))
         Spacer(Modifier.height(8.dp))
@@ -64,7 +66,7 @@ fun WelcomeScreen() {
             SourceCard(t("Local file"), t("An .m3u file on this device"), m) { nav.push(Screen.AddPlaylist(PlaylistType.M3U_FILE)) }
         }
         if (narrow) {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) { cards(Modifier.fillMaxWidth().height(96.dp)) }
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) { cards(Modifier.fillMaxWidth().heightIn(min = if (androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.25f) 124.dp else 76.dp)) }
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) { cards(Modifier.width(196.dp).height(118.dp)) }
         }
@@ -79,11 +81,11 @@ fun WelcomeScreen() {
         val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) graph.restoreRequest.value = uri // the restore dialog asks before anything is replaced
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             latest?.let { f ->
                 app.tiviate.ui.components.ActionButton(t("Restore") + ": " + f.name.removePrefix("tiviate-backup-").removeSuffix(".json"), { graph.restoreRequest.value = f.uri }, tag = "welcome_restore_latest")
             }
-            app.tiviate.ui.components.ActionButton(t("Restore a backup"), {
+            app.tiviate.ui.components.ActionButton(t("Import configuration"), {
                 runCatching { pick.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }.onFailure { note = t("This device can't pick a file.") }
             }, tag = "welcome_restore")
         }
@@ -95,7 +97,7 @@ fun WelcomeScreen() {
 @Composable
 private fun SourceCard(title: String, subtitle: String, modifier: Modifier, onClick: () -> Unit) {
     FocusSurface(onClick = onClick, modifier = modifier) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(title, style = TextStyle(color = Tokens.Text, fontSize = Tokens.HeadingSize, fontWeight = FontWeight.SemiBold))
             Text(subtitle, style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize))
         }

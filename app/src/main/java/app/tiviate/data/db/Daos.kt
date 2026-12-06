@@ -164,6 +164,8 @@ interface ChannelDao {
 
     @Query("UPDATE channel SET name = :name, renamed = :renamed WHERE id = :id") suspend fun setName(id: Long, name: String, renamed: Boolean)
     @Query("UPDATE channel SET number = :number, ownNumber = :number WHERE id = :id") suspend fun setOwnNumber(id: Long, number: Int)
+    /** Tiviate Mod: a line-up's number taken off again: the channel's number and own number as they were. */
+    @Query("UPDATE channel SET number = :number, ownNumber = :ownNumber WHERE id = :id") suspend fun restoreNumber(id: Long, number: Int, ownNumber: Int?)
     @Query("UPDATE channel SET hidden = :hidden WHERE playlistId = :playlistId AND id IN (:ids)") suspend fun setSeparatorsHidden(playlistId: Long, hidden: Boolean, ids: List<Long>)
     /** Any channel of the playlist with this number, shown or not (a number is given once per playlist). */
     @Query("SELECT * FROM channel WHERE playlistId = :playlistId AND number = :number LIMIT 1") suspend fun anyByNumber(playlistId: Long, number: Int): ChannelEntity?
@@ -401,13 +403,14 @@ interface EpgDao {
     @Update suspend fun updateSource(s: EpgSourceEntity)
     @Query("DELETE FROM epg_source WHERE id = :id") suspend fun deleteSource(id: Long)
     @Query("UPDATE epg_source SET priority = :priority WHERE id = :id") suspend fun setSourcePriority(id: Long, priority: Int)
+    @Query("UPDATE epg_source SET enabled = :on WHERE id = :id") suspend fun setSourceEnabled(id: Long, on: Boolean)
     @Query("SELECT * FROM epg_source WHERE id = :id") suspend fun source(id: Long): EpgSourceEntity?
-    @Query("SELECT * FROM epg_source ORDER BY origin, priority, id") fun observeSources(): Flow<List<EpgSourceEntity>>
+    @Query("SELECT * FROM epg_source ORDER BY priority, CASE origin WHEN 'AUTO' THEN 0 ELSE 1 END, id") fun observeSources(): Flow<List<EpgSourceEntity>>
 
     /** The playlist's AUTO source plus every MANUAL source, in priority order. */
     @Query(
         """SELECT * FROM epg_source WHERE enabled = 1 AND ((origin = 'AUTO' AND playlistId = :playlistId) OR origin = 'MANUAL')
-           ORDER BY CASE origin WHEN 'AUTO' THEN 0 ELSE 1 END, priority, id""",
+           ORDER BY priority, CASE origin WHEN 'AUTO' THEN 0 ELSE 1 END, id""",
     )
     suspend fun sourcesFor(playlistId: Long): List<EpgSourceEntity>
 

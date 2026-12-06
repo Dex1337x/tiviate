@@ -21,8 +21,10 @@ data class Release(val version: String, val apkUrl: String, val apkSize: Long, v
  * its APK and hands it to the system installer. Nothing else is sent — just one request to GitHub.
  */
 object UpdateChecker {
-    const val LATEST_URL = "https://api.github.com/repos/Amitk2108/tiviate/releases/latest"
-    private const val DAY_MS = 24 * 3_600_000L
+    /** Tiviate Mod: the GitHub repo the build came from (your fork), set by the build. */
+    val LATEST_URL = "https://api.github.com/repos/${app.tiviate.BuildConfig.UPDATE_REPO}/releases/latest"
+    /** Tiviate Mod: checks every 6 hours instead of once a day, so new builds turn up the same day. */
+    private const val DAY_MS = 6 * 3_600_000L
 
     /** True when [remote] is a plain release (x.y.z) newer than [current]. Pre-releases are never offered. */
     fun isNewer(remote: String, current: String): Boolean {

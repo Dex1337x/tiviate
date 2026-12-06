@@ -28,6 +28,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -38,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -204,15 +206,18 @@ fun GroupsColumn(
                     }
                 }
                 val count = (e as? GroupEntry.Pick)?.count
+                var focused by remember { androidx.compose.runtime.mutableStateOf(false) }
+                val active = isSelected || focused
                 FocusSurface(
                     onClick = { browse.flush(); when (e) { is GroupEntry.Pick -> onPick(e.category); is GroupEntry.SwitchPlaylist -> onSwitch(e.playlist) } },
                     onLongClick = (e as? GroupEntry.Pick)?.let { p -> { onHold(p.category) } },
                     modifier = (if (i == selectedIndex) Modifier.focusRequester(first) else Modifier)
                         .then(if (i == playlistsAt) Modifier.focusRequester(playlistFocus) else Modifier)
                         .fillMaxWidth()
-                        .onFocusChanged { if (it.isFocused && e is GroupEntry.Pick) browse.focus(e.category) }
+                        .onFocusChanged { focused = it.isFocused; if (it.isFocused && e is GroupEntry.Pick) browse.focus(e.category) }
                         .testTag("group_" + (if (e is GroupEntry.Pick) e.label else "playlist_${(e as GroupEntry.SwitchPlaylist).playlist.id}")),
                     container = if (isSelected) Tokens.Selected else Color.Transparent,
+                    focusedContainer = Tokens.Cyan.copy(alpha = 0.58f),
                     shape = Tokens.SmallShape,
                     scale = 1.02f,
                 ) {
@@ -221,23 +226,23 @@ fun GroupsColumn(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Icon(icon, contentDescription = null, tint = if (isSelected) Tokens.Cyan else Tokens.TextSecondary, modifier = Modifier.size(20.dp))
+                        Icon(icon, contentDescription = null, tint = if (active) Tokens.Cyan else Tokens.TextSecondary, modifier = Modifier.size(20.dp))
                         Text(
                             label,
                             modifier = Modifier.weight(1f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             style = TextStyle(
-                                color = if (isSelected) Tokens.Cyan else Tokens.Text,
+                                color = if (active) Tokens.Cyan else Tokens.Text,
                                 fontSize = Tokens.BodySize,
-                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                             ),
                         )
                         // Channel count as a quiet badge on the right.
                         count?.let {
                             Text(
                                 "$it",
-                                style = TextStyle(color = if (isSelected) Tokens.Cyan else Tokens.TextSecondary, fontSize = Tokens.CaptionSize, fontWeight = FontWeight.SemiBold),
+                                style = TextStyle(color = if (active) Tokens.Cyan else Tokens.TextSecondary, fontSize = Tokens.CaptionSize, fontWeight = FontWeight.SemiBold),
                                 modifier = Modifier.background(Tokens.Raised, Tokens.PillShape).padding(horizontal = 9.dp, vertical = 2.dp),
                             )
                         }
@@ -256,6 +261,7 @@ enum class RailItem { TV, LIBRARY }
 fun NavRail(
     onSearch: () -> Unit, onTv: () -> Unit, onSettings: () -> Unit, onLibrary: (() -> Unit)? = null, onRecordings: () -> Unit = {},
     onSports: (() -> Unit)? = null,
+    onPlaylists: (() -> Unit)? = null,
     /** Profiles on: who is watching, to switch. */
     profileName: String? = null, onProfile: () -> Unit = {},
     /** The screen the menu is on (marked), and the entry that takes the focus when it opens (none: it doesn't take it). */
@@ -263,6 +269,12 @@ fun NavRail(
     /** Right: by default the groups beside it ([onTv]). */
     onRight: () -> Unit = onTv,
 ) {
+    // Tiviate Mod: entries the viewer turned off in Settings → Appearance → Side menu stay out.
+    val prefs by app.tiviate.ui.LocalGraph.current.settings.settings.collectAsState(initial = app.tiviate.data.AppSettings())
+    val onSports = onSports.takeIf { !prefs.hideSports }
+    val onLibrary = onLibrary.takeIf { !prefs.hideLibrary }
+    val showRecordings = !prefs.hideRecordings
+    val playlistAction = onPlaylists.takeIf { prefs.showPlaylistsInMenu }
     val search = remember { FocusRequester() }
     val tv = remember { FocusRequester() }
     val settings = remember { FocusRequester() }
@@ -280,42 +292,83 @@ fun NavRail(
             .testTag("guide_rail"),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(t("Tiviate"), modifier = Modifier.padding(start = 14.dp, bottom = 20.dp), style = TextStyle(brush = Tokens.BrandGradient, fontSize = Tokens.TitleSize, fontWeight = FontWeight.Bold))
+        // Tiviate Mod: the logo as on the dark app icon and its banner.
+        app.tiviate.ui.components.TiviateLogo(28.dp, Tokens.TitleSize, Modifier.padding(start = 12.dp, bottom = if (prefs.menuExpiry) 4.dp else 20.dp))
+        // Tiviate Mod: the account that runs out soonest (orange in its last two weeks, red in its last three days).
+        if (prefs.menuExpiry) {
+            val soonest by app.tiviate.data.AccountExpiry.soonest.collectAsState()
+            soonest?.let { s ->
+                val days = Math.floorDiv(s.atMs - System.currentTimeMillis(), 86_400_000L).toInt()
+                val colour = when {
+                    days < 3 -> Color(0xFFFF5A5A)
+                    days < 14 -> Color(0xFFFF9A3C)
+                    else -> Tokens.TextSecondary
+                }
+                val date = java.text.SimpleDateFormat("d MMM", java.util.Locale.getDefault()).format(java.util.Date(s.atMs))
+                val left = when {
+                    days < 0 -> t("expired")
+                    days == 0 -> t("last day")
+                    days == 1 -> t("1 day left")
+                    else -> app.tiviate.ui.tf("%d days left", days)
+                }
+                Column(Modifier.padding(start = 14.dp, bottom = 16.dp)) {
+                    Text(s.playlistName, maxLines = 1, style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize))
+                    Text(app.tiviate.ui.tf("Expires %s", date) + " · " + left, maxLines = 1, style = TextStyle(color = colour, fontSize = Tokens.CaptionSize, fontWeight = FontWeight.SemiBold))
+                }
+            } ?: Spacer(Modifier.height(16.dp))
+        }
         // Up/Down stay inside the menu (the groups column beside it would otherwise be "closer").
         RailRow(Icons.Rounded.Search, t("Search"), "rail_search", onSearch, Modifier.focusRequester(search).focusProperties { up = FocusRequester.Cancel; down = tv })
         val sports = remember { FocusRequester() }
+        val playlists = remember { FocusRequester() }
         val recordings = remember { FocusRequester() }
-        val belowSports = if (onLibrary != null) library else recordings
-        val aboveLibrary = if (onSports != null) sports else tv
-        RailRow(Icons.Rounded.LiveTv, "TV", "rail_tv", onTv, Modifier.focusRequester(tv).focusProperties { up = search; down = if (onSports != null) sports else belowSports }, selected = here == RailItem.TV)
+        val profile = remember { FocusRequester() }
+        // Up/Down go to the entry above/below among those shown.
+        val order = listOfNotNull(
+            tv, playlists.takeIf { playlistAction != null }, sports.takeIf { onSports != null }, library.takeIf { onLibrary != null }, recordings.takeIf { showRecordings },
+            profile.takeIf { profileName != null }, settings,
+        )
+        fun above(r: FocusRequester) = order.getOrNull(order.indexOf(r) - 1) ?: search
+        fun below(r: FocusRequester) = order.getOrNull(order.indexOf(r) + 1) ?: FocusRequester.Cancel
+        RailRow(Icons.Rounded.LiveTv, "TV", "rail_tv", onTv, Modifier.focusRequester(tv).focusProperties { up = search; down = below(tv) }, selected = here == RailItem.TV)
+        playlistAction?.let { action ->
+            RailRow(Icons.Rounded.PlaylistPlay, t("Playlists"), "rail_playlists", action, Modifier.focusRequester(playlists).focusProperties { up = above(playlists); down = below(playlists) })
+        }
         onSports?.let {
-            RailRow(Icons.Rounded.SportsSoccer, t("Sports"), "rail_sports", it, Modifier.focusRequester(sports).focusProperties { up = tv; down = belowSports })
+            RailRow(Icons.Rounded.SportsSoccer, t("Sports"), "rail_sports", it, Modifier.focusRequester(sports).focusProperties { up = above(sports); down = below(sports) })
         }
         onLibrary?.let {
-            RailRow(Icons.Rounded.Movie, t("Movies & Series"), "rail_library", it, Modifier.focusRequester(library).focusProperties { up = aboveLibrary; down = recordings }, selected = here == RailItem.LIBRARY)
+            RailRow(Icons.Rounded.Movie, t("Movies & Series"), "rail_library", it, Modifier.focusRequester(library).focusProperties { up = above(library); down = below(library) }, selected = here == RailItem.LIBRARY)
         }
-        RailRow(
-            Icons.Rounded.FiberManualRecord, t("Recordings"), "rail_recordings", onRecordings,
-            Modifier.focusRequester(recordings).focusProperties { up = if (onLibrary != null) library else aboveLibrary; down = settings },
-        )
+        if (showRecordings) {
+            RailRow(
+                Icons.Rounded.FiberManualRecord, t("Recordings"), "rail_recordings", onRecordings,
+                Modifier.focusRequester(recordings).focusProperties { up = above(recordings); down = below(recordings) },
+            )
+        }
         Spacer(Modifier.weight(1f))
-        val profile = remember { FocusRequester() }
         profileName?.let { name ->
-            RailRow(Icons.Rounded.Person, name, "rail_profile", onProfile, Modifier.focusRequester(profile).focusProperties { up = recordings; down = settings })
+            RailRow(Icons.Rounded.Person, name, "rail_profile", onProfile, Modifier.focusRequester(profile).focusProperties { up = above(profile); down = below(profile) })
         }
         RailRow(
             Icons.Rounded.Settings, t("Settings"), "rail_settings", onSettings,
-            Modifier.focusRequester(settings).focusProperties { up = if (profileName != null) profile else recordings; down = FocusRequester.Cancel },
+            Modifier.focusRequester(settings).focusProperties { up = above(settings); down = FocusRequester.Cancel },
         )
     }
 }
 
 @Composable
 private fun RailRow(icon: ImageVector, label: String, tag: String, onClick: () -> Unit, modifier: Modifier = Modifier, selected: Boolean = false) {
-    FocusSurface(onClick = onClick, modifier = modifier.fillMaxWidth().testTag(tag), container = if (selected) Tokens.Selected else Color.Transparent, shape = Tokens.SmallShape, scale = 1.02f) {
+    var focused by remember { androidx.compose.runtime.mutableStateOf(false) }
+    val active = selected || focused
+    FocusSurface(
+        onClick = onClick, modifier = modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }.testTag(tag),
+        container = if (selected) Tokens.Selected else Color.Transparent, focusedContainer = Tokens.Cyan.copy(alpha = 0.58f),
+        shape = Tokens.SmallShape, scale = 1.02f,
+    ) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Icon(icon, contentDescription = null, tint = if (selected) Tokens.Cyan else Tokens.Text, modifier = Modifier.size(22.dp))
-            Text(label, style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize, fontWeight = FontWeight.Medium))
+            Icon(icon, contentDescription = null, tint = if (active) Tokens.Cyan else Tokens.Text, modifier = Modifier.size(22.dp))
+            Text(label, style = TextStyle(color = if (active) Tokens.Cyan else Tokens.Text, fontSize = Tokens.BodySize, fontWeight = FontWeight.Medium))
         }
     }
 }

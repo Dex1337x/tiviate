@@ -224,7 +224,8 @@ class PlaylistRepository(
     suspend fun addEpgSource(url: String): Long {
         val clean = url.trim()
         val name = clean.substringAfter("://").substringBefore('/').ifBlank { "Guide" }
-        val priority = (db.epg().observeSources().first().filter { it.origin == EpgOrigin.MANUAL }.maxOfOrNull { it.priority } ?: -1) + 1
+        // Tiviate Mod: below every guide in the list, the playlist's own too (it can be moved up later).
+        val priority = (db.epg().observeSources().first().maxOfOrNull { it.priority } ?: -1) + 1
         return db.epg().insertSource(EpgSourceEntity(url = clean, name = name, origin = EpgOrigin.MANUAL, priority = priority))
     }
 
@@ -233,14 +234,23 @@ class PlaylistRepository(
         db.epg().source(id)?.let { db.epg().updateSource(it.copy(name = clean)) }
     }
 
-    /** Moves an added guide link one place up or down: when two links have the same channel, the higher one wins. */
+    /**
+     * Moves a guide one place up or down: when two guides have the same channel, the higher one wins.
+     * Tiviate Mod: any guide, the playlist's own too.
+     */
     suspend fun moveEpgSource(id: Long, up: Boolean) {
-        val manual = db.epg().observeSources().first().filter { it.origin == EpgOrigin.MANUAL }.toMutableList()
-        val i = manual.indexOfFirst { it.id == id }
+        val all = db.epg().observeSources().first().toMutableList()
+        val i = all.indexOfFirst { it.id == id }
         val j = if (up) i - 1 else i + 1
-        if (i < 0 || j !in manual.indices) return
-        java.util.Collections.swap(manual, i, j)
-        db.withTransaction { manual.forEachIndexed { k, s -> db.epg().setSourcePriority(s.id, k) } }
+        if (i < 0 || j !in all.indices) return
+        java.util.Collections.swap(all, i, j)
+        db.withTransaction { all.forEachIndexed { k, s -> db.epg().setSourcePriority(s.id, k) } }
+    }
+
+    /** Tiviate Mod: puts a guide at the top of the list. */
+    suspend fun moveEpgSourceToTop(id: Long) {
+        val all = db.epg().observeSources().first().sortedBy { if (it.id == id) 0 else 1 }
+        db.withTransaction { all.forEachIndexed { k, s -> db.epg().setSourcePriority(s.id, k) } }
     }
 
     /** "Clear guide data": every programme goes and the guide loads again from scratch. */
@@ -249,6 +259,20 @@ class PlaylistRepository(
         db.withTransaction { sources.forEach { db.epg().deleteProgrammes(it.id) } }
         sources.forEach { s -> db.epg().source(s.id)?.let { db.epg().updateSource(it.copy(lastSyncAt = null)) } }
         epgSyncer.syncForPlaylist(playlistId)
+    }
+
+    /**
+     * Turns a guide source off or on, the playlist's own (AUTO) one too: a viewer with a better guide can stop the
+     * provider's guide taking channels. Off drops its programmes and channels; the next guide update relinks.
+     */
+    suspend fun setEpgSourceEnabled(id: Long, on: Boolean) {
+        db.withTransaction {
+            db.epg().setSourceEnabled(id, on)
+            if (!on) {
+                db.epg().deleteProgrammes(id)
+                db.epg().deleteChannels(id)
+            }
+        }
     }
 
     suspend fun deleteEpgSource(id: Long) {

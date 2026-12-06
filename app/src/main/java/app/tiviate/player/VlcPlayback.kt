@@ -1,0 +1,160 @@
+package app.tiviate.player
+
+import android.content.Context
+import android.net.Uri
+import android.view.SurfaceView
+import org.videolan.libvlc.LibVLC
+import org.videolan.libvlc.Media
+import org.videolan.libvlc.MediaPlayer
+import org.videolan.libvlc.interfaces.IVLCVout
+
+/**
+ * Tiviate Mod: VLC as a second built-in player (Settings → Playback → "Use the VLC player"), as Televizo offers.
+ * VLC has its own network reader, demuxer, clock and hardware decoding, so a stream or box the Media3 player
+ * struggles with often plays fine here. [Media3Engine] keeps doing everything around it (reconnects, other
+ * playlists, the error card); this class only plays one link on the video layer's surface.
+ */
+class VlcPlayback(context: Context, private val events: Events) {
+    interface Events {
+        fun onPlaying()
+        fun onBuffering(buffering: Boolean)
+        fun onPausedOrStopped()
+        fun onEnded()
+        fun onError()
+        fun onVideoSize(width: Int, height: Int)
+    }
+
+    private val libVlc = LibVLC(
+        context.applicationContext,
+        arrayListOf(
+            "--http-reconnect",
+            "--network-caching=1500",
+            "--live-caching=1500",
+            "--audio-time-stretch",
+            "--avcodec-skiploopfilter=1", // cheaper software decoding of HD H.264 on small boxes
+            "--no-sub-autodetect-file",
+            "-v",
+        ),
+    )
+    private val mp = MediaPlayer(libVlc)
+    private var surface: SurfaceView? = null
+    private var layoutListener: android.view.View.OnLayoutChangeListener? = null
+    private var started = false
+
+    init {
+        mp.setEventListener { e ->
+            when (e.type) {
+                MediaPlayer.Event.Playing -> events.onPlaying()
+                MediaPlayer.Event.Buffering -> events.onBuffering(e.buffering < 100f)
+                MediaPlayer.Event.Paused, MediaPlayer.Event.Stopped -> if (started) events.onPausedOrStopped()
+                MediaPlayer.Event.EndReached -> if (started) events.onEnded()
+                MediaPlayer.Event.EncounteredError -> if (started) events.onError()
+            }
+        }
+    }
+
+    private val videoLayout = IVLCVout.OnNewVideoLayoutListener { _, width, height, visibleWidth, visibleHeight, sarNum, sarDen ->
+        val w = if (visibleWidth > 0) visibleWidth else width
+        val h = if (visibleHeight > 0) visibleHeight else height
+        if (w > 0 && h > 0) {
+            // Anamorphic SD (576i 16:9) states a pixel shape: the picture's real width follows it.
+            val shown = if (sarNum > 0 && sarDen > 0 && sarNum != sarDen) Math.round(w.toDouble() * sarNum / sarDen).toInt() else w
+            events.onVideoSize(shown, h)
+        }
+    }
+
+    /** Puts VLC's picture on [view] (the video layer's surface, which never changes size). */
+    fun attach(view: SurfaceView) {
+        if (surface === view && mp.vlcVout.areViewsAttached()) return
+        detach()
+        surface = view
+        val vout = mp.vlcVout
+        vout.setVideoView(view)
+        vout.attachViews(videoLayout)
+        if (view.width > 0 && view.height > 0) vout.setWindowSize(view.width, view.height)
+        val l = android.view.View.OnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+            if (v.width > 0 && v.height > 0) mp.vlcVout.setWindowSize(v.width, v.height)
+        }
+        view.addOnLayoutChangeListener(l)
+        layoutListener = l
+    }
+
+    fun detach() {
+        val view = surface ?: return
+        layoutListener?.let { view.removeOnLayoutChangeListener(it) }
+        layoutListener = null
+        surface = null
+        runCatching { mp.vlcVout.detachViews() }
+    }
+
+    /** Plays [url] from [startAtMs] (0 = the start, or the live edge). */
+    fun play(url: String, userAgent: String, headers: Map<String, String>, startAtMs: Long) {
+        started = true
+        val uri = when {
+            url.startsWith("/") -> Uri.fromFile(java.io.File(url))
+            url.startsWith("file:") -> Uri.fromFile(java.io.File(java.net.URI(url))) // Rewind live TV's own list
+            else -> Uri.parse(url)
+        }
+        val media = Media(libVlc, uri)
+        media.setHWDecoderEnabled(true, false)
+        media.addOption(":http-user-agent=$userAgent")
+        headers.entries.firstOrNull { it.key.equals("Referer", ignoreCase = true) }?.let { media.addOption(":http-referrer=${it.value}") }
+        if (startAtMs > 0) media.addOption(":start-time=${startAtMs / 1000.0}")
+        mp.setMedia(media)
+        media.release()
+        mp.play()
+    }
+
+    fun pause() = mp.pause()
+    /** 0..100. */
+    fun setVolume(percent: Int) { mp.setVolume(percent.coerceIn(0, 100)) }
+    fun resume() = mp.play()
+
+    fun stop() {
+        started = false
+        runCatching { mp.stop() }
+    }
+
+    fun release() {
+        stop()
+        detach()
+        runCatching { mp.setEventListener(null) }
+        runCatching { mp.release() }
+        runCatching { libVlc.release() }
+    }
+
+    val isPlaying: Boolean get() = mp.isPlaying
+    val positionMs: Long get() = mp.time
+    val lengthMs: Long get() = mp.length
+    val seekable: Boolean get() = mp.isSeekable
+    fun seekTo(ms: Long) { mp.setTime(ms) }
+    var rate: Float
+        get() = mp.rate
+        set(value) { mp.setRate(value) }
+
+    /** A film: a fixed length that can be moved through (live streams report none). */
+    val isFilm: Boolean get() = mp.length > 0 && mp.isSeekable
+
+    // Tracks: VLC numbers them itself; the option's trackIndex is VLC's id. Subtitles "off" is id -1.
+    fun audioTracks(): List<TrackOption> = tracks(mp.audioTracks, mp.audioTrack)
+    fun textTracks(): List<TrackOption> = tracks(mp.spuTracks, mp.spuTrack).filter { it.trackIndex >= 0 }
+    fun videoTracks(): List<TrackOption> = tracks(mp.videoTracks, mp.videoTrack).filter { it.trackIndex >= 0 }
+    fun selectAudio(id: Int) { mp.setAudioTrack(id) }
+    fun selectText(id: Int?) { mp.setSpuTrack(id ?: -1) }
+    fun selectVideo(id: Int?) { if (id != null) mp.setVideoTrack(id) }
+
+    private fun tracks(list: Array<MediaPlayer.TrackDescription>?, selected: Int): List<TrackOption> =
+        list.orEmpty().map { TrackOption(0, it.id, it.name ?: "Track ${it.id}", it.id == selected) }
+
+    /** What the Stats overlay can show for VLC. */
+    fun stats(): PlaybackStats {
+        val video = mp.currentVideoTrack
+        return PlaybackStats(
+            videoCodec = video?.codec?.takeIf { it.isNotBlank() }?.uppercase(java.util.Locale.ROOT),
+            width = video?.width ?: 0,
+            height = video?.height ?: 0,
+            frameRate = video?.let { if (it.frameRateDen > 0) it.frameRateNum.toFloat() / it.frameRateDen else null },
+            videoBitrate = video?.bitrate?.takeIf { it > 0 },
+        )
+    }
+}

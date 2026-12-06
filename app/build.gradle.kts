@@ -25,6 +25,17 @@ android {
         testInstrumentationRunnerArguments["clearPackageData"] = "true"
         // F-Droid builds (-Pfdroid) leave updates to F-Droid: no GitHub check and no install permission.
         buildConfigField("boolean", "SELF_UPDATE", (!project.hasProperty("fdroid")).toString())
+        // Tiviate Mod: builds from your fork (-PmodBuild=<run number> -PupdateRepo=<owner/repo>) get a rising version,
+        // 0.7.7.<run>, and look for updates on that fork's GitHub Releases.
+        val modBuild = (project.findProperty("modBuild") as String?)?.toIntOrNull()
+        if (modBuild != null) {
+            versionCode = (versionCode ?: 1) * 1000 + modBuild
+            versionName = "$versionName.$modBuild"
+        }
+        val updateRepo = (project.findProperty("updateRepo") as String?) ?: "Amitk2108/tiviate"
+        buildConfigField("String", "UPDATE_REPO", "\"$updateRepo\"")
+        // Tiviate Mod: ARM only (every Android TV box and phone); keeps VLC's and FFmpeg's native code to two copies.
+        ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
     }
     if (project.hasProperty("fdroid")) sourceSets["release"].manifest.srcFile("src/fdroid/AndroidManifest.xml")
 
@@ -50,8 +61,17 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Modified build ("Tiviate Mod"): its own app, installed next to the official Tiviate with its own
+            // settings and data; the name and icon colour come from src/debug/res.
+            applicationIdSuffix = ".mod"
+            versionNameSuffix = "-mod"
+        }
         release {
-            signingConfig = signingConfigs.findByName("release")
+            // Tiviate Mod: the optimised (R8) build is the one to install: its own app next to the official one,
+            // signed with your key from keystore.properties, or the debug key when there is none.
+            applicationIdSuffix = ".mod"
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -77,6 +97,8 @@ android {
 
     packaging {
         resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "META-INF/versions/9/OSGI-INF/MANIFEST.MF")
+        // Tiviate Mod: VLC and FFmpeg may both bring the C++ runtime.
+        jniLibs.pickFirsts += setOf("**/libc++_shared.so")
     }
 }
 
@@ -130,6 +152,10 @@ dependencies {
     implementation(libs.paging.runtime)
     implementation(libs.paging.compose)
     implementation(libs.okhttp)
+    // Tiviate Mod: the official WireGuard library for the PIA VPN.
+    implementation("com.wireguard.android:tunnel:1.0.20230706")
+    // Tiviate Mod: VLC as a second player (LGPL 2.1).
+    implementation("org.videolan.android:libvlc-all:3.6.0")
     implementation(libs.work.runtime)
     implementation(libs.datastore.preferences)
     implementation(libs.media3.exoplayer)

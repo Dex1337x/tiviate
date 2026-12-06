@@ -46,20 +46,46 @@ enum class BufferPreset(override val english: String, val minMs: Int, val maxMs:
 /** Order of channels inside a group. */
 enum class ChannelSort(override val english: String) : Labelled {
     PLAYLIST("Playlist order"), NAME("Name"), NUMBER("Number"), NEWEST("Newest first"), MOST_WATCHED("Most watched"), MANUAL("My order"),
+    /** Tiviate Mod: by country (from a "UK:" / "|IE|" / "PL -" style prefix of the name or group), then the playlist's order. */
+    COUNTRY("Country"),
+}
+
+/** Tiviate Mod: simple mode's size (1 = the first, very big, version). */
+enum class SimpleSize(override val english: String, val scale: Float) : Labelled {
+    SMALL("Small", 0.5f), MEDIUM("Medium", 0.65f), LARGE("Large", 0.8f), XLARGE("Extra large", 1f),
+}
+
+/**
+ * Tiviate Mod: what simple mode's Left/Right change. Automatic: the box's volume when it has one of its own, else
+ * the player's. TV: the box's volume, which a box with fixed volume sends to the TV over HDMI-CEC (when CEC volume
+ * control is on). Player: Tiviate's own volume, within the TV's.
+ */
+enum class VolumeMode(override val english: String) : Labelled {
+    AUTO("Automatic"), TV("TV volume (HDMI-CEC)"), PLAYER("Tiviate's own volume"),
+}
+
+/** Tiviate Mod: the choices for simple mode's banner time (seconds). */
+val SIMPLE_BANNER_SECONDS = listOf(2, 3, 4, 5, 6, 8, 10, 15)
+
+/** Tiviate Mod: the players to choose from (Settings → Playback → Player). */
+enum class PlayerChoice(override val english: String) : Labelled {
+    VLC("VLC"),
+    MEDIA3("Built-in (Media3)"),
+    LITE("Tiviate Lite"),
 }
 
 /** What a playlist opens on when you switch to it. */
 enum class OpenOn(override val english: String) : Labelled { ALL("All channels"), FAVORITES("Favorites") }
 
 enum class AccentColor(override val english: String, val argb: Long) : Labelled {
-    CYAN("Cyan", 0xFF2EC5E8), BLUE("Blue", 0xFF3B8BFF), INDIGO("Indigo", 0xFF6C7BFF), PURPLE("Purple", 0xFFB06CFF),
+    VIVATE("Vivate blue", 0xFF2F80FF), CYAN("Cyan", 0xFF2EC5E8), BLUE("Blue", 0xFF3B8BFF), INDIGO("Indigo", 0xFF6C7BFF), PURPLE("Purple", 0xFFB06CFF),
     PINK("Pink", 0xFFFF5FA2), RED("Red", 0xFFFF5A5A), ORANGE("Orange", 0xFFFF9A3C), AMBER("Amber", 0xFFFFC23D),
     YELLOW("Yellow", 0xFFE8E04A), LIME("Lime", 0xFFA6E04A), GREEN("Green", 0xFF45D483), TEAL("Teal", 0xFF2BC2A8),
 }
 
 enum class BackgroundTheme(override val english: String) : Labelled { DARK("Dark"), BLACK("Black"), BLUE_GREY("Blue grey") }
 
-enum class FontSize(override val english: String, val scale: Float) : Labelled { SMALL("Small", 0.9f), MEDIUM("Medium", 1.0f), LARGE("Large", 1.15f), XLARGE("Extra large", 1.3f) }
+enum class FontSize(override val english: String, val scale: Float) : Labelled { SMALL("Small", 0.8f), MEDIUM("Medium", 1.0f), LARGE("Large", 1.15f), XLARGE("Extra large", 1.3f) }
 
 enum class ClockSize(override val english: String) : Labelled { SMALL("Small"), MEDIUM("Medium"), LARGE("Large") }
 
@@ -118,6 +144,38 @@ data class AppSettings(
     val activePlaylistId: Long? = null,
     val bufferPreset: BufferPreset = BufferPreset.MEDIUM,
     val preferSoftwareDecoder: Boolean = false,
+    /** Vivate: preferred player and fallback order: VLC, Media3, then Lite where the stream is supported. */
+    val player: PlayerChoice = PlayerChoice.VLC,
+    /** Tiviate Mod: simple mode: fullscreen TV only, Up/Down change channel, Left/Right change the volume. */
+    val simpleMode: Boolean = false,
+    /** Tiviate Mod: how big simple mode's writing is, and how long its channel banner stays after a change (s). */
+    val simpleSize: SimpleSize = SimpleSize.MEDIUM,
+    val simpleBannerSec: Int = 4,
+    /** Tiviate Mod: what Left/Right change in simple mode, and the players' own volume (percent). */
+    val simpleVolume: VolumeMode = VolumeMode.AUTO,
+    val playerVolume: Int = 100,
+    /** Tiviate Mod: beside the clock: the VPN's status and the weather (for [weatherTown], or where the box is). */
+    val clockVpn: Boolean = false,
+    val clockWeather: Boolean = false,
+    val weatherTown: String? = null,
+    /** Tiviate Mod: channel line-ups (see Lineups): on or off, which (in order), their numbers, the country's rest. */
+    val lineupsOn: Boolean = false,
+    val lineups: List<String> = emptyList(),
+    val lineupNumbers: Boolean = false,
+    val lineupRest: Boolean = false,
+    /** Tiviate Mod: simple mode's channels (FAVORITES, ALL or LINEUP:<id>) and whether leaving it needs the PIN. */
+    val simpleChannels: String = "FAVORITES",
+    val simpleLock: Boolean = false,
+    /** Tiviate Mod: every time Tiviate starts, it starts in simple mode. */
+    val simpleOnStart: Boolean = false,
+    /** Tiviate Mod: the soonest account expiry in the side menu. */
+    val menuExpiry: Boolean = true,
+    /** Tiviate Mod: side menu entries the viewer doesn't use. */
+    val hideSports: Boolean = false,
+    val hideLibrary: Boolean = false,
+    val hideRecordings: Boolean = false,
+    /** Whether the TV side menu offers direct playlist switching. */
+    val showPlaylistsInMenu: Boolean = true,
     val tunneling: Boolean = false,
     /** Always play the best quality the TV supports; off = automatic (adapts to the connection). */
     val highestQuality: Boolean = true,
@@ -139,7 +197,7 @@ data class AppSettings(
     val resumeOnPhone: Boolean = false,
     /** Back on the guide asks for a second press before leaving. */
     val confirmExit: Boolean = true,
-    val upDownMode: UpDownMode = UpDownMode.UP_NEXT_DOWN_OPTIONS,
+    val upDownMode: UpDownMode = UpDownMode.ZAP,
     /** Left/Right in fullscreen switch to the previous/next channel (instead of groups / TV guide). */
     val leftRightZap: Boolean = false,
     /** Up / CH+ go to the previous channel and Down / CH- to the next (as some remotes and players have it). */
@@ -281,7 +339,7 @@ data class AppSettings(
     /** udpxy-style proxy for udp:// and rtp:// channels ("192.168.1.1:4022"); null = play them directly. */
     val udpProxy: String? = null,
     /** Dolby / DTS go to the TV or receiver as they are when it can take them; off = Tiviate decodes them. */
-    val audioPassthrough: Boolean = true,
+    val audioPassthrough: Boolean = false,
     /** Channel logos: the guide's icon before the playlist's logo. */
     val guideLogosFirst: Boolean = false,
     /** "Logos folder": a picked folder (document tree link) whose pictures replace channel logos. */
@@ -319,7 +377,7 @@ data class AppSettings(
     /** Resting on a live game's card plays its channel beside the board (an imd-tv idea, off by default). */
     val sportsPreview: Boolean = false,
     // --- B2: appearance
-    val accent: AccentColor = AccentColor.CYAN,
+    val accent: AccentColor = AccentColor.VIVATE,
     val backgroundTheme: BackgroundTheme = BackgroundTheme.DARK,
     val fontSize: FontSize = FontSize.MEDIUM,
     /** Panel transparency, 0 (solid) to 60 %. */
@@ -346,7 +404,7 @@ data class AppSettings(
     val homeWatchNext: Boolean = true,
     /** Guide time per guide channel (an imd-tv idea): "sourceId:xmltvId␟minutes" (␟ = ). */
     val guideOffsets: Set<String> = emptySet(),
-    val animations: Boolean = true,
+    val animations: Boolean = false,
     /** UI language tag, null = the TV's language. */
     val language: String? = null,
 ) {
@@ -406,6 +464,27 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
             p.setOrRemove(ACTIVE_PLAYLIST, next.activePlaylistId)
             p[BUFFER] = next.bufferPreset.name
             p[SOFTWARE_DECODER] = next.preferSoftwareDecoder
+            p[MOD_PLAYER] = next.player.name
+            p[MOD_SIMPLE] = next.simpleMode
+            p[MOD_SIMPLE_SIZE] = next.simpleSize.name
+            p[MOD_SIMPLE_BANNER] = next.simpleBannerSec
+            p[MOD_SIMPLE_VOLUME] = next.simpleVolume.name
+            p[MOD_PLAYER_VOLUME] = next.playerVolume
+            p[MOD_CLOCK_VPN] = next.clockVpn
+            p[MOD_CLOCK_WEATHER] = next.clockWeather
+            p.setOrRemove(MOD_WEATHER_TOWN, next.weatherTown)
+            p[MOD_MENU_EXPIRY] = next.menuExpiry
+            p[MOD_LINEUPS_ON] = next.lineupsOn
+            p[MOD_LINEUPS] = next.lineups.joinToString(",")
+            p[MOD_LINEUP_NUMBERS] = next.lineupNumbers
+            p[MOD_LINEUP_REST] = next.lineupRest
+            p[MOD_SIMPLE_CHANNELS] = next.simpleChannels
+            p[MOD_SIMPLE_LOCK] = next.simpleLock
+            p[MOD_SIMPLE_START] = next.simpleOnStart
+            p[MOD_HIDE_SPORTS] = next.hideSports
+            p[MOD_HIDE_LIBRARY] = next.hideLibrary
+            p[MOD_HIDE_RECORDINGS] = next.hideRecordings
+            p[MOD_SHOW_PLAYLISTS] = next.showPlaylistsInMenu
             p[TUNNELING] = next.tunneling
             p[HIGHEST_QUALITY] = next.highestQuality
             p[MATCH_REFRESH] = next.matchRefreshRate
@@ -551,6 +630,27 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
         activePlaylistId = p[ACTIVE_PLAYLIST],
         bufferPreset = BufferPreset.fromStored(p[BUFFER]),
         preferSoftwareDecoder = p[SOFTWARE_DECODER] ?: false,
+        player = enumOr(p[MOD_PLAYER], PlayerChoice.VLC),
+        simpleMode = p[MOD_SIMPLE] ?: false,
+        simpleSize = enumOr(p[MOD_SIMPLE_SIZE], SimpleSize.MEDIUM),
+        simpleBannerSec = p[MOD_SIMPLE_BANNER] ?: 4,
+        simpleVolume = enumOr(p[MOD_SIMPLE_VOLUME], VolumeMode.AUTO),
+        playerVolume = (p[MOD_PLAYER_VOLUME] ?: 100).coerceIn(0, 100),
+        clockVpn = p[MOD_CLOCK_VPN] ?: false,
+        clockWeather = p[MOD_CLOCK_WEATHER] ?: false,
+        weatherTown = p[MOD_WEATHER_TOWN],
+        menuExpiry = p[MOD_MENU_EXPIRY] ?: true,
+        lineupsOn = p[MOD_LINEUPS_ON] ?: false,
+        lineups = p[MOD_LINEUPS]?.split(',')?.filter { it.isNotBlank() }?.map { Lineups.canonical(it) }?.distinct() ?: emptyList(),
+        lineupNumbers = p[MOD_LINEUP_NUMBERS] ?: false,
+        lineupRest = p[MOD_LINEUP_REST] ?: false,
+        simpleChannels = (p[MOD_SIMPLE_CHANNELS] ?: "FAVORITES").let { if (it.startsWith("LINEUP:")) "LINEUP:" + Lineups.canonical(it.removePrefix("LINEUP:")) else it },
+        simpleLock = p[MOD_SIMPLE_LOCK] ?: false,
+        simpleOnStart = p[MOD_SIMPLE_START] ?: false,
+        hideSports = p[MOD_HIDE_SPORTS] ?: false,
+        hideLibrary = p[MOD_HIDE_LIBRARY] ?: false,
+        hideRecordings = p[MOD_HIDE_RECORDINGS] ?: false,
+        showPlaylistsInMenu = p[MOD_SHOW_PLAYLISTS] ?: true,
         tunneling = p[TUNNELING] ?: false,
         highestQuality = p[HIGHEST_QUALITY] ?: true,
         matchRefreshRate = p[MATCH_REFRESH] ?: false,
@@ -565,7 +665,7 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
         numberFavorites = p[NUMBER_FAVORITES] ?: false,
         resumeOnPhone = p[RESUME_ON_PHONE] ?: false,
         confirmExit = p[CONFIRM_EXIT] ?: true,
-        upDownMode = p[UP_DOWN]?.let { runCatching { UpDownMode.valueOf(it) }.getOrNull() } ?: UpDownMode.UP_NEXT_DOWN_OPTIONS,
+        upDownMode = p[UP_DOWN]?.let { runCatching { UpDownMode.valueOf(it) }.getOrNull() } ?: UpDownMode.ZAP,
         leftRightZap = p[LEFT_RIGHT_ZAP] ?: false,
         invertChannelKeys = p[INVERT_CHANNEL_KEYS] ?: false,
         okOpensChannelList = p[OK_OPENS_LIST] ?: false,
@@ -652,7 +752,7 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
         unlockMinutes = p[UNLOCK_MINUTES] ?: 0,
         pinLockout = p[PIN_LOCKOUT] ?: true,
         udpProxy = p[UDP_PROXY],
-        audioPassthrough = p[AUDIO_PASSTHROUGH] ?: true,
+        audioPassthrough = p[AUDIO_PASSTHROUGH] ?: false,
         guideLogosFirst = p[GUIDE_LOGOS_FIRST] ?: false,
         logoFolder = p[LOGO_FOLDER],
         programmeHistory = p[PROGRAMME_HISTORY]?.split('')?.filter { it.isNotBlank() }.orEmpty(),
@@ -672,7 +772,7 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
         sportsBestQuality = p[SPORTS_BEST_QUALITY] ?: true,
         sportsHideScores = enumOr(p[SPORTS_HIDE_SCORES], ScoreSpoilers.OFF),
         sportsPreview = p[SPORTS_PREVIEW] ?: false,
-        accent = enumOr(p[ACCENT], AccentColor.CYAN),
+        accent = enumOr(p[ACCENT], AccentColor.VIVATE),
         backgroundTheme = enumOr(p[BACKGROUND], BackgroundTheme.DARK),
         fontSize = enumOr(p[FONT_SIZE], FontSize.MEDIUM),
         panelTransparency = p[TRANSPARENCY] ?: 0,
@@ -692,7 +792,7 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
         guideIdOnly = p[GUIDE_ID_ONLY] ?: false,
         homeWatchNext = p[HOME_WATCH_NEXT] ?: true,
         guideOffsets = p[GUIDE_OFFSETS] ?: emptySet(),
-        animations = p[ANIMATIONS] ?: true,
+        animations = p[ANIMATIONS] ?: false,
         language = p[LANGUAGE],
     )
 
@@ -707,6 +807,27 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
         private val ACTIVE_PLAYLIST = longPreferencesKey("active_playlist")
         private val BUFFER = stringPreferencesKey("buffer_preset")
         private val SOFTWARE_DECODER = booleanPreferencesKey("prefer_software_decoder")
+        private val MOD_PLAYER = stringPreferencesKey("mod_player")
+        private val MOD_SIMPLE = booleanPreferencesKey("mod_simple_mode")
+        private val MOD_SIMPLE_SIZE = stringPreferencesKey("mod_simple_size")
+        private val MOD_SIMPLE_BANNER = intPreferencesKey("mod_simple_banner_sec")
+        private val MOD_SIMPLE_VOLUME = stringPreferencesKey("mod_simple_volume")
+        private val MOD_PLAYER_VOLUME = intPreferencesKey("mod_player_volume")
+        private val MOD_CLOCK_VPN = booleanPreferencesKey("mod_clock_vpn")
+        private val MOD_CLOCK_WEATHER = booleanPreferencesKey("mod_clock_weather")
+        private val MOD_WEATHER_TOWN = stringPreferencesKey("mod_weather_town")
+        private val MOD_MENU_EXPIRY = booleanPreferencesKey("mod_menu_expiry")
+        private val MOD_LINEUPS_ON = booleanPreferencesKey("mod_lineups_on")
+        private val MOD_LINEUPS = stringPreferencesKey("mod_lineups")
+        private val MOD_LINEUP_NUMBERS = booleanPreferencesKey("mod_lineup_numbers")
+        private val MOD_LINEUP_REST = booleanPreferencesKey("mod_lineup_rest")
+        private val MOD_SIMPLE_CHANNELS = stringPreferencesKey("mod_simple_channels")
+        private val MOD_SIMPLE_LOCK = booleanPreferencesKey("mod_simple_lock")
+        private val MOD_SIMPLE_START = booleanPreferencesKey("mod_simple_on_start")
+        private val MOD_HIDE_SPORTS = booleanPreferencesKey("mod_hide_sports")
+        private val MOD_HIDE_LIBRARY = booleanPreferencesKey("mod_hide_library")
+        private val MOD_HIDE_RECORDINGS = booleanPreferencesKey("mod_hide_recordings")
+        private val MOD_SHOW_PLAYLISTS = booleanPreferencesKey("mod_show_playlists_in_menu")
         private val TUNNELING = booleanPreferencesKey("tunneling")
         private val HIGHEST_QUALITY = booleanPreferencesKey("highest_quality")
         private val MATCH_REFRESH = booleanPreferencesKey("match_refresh_rate")

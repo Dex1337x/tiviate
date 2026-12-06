@@ -15,7 +15,11 @@ import org.json.JSONObject
  * sources and all settings. Channels and programmes themselves are not saved — they are loaded again
  * from the provider when the backup is restored.
  */
-class Backup(private val db: TiviateDatabase, private val settings: SettingsStore, private val appVersion: String) {
+class Backup(
+    private val db: TiviateDatabase, private val settings: SettingsStore, private val appVersion: String,
+    /** Tiviate Mod: for the mod's own part of the backup (PIA, decoder fixes); none = left out. */
+    private val context: android.content.Context? = null,
+) {
 
     /** Tables copied row by row. */
     private val tables = listOf("playlist", "favorite", "history", "group_pref", "custom_group", "custom_group_member", "profile", "kids_group")
@@ -35,6 +39,9 @@ class Backup(private val db: TiviateDatabase, private val settings: SettingsStor
         // The playlists' own guide sources are recreated (with new ids) when they reload; hand-assigned guide
         // channels point at them by id, so keep which old id belonged to which playlist.
         out.put("autoSources", rows(sql.query("SELECT id, playlistId FROM epg_source WHERE origin = 'AUTO' AND playlistId IS NOT NULL")))
+        // Tiviate Mod: the playlists' own guides' on/off and place in the list, and the mod's own settings.
+        out.put("autoGuides", rows(sql.query("SELECT playlistId, name, enabled, priority FROM epg_source WHERE origin = 'AUTO' AND playlistId IS NOT NULL")))
+        context?.let { out.put("mod", ModBackup.export(it)) }
         out.put(
             "channels",
             rows(
@@ -73,6 +80,22 @@ class Backup(private val db: TiviateDatabase, private val settings: SettingsStor
             }
         }
         settings.importRaw(decodeSettings(root.optJSONObject("settings") ?: JSONObject()))
+        // Tiviate Mod: the playlists' own guides come back with their on/off and order (the guide sync fills in
+        // their address), then the mod's own settings.
+        root.optJSONArray("autoGuides")?.let { guides ->
+            for (i in 0 until guides.length()) {
+                val g = guides.getJSONObject(i)
+                runCatching {
+                    db.epg().insertSource(
+                        app.tiviate.data.db.EpgSourceEntity(
+                            url = "", name = g.optString("name", "Playlist guide"), origin = app.tiviate.data.db.EpgOrigin.AUTO,
+                            playlistId = g.getLong("playlistId"), enabled = g.optInt("enabled", 1) != 0, priority = g.optInt("priority", 0),
+                        ),
+                    )
+                }
+            }
+        }
+        context?.let { ModBackup.import(it, root.optJSONObject("mod")) }
 
         val playlistIds = (0 until (t.optJSONArray("playlist")?.length() ?: 0)).map { t.getJSONArray("playlist").getJSONObject(it).getLong("id") }
         for (id in playlistIds) runCatching { reloadPlaylist(id) }

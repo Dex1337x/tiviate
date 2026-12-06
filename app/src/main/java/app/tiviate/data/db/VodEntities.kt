@@ -49,6 +49,8 @@ data class SeriesEntity(
     val director: String? = null,
 )
 
+data class LibrarySearchTitle(val id: Long, val name: String)
+
 /**
  * Where the viewer stopped in a film or an episode ("Continue watching"). [itemKey] is "movie:<streamId>"
  * or "episode:<episodeId>"; [seriesId] is set for episodes.
@@ -141,6 +143,12 @@ interface VodDao {
 
     @Query("SELECT * FROM series WHERE playlistId = :playlistId AND NOT $SERIES_GROUP_HIDDEN AND name LIKE '%' || :query || '%' ORDER BY sortIndex LIMIT :limit")
     suspend fun findSeries(playlistId: Long, query: String, limit: Int = 20): List<SeriesEntity>
+
+    @Query("SELECT streamId AS id, name FROM movie WHERE playlistId = :playlistId AND NOT $MOVIE_GROUP_HIDDEN ORDER BY sortIndex LIMIT :limit")
+    suspend fun movieSearchTitles(playlistId: Long, limit: Int = 20000): List<LibrarySearchTitle>
+
+    @Query("SELECT seriesId AS id, name FROM series WHERE playlistId = :playlistId AND NOT $SERIES_GROUP_HIDDEN ORDER BY sortIndex LIMIT :limit")
+    suspend fun seriesSearchTitles(playlistId: Long, limit: Int = 20000): List<LibrarySearchTitle>
 
     /** [all] = every film outside hidden groups, else [category]'s; [query] "" = no filter; [sort] one of [VodSort] (the provider's order otherwise). */
     @Query(

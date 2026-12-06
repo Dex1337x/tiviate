@@ -1,5 +1,7 @@
 package app.tiviate.ui.components
 
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -67,7 +69,11 @@ fun BottomSheet(onDismiss: (() -> Unit)?, tag: String, content: @Composable Colu
                     .background(Tokens.Surface, RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
                     .pointerInput(Unit) { detectTapGestures { } } // a tap on the sheet itself doesn't close it
                     .padding(horizontal = 16.dp)
-                    .padding(bottom = 16.dp),
+                    .padding(bottom = 16.dp)
+                    // Tiviate Mod: clear of the phone's navigation bar (3-button or gesture) and the keyboard, so the
+                    // buttons at the bottom of a sheet (Restore / Cancel…) aren't hidden behind it.
+                    .navigationBarsPadding()
+                    .imePadding(),
             ) {
                 // The handle: drag down to close.
                 Box(

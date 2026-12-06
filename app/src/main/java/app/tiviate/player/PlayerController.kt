@@ -67,6 +67,16 @@ class PlayerController(
     /** Channels whose own link failed, and the copy that took over: later tunes go straight to it (until Home or "Try again"). */
     private val movedTo = HashMap<Long, PlaylistChannel>()
 
+    /**
+     * Tiviate Mod: accounts that just refused to play (busy on another device, access denied), until when: every
+     * channel of theirs goes straight to a backup account meanwhile. Accounts the provider says are expired, banned
+     * or disabled ([AccountExpiry.unusable]) are skipped the same way.
+     */
+    private val downUntil = HashMap<Long, Long>()
+
+    private fun accountDown(playlistId: Long): Boolean =
+        (downUntil[playlistId]?.let { it > System.currentTimeMillis() } == true) || playlistId in app.tiviate.data.AccountExpiry.unusable.value
+
     private var historyJob: Job? = null
 
     /** A programme playing from the channel's archive (catch-up). */
@@ -176,14 +186,48 @@ class PlayerController(
         engineOrNull?.archiveSpan = null
         vodActive = false
         resetChain()
-        val copy = movedTo[channel.id]?.takeIf { settings.failoverToOtherPlaylists && allowed(it.channel) }
-        if (copy != null) playCopy(copy) else playOwn(channel, playlistUserAgent)
+        val copy = movedTo[channel.id]?.takeIf { settings.failoverToOtherPlaylists && allowed(it.channel) && !accountDown(it.playlist.id) }
+        when {
+            copy != null -> playCopy(copy)
+            // Tiviate Mod: this account can't play now: straight to the first backup account that has the channel.
+            settings.failoverToOtherPlaylists && accountDown(channel.playlistId) -> {
+                _playingFrom.value = null
+                scope.launch {
+                    val backup = runCatching { channels.elsewhere(channel) }.getOrDefault(emptyList())
+                        .firstOrNull { allowed(it.channel) && !accountDown(it.playlist.id) }
+                    if (_current.value?.id != channel.id) return@launch // another channel meanwhile
+                    if (backup != null) playCopy(backup) else playOwn(channel, playlistUserAgent)
+                }
+            }
+            else -> playOwn(channel, playlistUserAgent)
+        }
         scope.launch { settingsStore.update { it.copy(lastChannelKey = channel.stableKey) } }
         trackHistory(channel)
         followRow(channel)
     }
 
-    private fun playOwn(channel: ChannelEntity, playlistUserAgent: String?) {
+    private var vpnWait: kotlinx.coroutines.Job? = null
+
+    /**
+     * Vivate: while the automatic VPN connect is still going, the stream waits for it (at most 20 s), so the provider
+     * sees one connection over the VPN instead of one before and another after it connects.
+     */
+    private fun afterVpn(block: () -> Unit) {
+        vpnWait?.cancel()
+        val vpn = app.tiviate.vpn.PiaVpn
+        fun waiting() = vpn.startPending.value || vpn.status.value.state == app.tiviate.vpn.PiaVpn.State.CONNECTING
+        if (!waiting()) { block(); return }
+        engine.stop()
+        vpnWait = scope.launch {
+            kotlinx.coroutines.withTimeoutOrNull(20_000) {
+                kotlinx.coroutines.flow.combine(vpn.startPending, vpn.status) { p, s -> p || s.state == app.tiviate.vpn.PiaVpn.State.CONNECTING }
+                    .first { !it }
+            }
+            if (foreground) block()
+        }
+    }
+
+    private fun playOwn(channel: ChannelEntity, playlistUserAgent: String?) = afterVpn {
         _playingFrom.value = null
         markTried(channel.streamUrl)
         engine.play(
@@ -193,7 +237,9 @@ class PlayerController(
     }
 
     /** Its own engine key: stable keys repeat across playlists, and the viewer's row must never rewrite the copy's link. */
-    private fun playCopy(copy: PlaylistChannel) {
+    private fun playCopy(copy: PlaylistChannel): Unit = afterVpn { playCopyNow(copy) }
+
+    private fun playCopyNow(copy: PlaylistChannel) {
         val own = _current.value ?: return
         val c = copy.channel
         movedTo[own.id] = copy
@@ -237,13 +283,17 @@ class PlayerController(
         if (vodActive || _catchup.value != null || !settings.failoverToOtherPlaylists) return false
         val from = _playingFrom.value
         if (from == null) ownIssue = issue
+        // Tiviate Mod: an account that refuses (busy, denied) is skipped for 10 minutes on every channel.
+        if (issue == PlaybackIssue.ACCOUNT_BUSY || issue == PlaybackIssue.ACCESS_DENIED) {
+            downUntil[from?.playlist?.id ?: own.playlistId] = System.currentTimeMillis() + 10 * 60_000L
+        }
         attempts += listOfNotNull(from?.playlist?.name, detail).joinToString(": ")
         val started = engine.startCount
         scope.launch {
             val sibling = if (settings.repeatsAsSources && settings.failoverWithinPlaylist) runCatching { channels.siblingSources(own) }.getOrDefault(emptyList())
                 .firstOrNull { it.channel.streamUrl !in tried && allowed(it.channel) } else null
             val next = runCatching { channels.elsewhere(own) }.getOrDefault(emptyList())
-                .firstOrNull { it.channel.streamUrl !in tried && allowed(it.channel) }?.takeIf { copies < MAX_COPIES }
+                .firstOrNull { it.channel.streamUrl !in tried && allowed(it.channel) && !accountDown(it.playlist.id) }?.takeIf { copies < MAX_COPIES }
             val e = engineOrNull ?: return@launch
             if (e.startCount != started || e.state.value.channelKey == null) return@launch // a tune, retry or stop came first
             when {
@@ -266,6 +316,7 @@ class PlayerController(
         if (own == null || vodActive || _catchup.value != null) return engine.retryNow()
         resetChain()
         movedTo.remove(own.id)
+        downUntil.remove(own.playlistId) // "Try again": the own account gets its chance again
         if (engine.state.value.channelKey == own.stableKey) {
             _playingFrom.value = null
             markTried(own.streamUrl)

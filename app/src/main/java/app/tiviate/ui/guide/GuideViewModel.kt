@@ -71,8 +71,20 @@ class GuideViewModel(private val graph: AppGraph) : ViewModel() {
         _ready.value = false
         viewModelScope.launch {
             val settings = graph.settings.settings.first()
-            val pid = settings.activePlaylistId ?: return@launch
-            val p = graph.playlists.get(pid) ?: return@launch
+            val enabled = graph.playlists.playlists.first().filter { it.enabled }
+            val p = enabled.firstOrNull { it.id == settings.activePlaylistId } ?: enabled.firstOrNull()
+            if (p == null) {
+                _playlist.value = null
+                _category.value = Category.All
+                savedGroup = Category.remember(Category.All)
+                initialRow = 0
+                _ready.value = true
+                return@launch
+            }
+            if (settings.activePlaylistId != p.id) {
+                graph.settings.update { it.copy(activePlaylistId = p.id, lastGroup = null, lastChannelKey = null) }
+            }
+            val pid = p.id
             _category.value = if (settings.favoritesOnly) Category.Favorites else Category.restore(settings.lastGroup)
             savedGroup = settings.lastGroup
             _playlist.value = p

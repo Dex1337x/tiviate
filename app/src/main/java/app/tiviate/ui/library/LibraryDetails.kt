@@ -362,7 +362,7 @@ private fun DetailsLayout(
 ) {
     val first = remember { FocusRequester() }
     // Again once the episodes arrive: they take the first focus.
-    LaunchedEffect(below == null) { focusSoon(first) }
+    LaunchedEffect(title, below == null) { if (below == null) focusSoon(first) }
     BoxWithConstraints(Modifier.fillMaxSize().testTag("library_details")) {
         val narrow = maxWidth < 600.dp
         // The first focus goes to the episodes when there are some, otherwise to the first button.

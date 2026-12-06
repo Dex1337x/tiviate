@@ -328,9 +328,10 @@ class ChannelRepository(
         return db.channels().sameChannelCandidates(others.keys.toList(), ids, pattern)
             .mapNotNull { c -> ChannelMatch.rank(own, matchIds(c))?.let { it to PlaylistChannel(c, others.getValue(c.playlistId)) } }
             .sortedWith(
+                // Tiviate Mod: the playlists' own order (Settings → Playlists, Move up / down) is the backup order.
                 compareBy(
-                    { it.first }, { !ChannelMatch.sameName(own.name, matchIds(it.second.channel).name) },
-                    { it.second.playlist.sortIndex }, { it.second.playlist.id }, { it.second.channel.sortIndex },
+                    { it.second.playlist.sortIndex }, { it.second.playlist.id }, { it.first },
+                    { !ChannelMatch.sameName(own.name, matchIds(it.second.channel).name) }, { it.second.channel.sortIndex },
                 ),
             )
             .map { it.second }

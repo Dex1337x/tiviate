@@ -1,80 +1,58 @@
 package app.tiviate.ui.player
 
 import android.app.Activity
-import android.graphics.Color
+import android.graphics.RectF
 import android.view.WindowManager
 import androidx.annotation.OptIn
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.requiredSize
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.DpSize
-import app.tiviate.data.DisplayMode
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.ui.AspectRatioFrameLayout
-import androidx.media3.ui.PlayerView
+import app.tiviate.data.DisplayMode
 import app.tiviate.player.PlaybackEngine
+import app.tiviate.player.VideoLayerView
 
 /**
- * The video. A SurfaceView (PlayerView's default) is composited by the display hardware, which is
- * the smoothest path on TV chips. The last frame stays visible while switching channels.
- * Display mode and zoom size the view itself (see [videoFrame]); the video is stretched into it.
+ * Tiviate Mod: the video, on its own layer ([VideoLayerView]). The layer fills the screen and keeps its size; the
+ * picture is moved and scaled into [box] (in root pixels) by display mode and zoom, so the hardware decoder's
+ * surface never changes size while it plays.
  */
 @OptIn(UnstableApi::class)
 @Composable
-fun VideoSurface(engine: PlaybackEngine, mode: DisplayMode, zoomPercent: Int, videoWidth: Int, videoHeight: Int, modifier: Modifier = Modifier, blackOnSwitch: Boolean = false, textureView: Boolean = false) {
-    BoxWithConstraints(modifier.clipToBounds(), contentAlignment = Alignment.Center) {
-        val frame = videoFrame(mode, zoomPercent, constraints.maxWidth, constraints.maxHeight, videoWidth, videoHeight)
-        val size = with(LocalDensity.current) { DpSize(frame.width.toDp(), frame.height.toDp()) }
-        PlayerSurface(engine, Modifier.requiredSize(size), blackOnSwitch, videoWidth, videoHeight, textureView)
-    }
-}
-
-@OptIn(UnstableApi::class)
-@Composable
-private fun PlayerSurface(engine: PlaybackEngine, modifier: Modifier, blackOnSwitch: Boolean, videoWidth: Int = 0, videoHeight: Int = 0, textureView: Boolean = false) {
-    // The view type is part of the factory: toggling the setting rebuilds the one surface (a rare, deliberate change).
-    androidx.compose.runtime.key(textureView) {
+fun VideoSurface(
+    engine: PlaybackEngine, mode: DisplayMode, zoomPercent: Int, videoWidth: Int, videoHeight: Int, box: Rect,
+    modifier: Modifier = Modifier, blackOnSwitch: Boolean = false,
+) {
+    var origin by remember { mutableStateOf(Offset.Zero) }
     AndroidView(
-        modifier = modifier,
-        factory = { context ->
-            (if (textureView) android.view.LayoutInflater.from(context)
-                .inflate(app.tiviate.R.layout.player_view_texture, null) as PlayerView
-            else PlayerView(context)).apply {
-                useController = false
-                setKeepContentOnPlayerReset(true)
-                setShutterBackgroundColor(Color.BLACK)
-                setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
-                isFocusable = false
-                engine.bindView(this)
+        modifier = modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot() },
+        factory = { context -> VideoLayerView(context).also { engine.bindView(it) } },
+        update = { layer ->
+            layer.blackOnSwitch = blackOnSwitch
+            if (box.width >= 1f && box.height >= 1f) {
+                val frame = videoFrame(mode, zoomPercent, Math.round(box.width), Math.round(box.height), videoWidth, videoHeight)
+                val left = box.left - origin.x + (box.width - frame.width) / 2f
+                val top = box.top - origin.y + (box.height - frame.height) / 2f
+                layer.place(
+                    RectF(left, top, left + frame.width, top + frame.height),
+                    RectF(box.left - origin.x, box.top - origin.y, box.right - origin.x, box.bottom - origin.y),
+                )
             }
         },
-        update = {
-            it.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
-            // Buffers at the stream's own size: resizing (guide ⇄ fullscreen) is then done by the display
-            // hardware, without the decoder having to follow every step. Only when the size really changed:
-            // setFixedSize rebuilds the surface buffer, and a rebuilt buffer is a visible hitch when switching channels.
-            val holder = (it.videoSurfaceView as? android.view.SurfaceView)?.holder
-            if (holder != null && videoWidth > 0 && videoHeight > 0) {
-                val frame = holder.surfaceFrame
-                if (frame.width() != videoWidth || frame.height() != videoHeight) holder.setFixedSize(videoWidth, videoHeight)
-            }
-            // Keep the last picture while the next channel loads, unless "black screen while switching" is on.
-            it.setKeepContentOnPlayerReset(!blackOnSwitch)
-            // Subtitles follow the TV's caption style (Settings → Accessibility → Captions).
-            it.subtitleView?.setUserDefaultStyle()
-            it.subtitleView?.setUserDefaultTextSize()
-        },
-        // Detach from the shared player when this view goes away (guide ⇄ fullscreen hand-over).
+        // Detach from the shared player when this layer goes away.
         onRelease = { it.player = null },
     )
-    }
 }
 
 /**

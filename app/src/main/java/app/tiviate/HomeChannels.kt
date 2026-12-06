@@ -153,7 +153,7 @@ object HomeChannels {
         resolver.query(TvContractCompat.buildPreviewProgramsUriForChannel(channelId), arrayOf(BaseColumns._ID), null, null, null)?.use { c ->
             while (c.moveToNext()) resolver.delete(TvContractCompat.buildPreviewProgramUri(c.getLong(0)), null, null)
         }
-        val fallbackPoster = Uri.parse("android.resource://${context.packageName}/${R.mipmap.ic_launcher_foreground}")
+        val fallbackPoster = Uri.parse("android.resource://${context.packageName}/${R.mipmap.ic_launcher_dark_art}")
         channels.forEachIndexed { i, ch ->
             val poster = (ch.logoUrl ?: ch.logoFallback)?.takeIf { it.startsWith("http") }?.let(Uri::parse) ?: fallbackPoster
             val program = PreviewProgram.Builder()
@@ -177,7 +177,7 @@ object HomeChannels {
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.drawColor(0xFF070E1A.toInt())
-        BitmapFactory.decodeResource(context.resources, R.mipmap.ic_launcher_foreground)
+        BitmapFactory.decodeResource(context.resources, R.mipmap.ic_launcher_dark_art)
             ?.let { canvas.drawBitmap(it, null, Rect(0, 0, size, size), Paint(Paint.FILTER_BITMAP_FLAG)) }
         return bitmap
     }

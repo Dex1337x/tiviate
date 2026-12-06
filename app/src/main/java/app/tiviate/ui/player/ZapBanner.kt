@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
@@ -58,8 +59,8 @@ fun ZapBanner(
             .testTag("zap_banner"),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            above()
             ChannelInfo(channel, info, playback, showNumber, now, source)
+            above()
         }
     }
 }
@@ -84,8 +85,9 @@ fun ChannelInfo(channel: ChannelEntity, info: NowNext?, playback: PlaybackState,
                     Text(current.title, style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize, fontWeight = FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    ProgressLine(progressOf(current.startMs, current.stopMs, now), Modifier.width(520.dp))
-                    Text(tf("%d min left", minutesLeft(current.stopMs, now)), style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize))
+                    // Vivate: the bar gives way so "min left" always stays on one line.
+                    ProgressLine(progressOf(current.startMs, current.stopMs, now), Modifier.weight(1f, fill = false).widthIn(max = 520.dp))
+                    Text(tf("%d min left", minutesLeft(current.stopMs, now)), maxLines = 1, softWrap = false, style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize))
                 }
                 info.next?.let { next ->
                     Text(tf("Next: %s  %s", formatTime(next.startMs), next.title), style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize), maxLines = 1, overflow = TextOverflow.Ellipsis)

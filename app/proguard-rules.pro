@@ -8,3 +8,10 @@
 -keep class androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer {
     <init>(android.os.Handler, androidx.media3.exoplayer.audio.AudioRendererEventListener, androidx.media3.exoplayer.audio.AudioSink);
 }
+
+# Tiviate Mod: WireGuard (PIA VPN) reaches its Go library through JNI; keep its classes as they are.
+-keep class com.wireguard.** { *; }
+-dontwarn com.wireguard.**
+# Tiviate Mod: VLC (JNI calls back into these classes)
+-keep class org.videolan.libvlc.** { *; }
+-dontwarn org.videolan.**

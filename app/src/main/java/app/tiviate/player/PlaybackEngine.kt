@@ -1,6 +1,5 @@
 package app.tiviate.player
 
-import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.flow.StateFlow
 
 /** A subtitle file (.srt or .vtt) to show with a film; [label] names it in the subtitles list. */
@@ -75,7 +74,8 @@ interface PlaybackEngine {
     fun selectAudio(option: TrackOption)
     /** Null turns subtitles off. */
     fun selectText(option: TrackOption?)
-    fun bindView(view: PlayerView)
+    /** Tiviate Mod: the one video layer the picture is shown on. */
+    fun bindView(view: VideoLayerView)
     /** Null for ordinary live channels, which can't be moved through. */
     fun seekInfo(): SeekInfo?
     fun seekTo(positionMs: Long)

@@ -84,11 +84,7 @@ fun VideoSlot(mode: DisplayMode, zoomPercent: Int, modifier: Modifier = Modifier
 fun VideoHost(engine: PlaybackEngine) {
     val spec = LocalVideoLayout.current.spec ?: return
     val playback by engine.state.collectAsStateWithLifecycle()
-    // The video's surface type is one setting for every screen: the surface is shared, so guide preview
-    // and fullscreen must agree on it or moving between them would rebuild it.
-    val settings by LocalGraph.current.settings.settings.collectAsStateWithLifecycle(app.tiviate.data.AppSettings())
-    val density = LocalDensity.current
-    // Guide preview ⇄ fullscreen: the picture glides between the two places (the surface itself never changes).
+    // Guide preview ⇄ fullscreen: the picture glides between the two places (moved and scaled, never resized).
     val box = remember { Animatable(spec.bounds, Rect.VectorConverter) }
     LaunchedEffect(spec.bounds) {
         val from = box.value
@@ -105,13 +101,11 @@ fun VideoHost(engine: PlaybackEngine) {
             drawRect(Color.Black, topLeft = b.topLeft, size = b.size)
         },
     ) {
+        // Tiviate Mod: the video layer fills the screen and never changes size; only the picture moves.
         VideoSurface(
-            engine, spec.mode, spec.zoomPercent, playback.videoWidth, playback.videoHeight,
-            Modifier
-                .offset { IntOffset(b.left.roundToInt(), b.top.roundToInt()) }
-                .size(with(density) { b.width.toDp() }, with(density) { b.height.toDp() }),
+            engine, spec.mode, spec.zoomPercent, playback.videoWidth, playback.videoHeight, b,
+            Modifier.fillMaxSize(),
             blackOnSwitch = spec.blackOnSwitch,
-            textureView = settings.videoTextureView,
         )
     }
 }

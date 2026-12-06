@@ -208,7 +208,8 @@ fun PlayerScreen() {
             OptionItem("option_pip", t("Picture-in-picture"), null) {
                 vm.lastOptionTag = "option_pip"
                 vm.close()
-                if ((context as? app.tiviate.MainActivity)?.enterPip() != true) vm.showToast(t("This TV doesn't support picture-in-picture"))
+                if (app.tiviate.data.update.UpdateSession.updateDetected) vm.showToast("Picture-in-picture is paused until the next app launch")
+                else if ((context as? app.tiviate.MainActivity)?.enterPip() != true) vm.showToast(t("This TV doesn't support picture-in-picture"))
             },
             OptionItem("option_display", t("Display"), settings.displayModeFor(ch?.let { "${it.playlistId}:${it.stableKey}" }).label) { pick("option_display", PickerKind.DISPLAY) },
             OptionItem("option_zoom", t("Zoom"), "${settings.zoomPercent}%") { pick("option_zoom", PickerKind.ZOOM) },
@@ -526,10 +527,10 @@ fun PlayerScreen() {
                     category = category,
                     current = current,
                     categoriesFocused = o.categoriesFocused,
-                    railEntries = remember(groups, playlists, playlist?.id, customGroups, settings.showAllChannels, settings.showFavoritesGroup, settings.showRecentGroup, hasGuide, settings.sportsScores, settings.favoritesOnly, settings.showCatchupGroup) {
+                    railEntries = remember(groups, playlists, playlist?.id, customGroups, settings.showAllChannels, settings.showFavoritesGroup, settings.showRecentGroup, hasGuide, settings.sportsScores, settings.favoritesOnly, settings.showCatchupGroup, settings.hideSports) {
                         railEntries(
                             groups, playlists, playlist?.id, customGroups,
-                            settings.showAllChannels, settings.showFavoritesGroup, settings.showRecentGroup, sports = hasGuide || settings.sportsScores, favoritesOnly = settings.favoritesOnly, showCatchup = settings.showCatchupGroup,
+                            settings.showAllChannels, settings.showFavoritesGroup, settings.showRecentGroup, sports = (hasGuide || settings.sportsScores) && !settings.hideSports, favoritesOnly = settings.favoritesOnly, showCatchup = settings.showCatchupGroup,
                         )
                     },
                     onRowMenu = { ch -> sheet = SheetTarget(ch.playlistId, ch, category) },
@@ -538,7 +539,9 @@ fun PlayerScreen() {
                     favorites = favorites,
                     nowNext = vm.nowNext,
                     showNumbers = settings.showChannelNumbers,
-                    numberFromOne = settings.numberFavorites && category == Category.Favorites,
+                    // Vivate: a line-up section (all Polish channels…) is numbered 1, 2, 3… in its own order.
+                    numberFromOne = (settings.numberFavorites && category == Category.Favorites) ||
+                        ((category as? Category.Custom)?.let { app.tiviate.data.Lineups.isSection(androidx.compose.ui.platform.LocalContext.current, it.id) } == true),
                     showProgramme = settings.listShowProgramme,
                     showDescription = settings.listShowDescription,
                     initialIndex = panelIndex,

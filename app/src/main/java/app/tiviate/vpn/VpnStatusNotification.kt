@@ -1,0 +1,53 @@
+package app.tiviate.vpn
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.os.Build
+
+/** Persistent VPN status in Android's notification shade, like the PIA app. */
+object VpnStatusNotification {
+    private const val CHANNEL = "vivate_vpn_status"
+    private const val NOTIFICATION_ID = 2407
+
+    fun show(context: Context, status: PiaVpn.Status) {
+        val app = context.applicationContext
+        val manager = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (status.state != PiaVpn.State.ON && status.state != PiaVpn.State.CONNECTING) {
+            manager.cancel(NOTIFICATION_ID)
+            return
+        }
+        if (Build.VERSION.SDK_INT >= 26) {
+            manager.createNotificationChannel(
+                NotificationChannel(CHANNEL, "VPN connection", NotificationManager.IMPORTANCE_LOW).apply {
+                    description = "Shows when Vivate's Private Internet Access VPN is connected."
+                }
+            )
+        }
+        val launch = app.packageManager.getLaunchIntentForPackage(app.packageName)
+            ?.addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val pending = launch?.let {
+            PendingIntent.getActivity(app, 0, it, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        }
+        val text = when (status.state) {
+            PiaVpn.State.CONNECTING -> "Connecting to Private Internet Access…"
+            PiaVpn.State.ON -> "Connected" + (status.region?.let { " · $it" } ?: "")
+            else -> return
+        }
+        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(app, CHANNEL) else Notification.Builder(app)
+        manager.notify(
+            NOTIFICATION_ID,
+            builder.setSmallIcon(android.R.drawable.ic_lock_lock)
+                .setContentTitle("Vivate VPN")
+                .setContentText(text)
+                .setCategory(Notification.CATEGORY_SERVICE)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setShowWhen(false)
+                .setContentIntent(pending)
+                .build()
+        )
+    }
+}

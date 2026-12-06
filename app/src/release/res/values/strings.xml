@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modified build: its own name, so it is easy to tell apart from the official Tiviate. -->
+<resources>
+    <string name="app_name">Vivate</string>
+</resources>

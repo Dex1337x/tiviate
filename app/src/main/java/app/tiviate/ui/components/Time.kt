@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
@@ -68,7 +70,41 @@ fun Clock(style: TextStyle, modifier: Modifier = Modifier) {
     } else {
         formatTime(now)
     }
-    Text(text, style = style.copy(fontSize = style.fontSize * scale), modifier = modifier)
+    val shown = style.copy(fontSize = style.fontSize * scale)
+    // Tiviate Mod: the VPN's status and the weather can sit beside the time.
+    val vpnOn = app.tiviate.ui.theme.ThemeState.clockVpn
+    val weatherOn = app.tiviate.ui.theme.ThemeState.clockWeather
+    if (!vpnOn && !weatherOn) { Text(text, style = shown, modifier = modifier); return }
+    androidx.compose.foundation.layout.Row(
+        modifier,
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp),
+    ) {
+        if (vpnOn) {
+            val vpn by app.tiviate.vpn.PiaVpn.status.collectAsState()
+            val (tint, label) = when (vpn.state) {
+                app.tiviate.vpn.PiaVpn.State.ON -> androidx.compose.ui.graphics.Color(0xFF45D483) to (vpn.region ?: "VPN")
+                app.tiviate.vpn.PiaVpn.State.CONNECTING -> androidx.compose.ui.graphics.Color(0xFFFFC23D) to "VPN…"
+                app.tiviate.vpn.PiaVpn.State.ERROR -> androidx.compose.ui.graphics.Color(0xFFFF5A5A) to "VPN"
+                app.tiviate.vpn.PiaVpn.State.OFF -> Tokens.TextSecondary to "VPN off"
+            }
+            androidx.compose.foundation.layout.Row(
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(5.dp),
+            ) {
+                androidx.tv.material3.Icon(
+                    androidx.compose.material.icons.Icons.Rounded.Shield, contentDescription = null, tint = tint,
+                    modifier = Modifier.size(with(androidx.compose.ui.platform.LocalDensity.current) { shown.fontSize.toDp() }),
+                )
+                Text(label, style = shown.copy(color = tint, fontSize = shown.fontSize * 0.8f), maxLines = 1)
+            }
+        }
+        if (weatherOn) {
+            val w by app.tiviate.data.Weather.now.collectAsState()
+            w?.let { Text(app.tiviate.data.Weather.symbol(it.code, it.day) + " " + it.temperature + it.unit, style = shown) }
+        }
+        Text(text, style = shown)
+    }
 }
 
 /** Whole minutes until [stopMs], rounded up ("34 min left"). */

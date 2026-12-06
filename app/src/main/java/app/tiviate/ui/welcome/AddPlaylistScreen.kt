@@ -51,6 +51,7 @@ import app.tiviate.ui.components.PhonePanel
 import java.io.File
 import kotlinx.coroutines.launch
 import app.tiviate.ui.t
+import app.tiviate.ui.tf
 
 @Composable
 fun AddPlaylistScreen(type: PlaylistType, editId: Long? = null) {
@@ -128,6 +129,24 @@ fun AddPlaylistScreen(type: PlaylistType, editId: Long? = null) {
     // Sent from the phone ("Easier with your phone"): added at once and loaded, like Add playlist here.
     suspend fun fromPhone(f: Map<String, String>) {
         val repo = graph.playlists
+        // Tiviate Mod: a whole backup from the phone sets this box up like the other one (then the app restarts).
+        if (f["type"] == "backup") {
+            val json = f["backup"].orEmpty()
+            val ok = runCatching {
+                require(org.json.JSONObject(json).optString("app") == "Tiviate") { "Not a Tiviate backup" }
+                app.tiviate.ui.settings.restoreJson(graph, json)
+            }.isSuccess
+            if (!ok) { error = t("That file isn't a Tiviate backup."); return }
+            (context as? android.app.Activity)?.recreate()
+            return
+        }
+        // Tiviate Mod: PIA login sent with the playlist (it connects once the VPN is allowed on the TV).
+        f["piaUser"]?.trim()?.takeIf { it.isNotEmpty() }?.let { u ->
+            val p = app.tiviate.vpn.PiaVpn.prefs(context)
+            p.user = u
+            f["piaPass"]?.takeIf { it.isNotEmpty() }?.let { p.pass = it; p.forgetToken() }
+            p.autoConnect = f["piaAuto"] == "1"
+        }
         val given = f["name"].orEmpty().trim()
         val id = when (f["type"]) {
             "xtream" -> {
@@ -156,6 +175,41 @@ fun AddPlaylistScreen(type: PlaylistType, editId: Long? = null) {
                 repo.addStalker(given.ifBlank { defaultName(portal) }, portal, mac)
             }
             else -> return
+        }
+        // Tiviate Mod: the guide link and options sent with the playlist.
+        val guide = f["epg"].orEmpty().trim()
+        if (guide.startsWith("http://") || guide.startsWith("https://")) {
+            val guideId = repo.addEpgSource(guide)
+            if (f["guideFirst"] == "1") repo.moveEpgSourceToTop(guideId)
+        }
+        if (f["guideLogos"] == "1") graph.settings.update { it.copy(guideLogosFirst = true) }
+        // Tiviate Mod: backup accounts sent with it, in their order (after this one); they load in the background.
+        val backups = ArrayList<Long>()
+        f["extra"]?.let { runCatching { org.json.JSONArray(it) }.getOrNull() }?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val name = o.optString("name").trim()
+                val added = when (o.optString("type")) {
+                    "xtream" -> {
+                        val s = o.optString("server").trim()
+                        val u = o.optString("username").trim()
+                        val pw = o.optString("password")
+                        if (s.isBlank() || u.isBlank() || pw.isBlank()) null
+                        else repo.addXtream(name.ifBlank { tf("Backup %d", i + 1) }, XtreamCredentials(s, u, pw), preferHls = false)
+                    }
+                    "m3u" -> {
+                        val link = o.optString("url").trim()
+                        if (!link.startsWith("http://") && !link.startsWith("https://")) null
+                        else repo.addM3uUrl(name.ifBlank { tf("Backup %d", i + 1) }, link, null, null)
+                    }
+                    else -> null
+                }
+                added?.let { backups += it }
+            }
+        }
+        if (backups.isNotEmpty()) {
+            graph.settings.update { it.copy(failoverToOtherPlaylists = true) }
+            graph.appScope.launch { for (b in backups) runCatching { repo.syncChannels(b); repo.refreshGuide(b) } }
         }
         nav.push(Screen.Syncing(id))
     }

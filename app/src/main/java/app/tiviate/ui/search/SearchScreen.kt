@@ -163,20 +163,56 @@ fun SearchScreen(sports: Boolean = false) {
     val current by graph.player.current.collectAsStateWithLifecycle()
     var videoRect by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     val searchSettings by graph.settings.screenSettings.collectAsStateWithLifecycle(app.tiviate.data.AppSettings())
+    val playlistRows by graph.playlists.playlists.collectAsStateWithLifecycle(emptyList())
+    // null = the active playlist; -1 = every enabled playlist.
+    var playlistScope by remember { mutableStateOf<Long?>(null) }
+    var playlistPicker by remember { mutableStateOf(false) }
+    val allPlaylistsScope = -1L
+    val playlistScopeName = when {
+        playlistScope == allPlaylistsScope -> "All playlists"
+        playlistScope == null -> playlistRows.firstOrNull { it.id == searchSettings.activePlaylistId }?.name ?: "Current playlist"
+        else -> playlistRows.firstOrNull { it.id == playlistScope }?.name ?: "Playlist"
+    }
     // Films and series whose name matches (Settings can leave them out): label, kind, where OK goes.
     var titles by remember { mutableStateOf<List<Triple<String, String, Screen>>>(emptyList()) }
     // A kids profile (Settings → Profiles): channels of its groups only, no films or series.
     val kids by graph.profiles.kidsOn.collectAsStateWithLifecycle(false)
-    LaunchedEffect(text, searchSettings.searchFavoritesFirst, searchSettings.searchLibrary, kids) {
+    LaunchedEffect(text, searchSettings.searchFavoritesFirst, searchSettings.searchLibrary, kids, playlistScope, playlistRows) {
         delay(300) // debounce typing
         val pid = graph.settings.settings.first().activePlaylistId ?: return@LaunchedEffect
-        userAgent = graph.playlists.get(pid)?.userAgent
-        result = if (text.isBlank()) SearchResult(emptyList(), emptyList()) else graph.channels.search(pid, text, searchSettings.searchFavoritesFirst)
-        val q = text.trim()
-        titles = if (q.length < 2 || !searchSettings.searchLibrary || kids) emptyList() else {
-            graph.db.vod().findMovies(pid, q).map { Triple(it.name, t("Movies"), Screen.MovieDetails(pid, it.streamId) as Screen) } +
-                graph.db.vod().findSeries(pid, q).map { Triple(it.name, t("Series"), Screen.SeriesDetails(pid, it.seriesId)) }
+        userAgent = playlistRows.firstOrNull { it.id == pid }?.userAgent ?: graph.playlists.get(pid)?.userAgent
+        val searchIds = when {
+            playlistScope == allPlaylistsScope -> playlistRows.filter { it.enabled }.map { it.id }
+            playlistScope != null -> listOf(playlistScope!!)
+            else -> listOf(pid)
         }
+        val matches = if (text.isBlank()) emptyList() else searchIds.map { graph.channels.search(it, text, searchSettings.searchFavoritesFirst) }
+        result = if (text.isBlank()) SearchResult(emptyList(), emptyList()) else SearchResult(
+            channels = matches.flatMap { it.channels }.distinctBy { it.playlistId to it.stableKey }.take(50),
+            programmes = matches.flatMap { it.programmes }.distinctBy { it.channel.playlistId to it.programme.id },
+            later = matches.flatMap { it.later }.distinctBy { it.channel.playlistId to it.programme.id },
+            archive = matches.flatMap { it.archive }.distinctBy { it.channel.playlistId to it.programme.id },
+        )
+        val q = text.trim()
+        fun foldTitle(value: String): String {
+            val marks = setOf(
+                java.lang.Character.NON_SPACING_MARK.toInt(),
+                java.lang.Character.COMBINING_SPACING_MARK.toInt(),
+                java.lang.Character.ENCLOSING_MARK.toInt(),
+            )
+            return java.text.Normalizer.normalize(value, java.text.Normalizer.Form.NFD)
+                .filterNot { java.lang.Character.getType(it) in marks }
+                .lowercase(java.util.Locale.ROOT)
+        }
+        val needle = foldTitle(q)
+        titles = if (q.length < 2 || !searchSettings.searchLibrary || kids) emptyList() else searchIds.flatMap { libraryId ->
+            graph.db.vod().movieSearchTitles(libraryId).asSequence()
+                .filter { foldTitle(it.name).contains(needle) }.take(25)
+                .map { Triple(it.name, t("Movies"), Screen.MovieDetails(libraryId, it.id) as Screen) }.toList() +
+            graph.db.vod().seriesSearchTitles(libraryId).asSequence()
+                .filter { foldTitle(it.name).contains(needle) }.take(25)
+                .map { Triple(it.name, t("Series"), Screen.SeriesDetails(libraryId, it.id)) }.toList()
+        }.take(50)
     }
 
     // Fullscreen is the player at the root: Sports often sits over the guide, where Back led to the guide (owner, on his TV).
@@ -189,7 +225,7 @@ fun SearchScreen(sports: Boolean = false) {
             val q = text
             graph.appScope.launch { graph.settings.update { it.copy(recentSearches = app.tiviate.data.rememberSearch(it.recentSearches, q)) } }
         }
-        if (channel.stableKey == current?.stableKey && channel.playlistId == current?.playlistId) fullscreen() else graph.player.tune(channel, userAgent)
+        if (channel.stableKey == current?.stableKey && channel.playlistId == current?.playlistId) fullscreen() else graph.player.tune(channel, playlistRows.firstOrNull { it.id == channel.playlistId }?.userAgent ?: userAgent)
     }
 
     // Preview on focus: after a moment on a live game's card, its best channel plays beside the board.
@@ -311,6 +347,7 @@ fun SearchScreen(sports: Boolean = false) {
         if (!sports) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 TvTextField(t("Channel or programme"), text, { text = it }, Modifier.weight(1f).focusRequester(field), tag = "search_field", hint = t("Type a name…"), keyboardType = KeyboardType.Text)
+                app.tiviate.ui.components.ActionButton(playlistScopeName, { playlistPicker = true }, tag = "search_playlist_scope")
                 // Voice search, where the device has a speech recognizer (many Fire TVs don't: the button stays away there).
                 if (canSpeak) app.tiviate.ui.components.ActionButton(t("Voice search"), { runCatching { listen.launch(speech) } }, tag = "search_voice", icon = androidx.compose.material.icons.Icons.Rounded.Mic)
             }
@@ -396,7 +433,10 @@ fun SearchScreen(sports: Boolean = false) {
                                 FocusSurface(onClick = { play(c) }, modifier = Modifier.width(220.dp).testTag("search_channel_$i")) {
                                     Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                         ChannelLogo(c, 44.dp)
-                                        Text(c.name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize, fontWeight = FontWeight.Medium))
+                                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            Text(c.name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize, fontWeight = FontWeight.Medium))
+                                            Text(playlistRows.firstOrNull { it.id == c.playlistId }?.name ?: "Playlist", maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize))
+                                        }
                                     }
                                 }
                             }
@@ -434,6 +474,21 @@ fun SearchScreen(sports: Boolean = false) {
                 .padding(horizontal = 20.dp, vertical = 10.dp).testTag("search_toast"),
             style = TextStyle(color = Tokens.Cyan, fontSize = Tokens.BodySize, fontWeight = FontWeight.Medium),
         )
+    }
+    if (playlistPicker) {
+        ChoiceDialog(
+            "Search in",
+            listOf(Choice("All playlists", playlistScope == allPlaylistsScope) { playlistScope = allPlaylistsScope; playlistPicker = false }) +
+                playlistRows.filter { it.enabled }.map { playlist ->
+                    Choice(playlist.name, playlistScope == playlist.id || (playlistScope == null && playlist.id == searchSettings.activePlaylistId)) {
+                        playlistScope = playlist.id
+                        playlistPicker = false
+                    }
+                },
+            tag = "search_playlist_picker",
+            onDismiss = { playlistPicker = false },
+        )
+        BackHandler { playlistPicker = false }
     }
     choosing?.let { rows ->
         ChoiceDialog(

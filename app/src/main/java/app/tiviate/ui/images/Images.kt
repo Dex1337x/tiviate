@@ -34,14 +34,22 @@ fun buildImageLoader(context: Context, http: OkHttpClient): ImageLoader {
             add(OkHttpNetworkFetcherFactory(callFactory = { imageHttp }))
             add(SvgDecoder.Factory())
         }
-        .memoryCache { MemoryCache.Builder().maxSizePercent(context, 0.25).build() }
+        // Tiviate Mod: smaller picture caches on boxes with little memory or storage (Chromecast with Google TV).
+        .memoryCache { MemoryCache.Builder().maxSizePercent(context, if (smallDevice(context)) 0.12 else 0.25).build() }
         .diskCache {
             DiskCache.Builder()
                 .directory(context.cacheDir.resolve("images").toOkioPath())
-                .maxSizeBytes(250L * 1024 * 1024)
+                .maxSizeBytes(if (smallDevice(context)) 100L * 1024 * 1024 else 250L * 1024 * 1024)
                 .build()
         }
         .crossfade(false)
         .apply { if (app.tiviate.BuildConfig.DEBUG) logger(coil3.util.DebugLogger()) }
         .build()
+}
+
+/** Tiviate Mod: a low-RAM device or one with 2.3 GB of memory or less. */
+internal fun smallDevice(context: Context): Boolean {
+    val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager ?: return true
+    val info = android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+    return am.isLowRamDevice || info.totalMem <= 2_300L * 1024 * 1024
 }

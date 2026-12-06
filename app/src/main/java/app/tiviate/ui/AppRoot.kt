@@ -34,6 +34,9 @@ import app.tiviate.ui.welcome.SyncingScreen
 import app.tiviate.ui.welcome.WelcomeScreen
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /** The screens a kids profile reaches without the PIN. */
@@ -87,15 +90,73 @@ fun AppRoot() {
         }
     }
 
-    // Once a day: is there a newer Tiviate on GitHub Releases?
+    // Vivate: mark the automatic VPN connect as pending before anything autoplays, so the player waits for it
+    // (playing first and again over the VPN looked like two devices to the provider).
+    remember {
+        val vpn = app.tiviate.vpn.PiaVpn.prefs(context)
+        if (vpn.autoConnect && vpn.user.isNotBlank() && app.tiviate.vpn.PiaVpn.permissionIntent(context) == null &&
+            app.tiviate.vpn.PiaVpn.status.value.state != app.tiviate.vpn.PiaVpn.State.ON
+        ) app.tiviate.vpn.PiaVpn.startPending.value = true
+        0
+    }
+    // Tiviate Mod: connect the PIA VPN at start when that is switched on (and Android already allowed it).
     LaunchedEffect(Unit) {
+        val vpn = app.tiviate.vpn.PiaVpn.prefs(context)
+        if (vpn.autoConnect && vpn.user.isNotBlank() && app.tiviate.vpn.PiaVpn.permissionIntent(context) == null &&
+            app.tiviate.vpn.PiaVpn.status.value.state != app.tiviate.vpn.PiaVpn.State.ON
+        ) {
+            graph.appScope.launch {
+                // Tiviate Mod: where the connection is, for the weather, before the VPN says another country.
+                if (graph.settings.settings.first().clockWeather) app.tiviate.data.Weather.rememberConnection(context, graph.http)
+                app.tiviate.vpn.PiaVpn.connect(context, graph.http)
+            }
+        }
+    }
+
+    // Tiviate Mod: "Start in simple mode": each start (and so each TV start, with "Start Tiviate when the TV turns on").
+    LaunchedEffect(Unit) {
+        if (graph.settings.settings.first().simpleOnStart) graph.settings.update { if (it.simpleMode) it else it.copy(simpleMode = true) }
+    }
+
+    // Tiviate Mod: the weather beside the clock, kept fresh while it's turned on.
+    LaunchedEffect(Unit) { graph.appScope.launch { app.tiviate.data.Weather.run(context.applicationContext, graph.http, graph.settings.settings) } }
+    // Tiviate Mod: the accounts' expiry and state (side menu, and the player's backup accounts).
+    LaunchedEffect(Unit) { graph.appScope.launch { app.tiviate.data.AccountExpiry.run(graph) } }
+    // Tiviate Mod: channel line-ups laid over the playlist, again after each change and each sync.
+    LaunchedEffect(Unit) {
+        graph.appScope.launch {
+            combine(
+                graph.settings.settings.map { listOf(it.lineupsOn, it.lineups, it.lineupNumbers, it.lineupRest, it.activePlaylistId) },
+                graph.playlists.playlists.map { list -> list.map { it.id to it.lastSyncAt } },
+                app.tiviate.data.Lineups.changes,
+            ) { a, b, c -> Triple(a, b, c) }
+                .distinctUntilChanged()
+                .collectLatest {
+                    kotlinx.coroutines.delay(800)
+                    runCatching { app.tiviate.data.Lineups.apply(graph) }
+                }
+        }
+    }
+
+    // Tiviate Mod: every time the app starts, is there a newer build on GitHub Releases?
+    LaunchedEffect(Unit) {
+        val pipPrefs = context.getSharedPreferences("vivate_update_session", android.content.Context.MODE_PRIVATE)
+        if (pipPrefs.getBoolean("restore_pip", false)) {
+            graph.settings.update { it.copy(pipOnHome = true) }
+            pipPrefs.edit().remove("restore_pip").apply()
+        }
         val s = graph.settings.settings.first()
         val now = System.currentTimeMillis()
-        if (app.tiviate.BuildConfig.SELF_UPDATE && app.tiviate.data.update.UpdateChecker.dueForCheck(s.checkUpdates, s.lastUpdateCheck, now)) {
+        if (app.tiviate.BuildConfig.SELF_UPDATE && s.checkUpdates) {
             graph.settings.update { it.copy(lastUpdateCheck = now) }
             val latest = app.tiviate.data.update.UpdateChecker.latest(graph.http)
             if (latest != null && app.tiviate.data.update.UpdateChecker.shouldOffer(latest.version, app.tiviate.BuildConfig.VERSION_NAME, s.skippedUpdate)) {
                 app.tiviate.ui.components.UpdatePrompt.release = latest
+                app.tiviate.data.update.UpdateSession.updateDetected = true
+                if (s.pipOnHome) {
+                    context.getSharedPreferences("vivate_update_session", android.content.Context.MODE_PRIVATE).edit().putBoolean("restore_pip", true).apply()
+                    graph.settings.update { it.copy(pipOnHome = false) }
+                }
             }
         }
     }
@@ -163,6 +224,14 @@ fun AppRoot() {
             }
             // Parental control: a locked channel waits for the PIN; locked Settings open only with it.
             val appSettings by graph.settings.settings.collectAsState(initial = app.tiviate.data.AppSettings())
+            // Tiviate Mod: simple mode (TVs): only the fullscreen TV screen, whatever screen the app was on.
+            val simple = appSettings.simpleMode && formFactor == FormFactor.TV
+            LaunchedEffect(simple, nav.current) {
+                val screen = nav.current
+                if (simple && screen != Screen.Player && screen != Screen.Loading && screen != Screen.Welcome &&
+                    screen !is Screen.AddPlaylist && screen !is Screen.Syncing
+                ) nav.replaceAll(Screen.Player)
+            }
             val pinRequest by graph.player.pinRequest.collectAsState()
             val unlocked by graph.player.unlocked.collectAsState()
             // "Stay unlocked: Ask every time": back on the live screens, the PIN is needed again (Settings' own screens keep it).
@@ -231,7 +300,11 @@ fun AppRoot() {
                 Screen.Welcome -> WelcomeScreen()
                 is Screen.AddPlaylist -> AddPlaylistScreen(screen.type, screen.editId)
                 is Screen.Syncing -> SyncingScreen(screen.playlistId, screen.isEdit)
-                Screen.Player -> if (phoneLayout && portrait) app.tiviate.ui.phone.PhoneHome() else PlayerScreen()
+                Screen.Player -> when {
+                    simple -> app.tiviate.ui.simple.SimpleTvScreen()
+                    phoneLayout && portrait -> app.tiviate.ui.phone.PhoneHome()
+                    else -> PlayerScreen()
+                }
                 Screen.Guide -> if (phoneLayout) app.tiviate.ui.phone.PhoneGuide() else GuideScreen()
                 Screen.Search -> SearchScreen()
                 Screen.Sports -> SearchScreen(sports = true)

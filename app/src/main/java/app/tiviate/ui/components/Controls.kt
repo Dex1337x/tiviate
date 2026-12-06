@@ -189,7 +189,7 @@ fun ActionButton(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             icon?.let { Icon(it, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp)) }
-            Text(text, maxLines = 1, style = TextStyle(color = fg, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold))
+            Text(text, maxLines = 2, style = TextStyle(color = fg, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold))
         }
     }
 }

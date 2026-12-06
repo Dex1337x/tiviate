@@ -36,6 +36,9 @@ object ThemeState {
     var twoLineTitles by mutableStateOf(false)
     var clockSize by mutableStateOf(ClockSize.MEDIUM)
     var clockShowDate by mutableStateOf(false)
+    /** Tiviate Mod: the VPN's status and the weather beside the clock. */
+    var clockVpn by mutableStateOf(false)
+    var clockWeather by mutableStateOf(false)
     var loadingSpinner by mutableStateOf(true)
     var guideLogosFirst by mutableStateOf(false)
     var bigLogos by mutableStateOf(false)
@@ -53,6 +56,8 @@ object ThemeState {
         twoLineTitles = s.twoLineTitles
         clockSize = s.clockSize
         clockShowDate = s.clockShowDate
+        clockVpn = s.clockVpn
+        clockWeather = s.clockWeather
     }
 }
 

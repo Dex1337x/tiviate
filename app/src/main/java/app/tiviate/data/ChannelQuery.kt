@@ -76,5 +76,20 @@ object ChannelQuery {
         ChannelSort.NEWEST -> "c.addedAt DESC, c.sortIndex"
         ChannelSort.MOST_WATCHED -> "COALESCE(h.totalWatchSec, 0) DESC, c.sortIndex"
         ChannelSort.MANUAL -> "COALESCE(c.customSort, c.sortIndex), c.sortIndex"
+        ChannelSort.COUNTRY -> "$COUNTRY_KEY, c.groupName COLLATE NOCASE, c.sortIndex"
     }
+
+    /**
+     * Tiviate Mod: a channel's country for sorting: the two-letter prefix of its name ("UK: BBC One", "|IE| RTE One",
+     * "[PL] TVP 1", "AU - Seven") or else of its group ("UK | Sport"), or else the group's whole name. Channels without
+     * any of these sort after the countries.
+     */
+    private fun prefix(col: String) = "CASE " +
+        "WHEN $col GLOB '[A-Za-z][A-Za-z][:|]*' OR $col GLOB '[A-Za-z][A-Za-z] [:|-]*' THEN upper(substr($col, 1, 2)) " +
+        "WHEN $col GLOB '[|[(][A-Za-z][A-Za-z][]|)]*' THEN upper(substr($col, 2, 2)) " +
+        "ELSE NULL END"
+
+    private val COUNTRY_KEY =
+        "COALESCE(${prefix("c.name")}, ${prefix("c.groupName")}, '~' || upper(COALESCE(c.groupName, '')))"
+
 }
