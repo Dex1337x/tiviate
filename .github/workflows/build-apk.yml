@@ -69,7 +69,7 @@ jobs:
       - name: Upload the APK
         uses: actions/upload-artifact@v5
         with:
-          name: tiviate-mod-apk
+          name: vivate-apk
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
 
@@ -79,10 +79,12 @@ jobs:
         run: |
           BASE=$(grep -oP 'versionName = "\K[0-9.]+' app/build.gradle.kts | head -1)
           VERSION="$BASE.${{ github.run_number }}"
-          cp app/build/outputs/apk/release/*.apk tiviate-mod.apk
-          gh release create "v$VERSION" tiviate-mod.apk --latest --title "Tiviate Mod $VERSION" \
-            --notes "Built $(date -u '+%Y-%m-%d %H:%M UTC'). Install: https://github.com/${{ github.repository }}/releases/latest/download/tiviate-mod.apk"
-          echo "Version $VERSION - download: https://github.com/${{ github.repository }}/releases/latest/download/tiviate-mod.apk"
+          cp app/build/outputs/apk/release/*.apk vivate.apk
+          # The old file name stays as a second copy, so links and Downloader codes made before the rename keep working.
+          cp vivate.apk tiviate-mod.apk
+          gh release create "v$VERSION" vivate.apk tiviate-mod.apk --latest --title "Vivate $VERSION" \
+            --notes "Built $(date -u '+%Y-%m-%d %H:%M UTC'). Install: https://github.com/${{ github.repository }}/releases/latest/download/vivate.apk"
+          echo "Version $VERSION - download: https://github.com/${{ github.repository }}/releases/latest/download/vivate.apk"
 
       - name: Remove the key from the runner
         if: always()

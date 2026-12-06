@@ -113,7 +113,7 @@ fun AppRoot() {
         }
     }
 
-    // Tiviate Mod: "Start in simple mode": each start (and so each TV start, with "Start Tiviate when the TV turns on").
+    // Tiviate Mod: "Start in simple mode": each start (and so each TV start, with "Start Vivate when the TV turns on").
     LaunchedEffect(Unit) {
         if (graph.settings.settings.first().simpleOnStart) graph.settings.update { if (it.simpleMode) it else it.copy(simpleMode = true) }
     }
@@ -351,7 +351,7 @@ fun AppRoot() {
                 )
                 askProfile -> app.tiviate.ui.profiles.ProfilePicker(onDone = { graph.askProfile.value = false })
                 crashOffer -> app.tiviate.ui.player.ChoiceDialog(
-                    t("Tiviate closed unexpectedly last time"),
+                    t("Vivate closed unexpectedly last time"),
                     listOfNotNull(
                         // With the relay running: straight to the developer, now or every time (owner, 4 Dec 2026).
                         if (app.tiviate.data.Reports.available) app.tiviate.ui.player.Choice(t("Send to the developer"), false) {

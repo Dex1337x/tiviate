@@ -330,7 +330,7 @@ private fun ProfilesSection() {
         ToggleRow(t("Profiles"), settings.profiles, {
             scope.launch { if (settings.profiles) graph.profiles.disable() else graph.profiles.enable(t("Me")) }
         }, tag = "setting_profiles")
-        Caption(t("Everyone who watches gets their own favourites, recent channels, Continue watching, My list and teams; Tiviate asks who's watching when it starts. A kids profile shows only the groups you choose, and leaving it needs the PIN."))
+        Caption(t("Everyone who watches gets their own favourites, recent channels, Continue watching, My list and teams; Vivate asks who's watching when it starts. A kids profile shows only the groups you choose, and leaving it needs the PIN."))
         if (settings.profiles) {
             profiles.forEach { p ->
                 val note = listOfNotNull(t("Kids").takeIf { p.kids }, t("Watching").takeIf { p.id == settings.activeProfileId }).joinToString(" · ")
@@ -436,7 +436,7 @@ private fun ApiKeysSection() {
     var guide by remember { mutableStateOf(false) }
     SectionColumn {
         Heading(t("API keys"))
-        Caption(t("Optional. With your own free keys, Movies & Series add IMDb and Rotten Tomatoes ratings, cast, Top 10 today, Because you watched and subtitles from the internet. Without keys, Tiviate shows what your provider sends."))
+        Caption(t("Optional. With your own free keys, Movies & Series add IMDb and Rotten Tomatoes ratings, cast, Top 10 today, Because you watched and subtitles from the internet. Without keys, Vivate shows what your provider sends."))
         ActionButton(if (guide) t("Hide the guide") else t("How to get the keys"), { guide = !guide }, tag = "apikeys_guide")
         if (guide) ApiKeysGuide()
         // Long keys are easier to paste on a phone.
@@ -500,7 +500,7 @@ private fun ApiKeysGuide() {
         Text(t("1. Create a free account on opensubtitles.com."), style = step)
         Text(t("2. Open opensubtitles.com/consumers, add a consumer (any name) and copy its API key into OpenSubtitles here."), style = step)
         Text(t("3. A free key allows a few subtitle downloads a day."), style = step)
-        Caption(t("To look titles up, Tiviate sends their names to these services. Your playlist, logins and viewing history stay on this device."))
+        Caption(t("To look titles up, Vivate sends their names to these services. Your playlist, logins and viewing history stay on this device."))
     }
 }
 
@@ -574,7 +574,7 @@ private fun GeneralSection() {
                 update { it.copy(simpleChannels = simpleChoices.after(it.simpleChannels)) }
             }
             ToggleRow(t("Start in simple mode"), settings.simpleOnStart, { update { it.copy(simpleOnStart = !it.simpleOnStart) } }, tag = "setting_simple_start")
-            Caption(t("Each time Tiviate opens, it's in simple mode (with \"Start Tiviate when the TV turns on\", from the moment the TV is on)."))
+            Caption(t("Each time Vivate opens, it's in simple mode (with \"Start Vivate when the TV turns on\", from the moment the TV is on)."))
             ToggleRow(t("Lock simple mode with the PIN"), settings.simpleLock, { update { it.copy(simpleLock = !it.simpleLock) } }, tag = "setting_simple_lock")
             Caption(t("Leaving simple mode then needs the parental control PIN (set it in Parental control)."))
         }
@@ -582,22 +582,22 @@ private fun GeneralSection() {
         ToggleRow(t("Open last channel fullscreen on start"), settings.startFullscreen, { update { it.copy(startFullscreen = !it.startFullscreen) } }, tag = "setting_start_fullscreen")
         // Phones upright (GitHub discussion #42): the last channel plays below the list; a TV always resumes it.
         if (LocalFormFactor.current != FormFactor.TV) {
-            ToggleRow(t("Play the last channel when Tiviate opens"), settings.resumeOnPhone, { update { it.copy(resumeOnPhone = !it.resumeOnPhone) } }, tag = "setting_resume_phone")
+            ToggleRow(t("Play the last channel when Vivate opens"), settings.resumeOnPhone, { update { it.copy(resumeOnPhone = !it.resumeOnPhone) } }, tag = "setting_resume_phone")
         }
-        Caption(t("When off, Tiviate starts on the TV guide; OK on a channel plays it."))
+        Caption(t("When off, Vivate starts on the TV guide; OK on a channel plays it."))
         ToggleRow(t("Show the TV guide"), settings.guideScreen, { update { it.copy(guideScreen = !it.guideScreen) } }, tag = "setting_guide_screen")
-        Caption(t("When off, Tiviate opens fullscreen, Right opens the channel list and Back leaves the app."))
+        Caption(t("When off, Vivate opens fullscreen, Right opens the channel list and Back leaves the app."))
         ToggleRow(t("Confirm exit with a second Back"), settings.confirmExit, { update { it.copy(confirmExit = !it.confirmExit) } }, tag = "setting_confirm_exit")
         ToggleRow(t("Keep the channel playing in Settings"), settings.playInSettings, { update { it.copy(playInSettings = !it.playInSettings) } }, tag = "setting_play_in_settings")
         Caption(t("To lock Settings with a PIN: Parental control → Lock Settings too."))
         val context = androidx.compose.ui.platform.LocalContext.current
-        ToggleRow(t("Start Tiviate when the TV turns on"), settings.autoStartOnBoot, {
+        ToggleRow(t("Start Vivate when the TV turns on"), settings.autoStartOnBoot, {
             val turningOn = !settings.autoStartOnBoot
             update { it.copy(autoStartOnBoot = turningOn) }
             if (turningOn) AutoStart.askPermissionIfNeeded(context)
         }, tag = "setting_autostart")
-        Caption(t("On Android 10 and newer, allow \"Display over other apps\" for Tiviate when asked — the TV needs it to open Tiviate at start-up."))
-        TvTextField(t("Default User-Agent (optional)"), ua, { ua = it }, tag = "setting_ua", hint = t("Leave empty to use Tiviate's"))
+        Caption(t("On Android 10 and newer, allow \"Display over other apps\" for Vivate when asked — the TV needs it to open Vivate at start-up."))
+        TvTextField(t("Default User-Agent (optional)"), ua, { ua = it }, tag = "setting_ua", hint = t("Leave empty to use Vivate's"))
         ActionButton(t("Save User-Agent"), { update { it.copy(defaultUserAgent = ua.trim().ifEmpty { null }) } })
         var udpProxy by remember(settings.udpProxy) { mutableStateOf(settings.udpProxy.orEmpty()) }
         TvTextField(t("UDP proxy (optional)"), udpProxy, { udpProxy = it }, tag = "setting_udp_proxy", hint = "192.168.1.1:4022")
@@ -728,7 +728,7 @@ private fun ParentalSection() {
             ValueRow(
                 t("Stay unlocked"),
                 when (settings.unlockMinutes) {
-                    0 -> t("Until you leave Tiviate")
+                    0 -> t("Until you leave Vivate")
                     app.tiviate.data.UNLOCK_EVERY_TIME -> t("Ask every time")
                     else -> tf("%d min", settings.unlockMinutes)
                 },
@@ -901,7 +901,7 @@ private fun PlaylistsSection() {
                         graph.channels, active,
                         backup = { app.tiviate.data.backup.Backup(graph.db, graph.settings, BuildConfig.VERSION_NAME, graph.appContext).toJson() },
                         restore = { json ->
-                            require(org.json.JSONObject(json).optString("app") == "Tiviate") { "Not a Tiviate backup" }
+                            require(org.json.JSONObject(json).optString("app") == "Vivate") { "Not a Vivate backup" }
                             graph.appScope.launch {
                                 restoreJson(graph, json)
                                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { activity?.recreate() }
@@ -1157,7 +1157,7 @@ private fun GuideSection() {
                 }, tag = "reminder_row_${r.startMs}")
             }
         }
-        ToggleRow(t("Update the guide when Tiviate starts"), settings.updateOnStart, { scope.launch { graph.settings.update { it.copy(updateOnStart = !it.updateOnStart) } } }, tag = "setting_update_on_start")
+        ToggleRow(t("Update the guide when Vivate starts"), settings.updateOnStart, { scope.launch { graph.settings.update { it.copy(updateOnStart = !it.updateOnStart) } } }, tag = "setting_update_on_start")
         ValueRow(t("Update the guide every"), tf("%d hours", settings.updateIntervalHours), "setting_update_interval") {
             val next = listOf(6, 12, 24).after(settings.updateIntervalHours)
             scope.launch { graph.settings.update { it.copy(updateIntervalHours = next) } }
@@ -1513,7 +1513,7 @@ private fun AppIconPicker() {
             }
         }
     }
-    if (picked != shown) Caption(t("The new icon appears after you leave Tiviate."))
+    if (picked != shown) Caption(t("The new icon appears after you leave Vivate."))
 }
 
 @Composable
@@ -1703,7 +1703,7 @@ private fun AboutSection() {
         val scope = rememberCoroutineScope()
         var logNote by remember { mutableStateOf<String?>(null) }
         ActionButton(t("Send logs"), { scope.launch { if (!app.tiviate.data.Logs.share(context)) logNote = t("No app on this device can receive the log.") } }, tag = "about_send_logs")
-        Caption(logNote ?: t("Shares Tiviate's recent log as a text file for a bug report. Links are cut down to their server name and logins are taken out."))
+        Caption(logNote ?: t("Shares Vivate's recent log as a text file for a bug report. Links are cut down to their server name and logins are taken out."))
         // Owner (4 Dec 2026): a report straight to the developer, also from a TV with no app to share to (GitHub #31).
         // Vivate: reports go to the modder's GitHub (issues), never to the original developer.
         if (app.tiviate.data.Reports.available) {
@@ -1711,7 +1711,7 @@ private fun AboutSection() {
             val settings by graph.settings.screenSettings.collectAsStateWithLifecycle(AppSettings())
             var reporting by remember { mutableStateOf(false) }
             ActionButton(t("Send a report to the developer"), { reporting = true }, tag = "about_send_report")
-            Caption(t("Sends what Tiviate did lately (what played, errors), the Tiviate version and the device model to the developer. Logins and links are taken out."))
+            Caption(t("Sends what Vivate did lately (what played, errors), the Vivate version and the device model to the developer. Logins and links are taken out."))
             ToggleRow(
                 t("Send crash reports automatically"), settings.autoCrashReports,
                 { scope.launch { graph.settings.update { it.copy(autoCrashReports = !it.autoCrashReports) } } }, tag = "setting_auto_crash_reports",
@@ -1719,9 +1719,9 @@ private fun AboutSection() {
             if (reporting) ReportDialog { reporting = false }
         }
         Heading(t("Legal"))
-        Caption(t("Tiviate is a player only. It does not provide, host or store any channels, playlists or streams."))
+        Caption(t("Vivate is a player only. It does not provide, host or store any channels, playlists or streams."))
         Caption(t("You add your own subscription from your own provider, and you are responsible for having the right to watch it."))
-        Caption(t("Tiviate is an independent project. It is not affiliated with TiviMate or any IPTV provider, and contains none of their code, images or text."))
+        Caption(t("Vivate is an independent project. It is not affiliated with TiviMate or any IPTV provider, and contains none of their code, images or text."))
         Caption(t("No accounts, no ads and no tracking: your logins stay on this device."))
         Caption(
             t("Open-source components: AndroidX Media3 (ExoPlayer), Jetpack Compose & Compose for TV, Room, WorkManager, ") +
@@ -1762,8 +1762,8 @@ private fun SupportRows() {
     fun open(uri: String) = runCatching {
         context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(uri)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
     }
-    Heading(t("Support Tiviate"))
-    Caption(t("Tiviate is free. If you like it, you can support it with PayPal or UPI."))
+    Heading(t("Support Vivate"))
+    Caption(t("Vivate is free. If you like it, you can support it with PayPal or UPI."))
     if (LocalFormFactor.current == FormFactor.TV) {
         Row(horizontalArrangement = Arrangement.spacedBy(32.dp)) {
             for ((label, uri, shown, tag) in listOf(
@@ -1901,7 +1901,7 @@ private fun ReportDialog(onClose: () -> Unit) {
         if (!sent) {
             TvTextField(t("What happened? (you can leave it empty)"), note, { note = it }, Modifier.fillMaxWidth().focusRequester(first), tag = "report_note", keyboardType = androidx.compose.ui.text.input.KeyboardType.Text)
         }
-        Caption(status ?: t("Sends what Tiviate did lately (what played, errors), the Tiviate version and the device model to the developer. Logins and links are taken out."))
+        Caption(status ?: t("Sends what Vivate did lately (what played, errors), the Vivate version and the device model to the developer. Logins and links are taken out."))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (!sent) ActionButton(if (busy) t("Sending…") else t("Send"), {
                 if (busy) return@ActionButton

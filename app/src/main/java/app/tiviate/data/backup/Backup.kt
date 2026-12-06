@@ -27,7 +27,7 @@ class Backup(
     suspend fun toJson(nowMs: Long = System.currentTimeMillis()): String = withContext(Dispatchers.IO) {
         val sql = db.openHelper.readableDatabase
         val out = JSONObject()
-            .put("app", "Tiviate")
+            .put("app", "Vivate")
             .put("format", FORMAT)
             .put("version", appVersion)
             .put("createdAt", nowMs)
@@ -61,8 +61,8 @@ class Backup(
      */
     suspend fun restore(json: String, reloadPlaylist: suspend (Long) -> Unit) {
         val root = JSONObject(json)
-        require(root.optString("app") == "Tiviate") { "Not a Tiviate backup" }
-        require(root.optInt("format") in 1..FORMAT) { "This backup was made by a newer Tiviate" }
+        require(root.optString("app") in setOf("Vivate", "Tiviate")) { "Not a Vivate backup" }
+        require(root.optInt("format") in 1..FORMAT) { "This backup was made by a newer Vivate" }
         val t = root.getJSONObject("tables")
         withContext(Dispatchers.IO) {
             val sql = db.openHelper.writableDatabase

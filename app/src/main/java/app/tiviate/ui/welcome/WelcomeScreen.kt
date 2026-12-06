@@ -49,10 +49,10 @@ fun WelcomeScreen() {
     ) {
         app.tiviate.ui.components.TiviateMark(112.dp) // Tiviate Mod: as the dark app icon
         Spacer(Modifier.height(16.dp))
-        Text(t("Welcome to Tiviate"), style = TextStyle(color = Tokens.Text, fontSize = Tokens.TitleSize, fontWeight = FontWeight.SemiBold))
+        Text(t("Welcome to Vivate"), style = TextStyle(color = Tokens.Text, fontSize = Tokens.TitleSize, fontWeight = FontWeight.SemiBold))
         Spacer(Modifier.height(8.dp))
         Text(
-            t("Add the playlist from your TV provider to start watching. Tiviate is a player only and includes no channels."),
+            t("Add the playlist from your TV provider to start watching. Vivate is a player only and includes no channels."),
             style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.BodySize, textAlign = TextAlign.Center),
             modifier = Modifier.widthIn(max = 560.dp),
         )

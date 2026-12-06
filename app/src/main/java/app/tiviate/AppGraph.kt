@@ -30,7 +30,7 @@ class AppGraph(context: Context) {
     val appScope: CoroutineScope = CoroutineScope(
         SupervisorJob() + Dispatchers.Main.immediate +
             // e.g. storage full while saving watch history: log it, keep playing.
-            kotlinx.coroutines.CoroutineExceptionHandler { _, e -> android.util.Log.w("Tiviate", "Background task failed", e) },
+            kotlinx.coroutines.CoroutineExceptionHandler { _, e -> android.util.Log.w("Vivate", "Background task failed", e) },
     )
     val channels: ChannelRepository by lazy { ChannelRepository(db, sortSetting = settings.settings.map { it.channelSort }, favoritesSort = settings.settings.map { it.favoritesSort }, repeatsAsSources = settings.settings.map { it.repeatsAsSources }, plainNames = settings.settings.map { it.plainChannelNames }) }
     /** Long press of Back: return to fullscreen from anywhere (TiviMate's "Long Back"). */
@@ -53,7 +53,7 @@ class AppGraph(context: Context) {
     val profiles: app.tiviate.data.Profiles by lazy { app.tiviate.data.Profiles(db, settings) }
     val meta: app.tiviate.data.MetaRepository by lazy {
         val version = runCatching { appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName }.getOrNull() ?: "1"
-        app.tiviate.data.MetaRepository(db, http, settings, "Tiviate v$version")
+        app.tiviate.data.MetaRepository(db, http, settings, "Vivate v$version")
     }
 
     /** Scores and fixtures from ESPN, only once the viewer turns them on (Settings → Sports). */

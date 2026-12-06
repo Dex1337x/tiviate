@@ -3,6 +3,7 @@ package app.tiviate.ui.phone
 import android.app.Activity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -106,7 +107,7 @@ fun PhoneHome() {
     val now = rememberNow()
     var sheet by remember { mutableStateOf<SheetTarget?>(null) }
     // The playlist and group load; the last channel plays if "Open last channel fullscreen on start" (GitHub issue #8)
-    // or "Play the last channel when Tiviate opens" (discussion #42) says so, else a tap plays.
+    // or "Play the last channel when Vivate opens" (discussion #42) says so, else a tap plays.
     LifecycleStartEffect(Unit) {
         vm.ensurePlaying(autoplay = null)
         onStopOrDispose { }
@@ -131,7 +132,7 @@ fun PhoneHome() {
                 // Vivate: swipe the video left for the next channel, right for the previous one.
                 .pointerInput(Unit) {
                     var dx = 0f
-                    androidx.compose.foundation.gestures.detectHorizontalDragGestures(
+                    detectHorizontalDragGestures(
                         onDragStart = { dx = 0f },
                         onDragEnd = {
                             if (kotlin.math.abs(dx) > 64.dp.toPx()) {

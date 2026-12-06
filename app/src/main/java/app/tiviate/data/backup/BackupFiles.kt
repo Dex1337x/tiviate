@@ -21,12 +21,12 @@ data class BackupFile(val name: String, val uri: Uri, val modifiedMs: Long)
  * lists only the files this install wrote; older ones are opened with "Choose a file…" (system picker).
  */
 object BackupFiles {
-    private const val FOLDER = "Tiviate"
+    private const val FOLDER = "Vivate"
 
     fun newName(nowMs: Long = System.currentTimeMillis()): String =
         "tiviate-backup-" + SimpleDateFormat("yyyy-MM-dd-HHmm", Locale.US).format(Date(nowMs)) + ".json"
 
-    /** Writes [json]; returns where it went ("Download/Tiviate/…"). */
+    /** Writes [json]; returns where it went ("Download/Vivate/…"). */
     suspend fun save(context: Context, json: String): String = withContext(Dispatchers.IO) {
         val name = newName()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

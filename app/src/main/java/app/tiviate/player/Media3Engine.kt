@@ -350,12 +350,12 @@ class Media3Engine(
             val r = request ?: return
             if (unsupported) {
                 // Not for Tiviate Lite (sound it has no decoder for, encrypted HLS…): VLC (or Media3) plays it.
-                app.tiviate.data.EventLog.note("Player", "Tiviate Lite can't play ${app.tiviate.data.Logs.archiveForm(r.url)} ($message): another player takes it")
+                app.tiviate.data.EventLog.note("Player", "Vivate Lite can't play ${app.tiviate.data.Logs.archiveForm(r.url)} ($message): another player takes it")
                 liteUnsupported += r.url
                 startCurrent(keepPlace = true)
                 return
             }
-            app.tiviate.data.EventLog.note("Player", "Tiviate Lite: ${app.tiviate.data.Logs.archiveForm(r.url)}: $message, played=${r.played}")
+            app.tiviate.data.EventLog.note("Player", "Vivate Lite: ${app.tiviate.data.Logs.archiveForm(r.url)}: $message, played=${r.played}")
             val status = Regex("HTTP (\\d{3})").find(message)?.groupValues?.get(1)?.toIntOrNull()
             val issue = if (status != null) PlaybackIssue.classify(status, PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS) else PlaybackIssue.NO_CONNECTION
             reconnector.onIssue(issue, status?.let { "HTTP $it" } ?: message)
@@ -376,7 +376,7 @@ class Media3Engine(
         if (!l.isPlaying || st.videoCodec == null || _state.value.isBuffering) { liteStillSince = now; liteRendered = st.rendered; return }
         if (st.rendered != liteRendered) { liteRendered = st.rendered; liteStillSince = now; return }
         if (now - liteStillSince < 5_000) return
-        app.tiviate.data.EventLog.note("Player", "Tiviate Lite: picture stopped on ${app.tiviate.data.Logs.archiveForm(r.url)} (${st.videoDecoder}): another player takes it")
+        app.tiviate.data.EventLog.note("Player", "Vivate Lite: picture stopped on ${app.tiviate.data.Logs.archiveForm(r.url)} (${st.videoDecoder}): another player takes it")
         liteUnsupported += r.url
         liteStillSince = now
         startCurrent(keepPlace = true)

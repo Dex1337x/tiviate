@@ -75,7 +75,7 @@ object UpdateChecker {
     /** Downloads the APK into the app's cache; [onProgress] gets 0–100. */
     suspend fun download(context: Context, http: OkHttpClient, release: Release, onProgress: (Int) -> Unit): File = withContext(Dispatchers.IO) {
         val dir = File(context.cacheDir, "updates").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
-        val file = File(dir, "Tiviate-${release.version}.apk")
+        val file = File(dir, "Vivate-${release.version}.apk")
         http.newCall(Request.Builder().url(release.apkUrl).build()).execute().use { resp ->
             check(resp.isSuccessful) { "HTTP ${resp.code}" }
             val total = resp.body.contentLength().takeIf { it > 0 } ?: release.apkSize

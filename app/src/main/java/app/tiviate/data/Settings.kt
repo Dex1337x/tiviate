@@ -61,7 +61,7 @@ enum class SimpleSize(override val english: String, val scale: Float) : Labelled
  * control is on). Player: Tiviate's own volume, within the TV's.
  */
 enum class VolumeMode(override val english: String) : Labelled {
-    AUTO("Automatic"), TV("TV volume (HDMI-CEC)"), PLAYER("Tiviate's own volume"),
+    AUTO("Automatic"), TV("TV volume (HDMI-CEC)"), PLAYER("Vivate's own volume"),
 }
 
 /** Tiviate Mod: the choices for simple mode's banner time (seconds). */
@@ -71,7 +71,7 @@ val SIMPLE_BANNER_SECONDS = listOf(2, 3, 4, 5, 6, 8, 10, 15)
 enum class PlayerChoice(override val english: String) : Labelled {
     VLC("VLC"),
     MEDIA3("Built-in (Media3)"),
-    LITE("Tiviate Lite"),
+    LITE("Vivate Lite"),
 }
 
 /** What a playlist opens on when you switch to it. */
@@ -112,7 +112,7 @@ enum class UpDownMode { UP_NEXT_DOWN_OPTIONS, ZAP }
 
 /** When playlists (channels and groups) update; "Update now" always works. The guide has its own interval. */
 enum class PlaylistUpdate(override val english: String, val days: Int) : Labelled {
-    ON_START("When Tiviate starts", 0),
+    ON_START("When Vivate starts", 0),
     DAILY("Every day", 1),
     WEEKLY("Every week", 7),
     MONTHLY("Every month", 30),

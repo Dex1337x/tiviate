@@ -185,7 +185,7 @@ fun PlayerScreen() {
             // Phones: a tap opens this menu straight away (GitHub #48), so leaving fullscreen is one of its first cards.
             if (phoneFullscreen) OptionItem("option_exit_fullscreen", t("Exit fullscreen"), null) { vm.close(); leaveFullscreen() } else null,
             // TVs: the same way out, also for touch screens in the TV layout that have no Back key (discussion #43).
-            if (!phoneFullscreen) OptionItem("option_exit", t("Exit Tiviate"), null) { (context as? Activity)?.finish() } else null,
+            if (!phoneFullscreen) OptionItem("option_exit", t("Exit Vivate"), null) { (context as? Activity)?.finish() } else null,
             // The channel's archive in one step (GitHub #16): the guide's "This channel" list, on what aired last.
             ch?.takeIf { settings.guideScreen && !phoneFullscreen && app.tiviate.core.catchup.Catchup.supported(app.tiviate.core.catchup.Catchup.effectiveType(it.catchupType, it.catchupSource, settings.catchupGuess), it.catchupSource) }?.let { c ->
                 OptionItem("option_archive", t("Archive"), null) { vm.close(); app.tiviate.ui.guide.GuideLaunch.archiveOf = c.stableKey; nav.push(Screen.Guide) }
@@ -730,7 +730,7 @@ fun PlayerScreen() {
                     PickerKind.SLEEP -> ChoiceDialog(
                         title = t("Sleep timer"),
                         choices = listOf(Choice(t("Off"), sleepMinutes == null) { graph.player.setSleepTimer(null); done() }) +
-                            SLEEP_STEPS.map { m -> Choice(tf("%d min", m), false) { graph.player.setSleepTimer(m); vm.showToast(tf("Tiviate will stop in %d min", m)); done() } },
+                            SLEEP_STEPS.map { m -> Choice(tf("%d min", m), false) { graph.player.setSleepTimer(m); vm.showToast(tf("Vivate will stop in %d min", m)); done() } },
                         tag = "sleep_dialog", onDismiss = { done() },
                     )
                 }

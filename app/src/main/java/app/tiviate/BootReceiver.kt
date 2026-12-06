@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 
 /**
- * "Start Tiviate when the TV turns on". Works on Fire TV and Android TV up to Android 9; newer
+ * "Start Vivate when the TV turns on". Works on Fire TV and Android TV up to Android 9; newer
  * Android versions may block apps from opening themselves at boot.
  */
 class BootReceiver : BroadcastReceiver() {

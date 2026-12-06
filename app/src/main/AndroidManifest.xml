@@ -36,7 +36,7 @@
     <uses-permission android:name="com.android.providers.tv.permission.WRITE_EPG_DATA" />
     <!-- In-app updates: hand the downloaded release APK to the system installer. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-    <!-- Android 10+: needed to open Tiviate at boot ("Start Tiviate when the TV turns on"). -->
+    <!-- Android 10+: needed to open Tiviate at boot ("Start Vivate when the TV turns on"). -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <!-- Voice search: whether this device has a speech recognizer (Android 11+ hides other apps otherwise). -->

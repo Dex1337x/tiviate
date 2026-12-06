@@ -36,7 +36,7 @@ class EventLog(private val dir: File, private val maxBytes: Long = 300_000L) {
 
         /** Writes down what happened, in the app's diary and the system log. */
         fun note(area: String, message: String) {
-            android.util.Log.i("Tiviate", "$area: $message")
+            android.util.Log.i("Vivate", "$area: $message")
             current?.add(area, message)
         }
 

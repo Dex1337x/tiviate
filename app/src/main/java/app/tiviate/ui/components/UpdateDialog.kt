@@ -76,8 +76,8 @@ fun UpdateDialog(release: Release, onClose: () -> Unit) {
                             progress = 0
                             val apk = UpdateChecker.download(context, graph.http, release) { progress = it }
                             if (!UpdateChecker.install(context, apk)) {
-                                message = t("Allow Tiviate to install apps, then press Install again.") +
-                                    "\n" + t("Fire TV: Settings → My Fire TV → Developer options → Install unknown apps → Tiviate.")
+                                message = t("Allow Vivate to install apps, then press Install again.") +
+                                    "\n" + t("Fire TV: Settings → My Fire TV → Developer options → Install unknown apps → Vivate.")
                             }
                         }.onFailure { progress = null; message = t("Couldn't check for updates") }
                     }

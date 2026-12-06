@@ -37,7 +37,7 @@ object SyncScheduler {
     const val STALE_MS = 12 * 3_600_000L
 
     /**
-     * "Update when Tiviate starts": refresh unless it was updated within the last hour. A playlist
+     * "Update when Vivate starts": refresh unless it was updated within the last hour. A playlist
      * that never loaded is always fetched.
      */
     fun shouldSyncOnStart(enabled: Boolean, lastSyncAt: Long?, nowMs: Long): Boolean =

@@ -37,7 +37,7 @@ object Logs {
      * has it (an imd-tv idea, 0.7.4). Nothing is sent anywhere by itself.
      */
     fun keepCrash(dir: File, e: Throwable, version: String, atMs: Long) {
-        runCatching { File(dir, CRASH).writeText(clean("Tiviate $version crashed at ${java.util.Date(atMs)}\n" + e.stackTraceToString()).take(100_000)) }
+        runCatching { File(dir, CRASH).writeText(clean("Vivate $version crashed at ${java.util.Date(atMs)}\n" + e.stackTraceToString()).take(100_000)) }
     }
 
     fun lastCrash(dir: File): String? = File(dir, CRASH).takeIf { it.exists() }?.readText()
@@ -65,9 +65,9 @@ object Logs {
             ProcessBuilder("logcat", "-d", "-v", "time", "--pid=${android.os.Process.myPid()}")
                 .redirectErrorStream(true).start().inputStream.bufferedReader().use { it.readText() }
         }.getOrDefault("")
-        "Tiviate ${BuildConfig.VERSION_NAME} · Android ${Build.VERSION.RELEASE} · ${Build.MANUFACTURER} ${Build.MODEL}\n\n" +
+        "Vivate ${BuildConfig.VERSION_NAME} · Android ${Build.VERSION.RELEASE} · ${Build.MANUFACTURER} ${Build.MODEL}\n\n" +
             (crash?.let { "Last crash:\n$it\n\n" } ?: "") +
-            "Tiviate events:\n${EventLog.text()}\n\nSystem log:\n" + clean(log).takeLast(maxSystemLog)
+            "Vivate events:\n${EventLog.text()}\n\nSystem log:\n" + clean(log).takeLast(maxSystemLog)
     }
 
     /** Opens the share sheet with the log (and the last crash, once); false when the log couldn't be written or nothing can receive it. */
@@ -79,7 +79,7 @@ object Logs {
         forgetCrash(context.filesDir)
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
         val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_STREAM, uri)
-            .putExtra(Intent.EXTRA_SUBJECT, "Tiviate log").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            .putExtra(Intent.EXTRA_SUBJECT, "Vivate log").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         return runCatching { context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
     }
 }

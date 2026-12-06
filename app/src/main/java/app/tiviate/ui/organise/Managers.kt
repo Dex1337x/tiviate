@@ -354,7 +354,7 @@ fun ReorderList(items: SnapshotStateList<Pair<String, String>>, onDrop: (List<Pa
 
 /** Names of the fullscreen option cards, for the "Option cards" setting. */
 val OPTION_CARD_TITLES = mapOf(
-    "option_channels" to "Channels", "option_guide" to "TV guide", "option_exit" to "Exit Tiviate", "option_archive" to "Archive", "option_playpause" to "Pause / Back to live", "option_previous" to "Previous channel",
+    "option_channels" to "Channels", "option_guide" to "TV guide", "option_exit" to "Exit Vivate", "option_archive" to "Archive", "option_playpause" to "Pause / Back to live", "option_previous" to "Previous channel",
     "option_audio" to "Audio", "option_subtitles" to "Subtitles", "option_display" to "Display", "option_zoom" to "Zoom",
     "option_quality" to "Quality", "option_audio_sync" to "Audio sync", "option_stats" to "Stats", "option_sleep" to "Sleep timer",
     "option_record" to "Record", "option_multiview" to "Multi-view", "option_favorite" to "Favorite", "option_channel" to "Channel options", "option_pip" to "Picture-in-picture",
@@ -492,7 +492,7 @@ fun RemoteButtonsScreen() {
         when {
             warning -> app.tiviate.ui.player.ChoiceDialog(
                 title = t("Advanced mode"),
-                message = t("OK, the arrows and CH± move you around Tiviate. If you give them other actions in fullscreen, you may not be able to get around as before. Hold Back for 5 seconds on any screen to bring back the normal keys."),
+                message = t("OK, the arrows and CH± move you around Vivate. If you give them other actions in fullscreen, you may not be able to get around as before. Hold Back for 5 seconds on any screen to bring back the normal keys."),
                 choices = listOf(
                     app.tiviate.ui.player.Choice(t("Turn on"), false) { warning = false; scope.launch { graph.settings.update { it.copy(remoteAdvanced = true) } } },
                     app.tiviate.ui.player.Choice(t("Cancel"), true) { warning = false },
