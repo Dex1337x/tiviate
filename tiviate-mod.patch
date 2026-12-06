@@ -11394,7 +11394,7 @@ diff --git a/app/src/main/java/app/tiviate/ui/guide/GuideViewModel.kt b/app/src/
 index bde792b71c6fa6c12072f2fb3399ce7f7d26c954..a79cffbe6428cc93e94e1d7f00afda6c8b6dcb65 100644
 --- a/app/src/main/java/app/tiviate/ui/guide/GuideViewModel.kt
 +++ b/app/src/main/java/app/tiviate/ui/guide/GuideViewModel.kt
-@@ -69,10 +69,21 @@ class GuideViewModel(private val graph: AppGraph) : ViewModel() {
+@@ -69,10 +69,22 @@ class GuideViewModel(private val graph: AppGraph) : ViewModel() {
      /** Called each time the guide opens: picks up the active playlist, group and playing channel. */
      fun open() {
          _ready.value = false
@@ -11415,6 +11415,7 @@ index bde792b71c6fa6c12072f2fb3399ce7f7d26c954..a79cffbe6428cc93e94e1d7f00afda6c
 +            if (settings.activePlaylistId != p.id) {
 +                graph.settings.update { it.copy(activePlaylistId = p.id, lastGroup = null, lastChannelKey = null) }
 +            }
++            val pid = p.id
              _category.value = if (settings.favoritesOnly) Category.Favorites else Category.restore(settings.lastGroup)
              savedGroup = settings.lastGroup
              _playlist.value = p
