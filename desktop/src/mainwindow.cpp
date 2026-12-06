@@ -19,6 +19,12 @@
 #include <QFrame>
 #include <QFont>
 #include <QScrollBar>
+#include <QInputDialog>
+#include <QMenu>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QTemporaryFile>
 #include <QSettings>
 
 namespace {
@@ -69,12 +75,16 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     head->setContentsMargins(22,0,22,0);
     auto *brand = new QLabel("TIVIATE", header); brand->setObjectName("brand");
     auto *sub = new QLabel("LIVE TV", header); sub->setObjectName("muted");
-    auto *playlistLabel = new QLabel("No playlist loaded", header); playlistLabel->setObjectName("muted");
+    playlistLabel_ = new QLabel("No playlist loaded", header); playlistLabel_->setObjectName("muted");
     auto *import = new QPushButton("＋  Add playlist", header);
+    auto *importMenu = new QMenu(import);
+    auto *importFile = importMenu->addAction("From a file…");
+    auto *importUrl = importMenu->addAction("From a playlist URL…");
+    import->setMenu(importMenu);
     import->setStyleSheet("QPushButton{background:#123342;color:#16d9e3;font-weight:700;padding:10px 16px;} QPushButton:hover{background:#17495a;}");
     clock_ = new QLabel(header); clock_->setObjectName("muted");
     head->addWidget(brand); head->addSpacing(14); head->addWidget(sub); head->addStretch();
-    head->addWidget(playlistLabel); head->addSpacing(18); head->addWidget(clock_); head->addSpacing(16); head->addWidget(import);
+    head->addWidget(playlistLabel_); head->addSpacing(18); head->addWidget(clock_); head->addSpacing(16); head->addWidget(import);
     outer->addWidget(header);
 
     auto *body = new QHBoxLayout;
@@ -162,7 +172,9 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     player_->setAudioOutput(audio_);
     player_->setVideoOutput(video_);
 
-    connect(import,&QPushButton::clicked,this,&MainWindow::importPlaylist);
+    connect(importFile,&QAction::triggered,this,&MainWindow::importPlaylist);
+    connect(importUrl,&QAction::triggered,this,&MainWindow::importPlaylistUrl);
+    network_ = new QNetworkAccessManager(this);
     connect(guide_,&QTableWidget::cellClicked,this,[this](int row,int){playSelected(row);});
     connect(guide_,&QTableWidget::itemSelectionChanged,this,[this]{const int row=guide_->currentRow(); if(row>=0) nowTitle_->setText(channels_.value(row).name); updateFavoriteButton();});
     connect(favoriteButton_,&QPushButton::clicked,this,&MainWindow::toggleFavorite);
@@ -186,8 +198,52 @@ void MainWindow::importPlaylist() {
     QString error;
     auto loaded=M3uPlaylist::load(path,&error);
     if(!error.isEmpty()){QMessageBox::critical(this,"Playlist error",error);return;}
-    channels_=loaded;
-    playlistName_=QFileInfo(path).fileName();
+    applyPlaylist(loaded,QFileInfo(path).fileName());
+}
+void MainWindow::importPlaylistUrl() {
+    bool accepted=false;
+    const QString text=QInputDialog::getText(this,"Add playlist from URL","M3U/M3U8 playlist URL",QLineEdit::Normal,QString(),&accepted).trimmed();
+    if(!accepted || text.isEmpty()) return;
+    const QUrl url(text);
+    if(!url.isValid() || (url.scheme()!=QStringLiteral("http") && url.scheme()!=QStringLiteral("https"))) {
+        QMessageBox::warning(this,"Playlist URL","Enter a valid HTTP or HTTPS playlist URL.");
+        return;
+    }
+    status_->setText("Downloading playlist…");
+    auto *reply=network_->get(QNetworkRequest(url));
+    connect(reply,&QNetworkReply::finished,this,[this,reply,url]{
+        const QByteArray data=reply->readAll();
+        const auto error=reply->error();
+        const QString errorText=reply->errorString();
+        reply->deleteLater();
+        if(error!=QNetworkReply::NoError) {
+            status_->setText("Playlist download failed.");
+            QMessageBox::warning(this,"Playlist download",errorText);
+            return;
+        }
+        QTemporaryFile temp;
+        if(!temp.open() || temp.write(data)!=data.size() || !temp.flush()) {
+            status_->setText("Could not read the downloaded playlist.");
+            QMessageBox::warning(this,"Playlist error","The downloaded playlist could not be saved for parsing.");
+            return;
+        }
+        QString parseError;
+        auto loaded=M3uPlaylist::load(temp.fileName(),&parseError);
+        if(!parseError.isEmpty() || loaded.isEmpty()) {
+            status_->setText("The URL did not return a readable M3U playlist.");
+            QMessageBox::warning(this,"Playlist error",parseError.isEmpty() ? "No channels were found in the playlist." : parseError);
+            return;
+        }
+        for(auto &channel:loaded) {
+            const QUrl stream(channel.url);
+            if(stream.isRelative()) channel.url=url.resolved(stream).toString();
+        }
+        applyPlaylist(loaded,url.host());
+    });
+}
+void MainWindow::applyPlaylist(QVector<Channel> loaded,const QString &name) {
+    channels_=std::move(loaded);
+    playlistName_=name;
     groups_->clear(); groups_->addItems({"All channels","Favorites","Recent"});
     QStringList groupNames;
     for(const auto &channel:channels_) if(!channel.group.isEmpty() && !groupNames.contains(channel.group)) groupNames<<channel.group;
@@ -206,6 +262,7 @@ void MainWindow::importPlaylist() {
         next->setForeground(QColor("#8da2c0"));
         guide_->setItem(i,2,next);
     }
+    if(playlistLabel_) playlistLabel_->setText(QString("Loaded: %1").arg(playlistName_));
     status_->setText(QString("Loaded %1 channels from %2").arg(channels_.size()).arg(playlistName_));
     nowTitle_->setText("Choose a channel");
     applyFilters();

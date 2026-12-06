@@ -3,7 +3,7 @@ project(TiviateDesktop VERSION 0.1.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
-find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets Multimedia MultimediaWidgets)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets Multimedia MultimediaWidgets Network)
 qt_add_executable(tiviate-desktop MACOSX_BUNDLE
     src/main.cpp
     src/mainwindow.cpp
@@ -12,6 +12,6 @@ qt_add_executable(tiviate-desktop MACOSX_BUNDLE
     src/m3uplaylist.h
 )
 target_link_libraries(tiviate-desktop PRIVATE
-    Qt6::Widgets Qt6::Multimedia Qt6::MultimediaWidgets
+    Qt6::Widgets Qt6::Multimedia Qt6::MultimediaWidgets Qt6::Network
 )
 install(TARGETS tiviate-desktop RUNTIME DESTINATION bin BUNDLE DESTINATION .)
