@@ -136,6 +136,7 @@ class Media3Engine(
     private val vlcUnsupported = HashSet<String>()
     /** Remembers the last player that actually started each channel, across app launches. */
     private val engineMemory = context.getSharedPreferences("player_engine_memory", Context.MODE_PRIVATE)
+    init { PlayerKinds.migrate(engineMemory) }
     private fun rememberSuccessfulEngine() {
         val key = request?.channelKey ?: return
         if (engineMemory.getString(key, null) != out.name) engineMemory.edit().putString(key, out.name).apply()
@@ -400,6 +401,11 @@ class Media3Engine(
         val remembered = r?.channelKey?.let { engineMemory.getString(it, null) }
             ?.let { runCatching { app.tiviate.data.PlayerChoice.valueOf(it) }.getOrNull() }
             // Vivate: films and series (playlist or addon) can have their own player (Settings → Playback → Player).
+            // 4K films and episodes go to Media3 (the box's own 4K/HDR decoders) unless the viewer chose otherwise.
+            ?: app.tiviate.data.PlayerChoice.MEDIA3.takeIf {
+                val kind = PlayerKinds.of(r?.channelKey)
+                kind != PlayerKinds.LIVE && !PlayerKinds.chosen(engineMemory, kind) && runCatching { PlayerKinds.is4k(r?.url) }.getOrDefault(false)
+            }
             ?: PlayerKinds.choice(engineMemory, PlayerKinds.of(r?.channelKey))
             ?: settings.player
         val order = when (remembered) {

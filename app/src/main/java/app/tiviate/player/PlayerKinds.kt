@@ -20,11 +20,29 @@ object PlayerKinds {
         else -> LIVE
     }
 
-    /** The player chosen for [kind], or null to follow the main Player setting. Addons use VLC unless changed. */
+    /**
+     * The player chosen for [kind], or null to follow the main Player setting. Films and series from addons start on
+     * Media3: it uses the box's own HEVC, HDR and Dolby decoders, which 4K files need (VLC crashed on 4K HDR there).
+     */
     fun choice(prefs: SharedPreferences, kind: String): PlayerChoice? {
-        val stored = prefs.getString("player_for_$kind", if (kind == ADDON) PlayerChoice.VLC.name else null) ?: return null
+        val stored = prefs.getString("player_for_$kind", if (kind == ADDON) PlayerChoice.MEDIA3.name else null) ?: return null
         if (stored == "SAME") return null
         return runCatching { PlayerChoice.valueOf(stored) }.getOrNull()
+    }
+
+    /** True when the viewer picked a player for [kind] themselves. */
+    fun chosen(prefs: SharedPreferences, kind: String) = prefs.contains("player_for_$kind")
+
+    /** 4K files (by their name): 2160p, 4K or UHD. */
+    fun is4k(url: String?): Boolean = url != null && Regex("(?i)(2160p|\\b4k\\b|\\buhd\\b)").containsMatchIn(java.net.URLDecoder.decode(url, "UTF-8"))
+
+    /** Once: films and episodes forget the player they last used, so the 4K/Media3 defaults apply to them. */
+    fun migrate(prefs: SharedPreferences) {
+        if (prefs.getBoolean("migrated_vod_players", false)) return
+        prefs.edit().apply {
+            prefs.all.keys.filter { it.startsWith("addon:") || it.startsWith("movie:") || it.startsWith("episode:") }.forEach { remove(it) }
+            putBoolean("migrated_vod_players", true)
+        }.apply()
     }
 
     fun set(prefs: SharedPreferences, kind: String, choice: PlayerChoice?) {
@@ -33,7 +51,7 @@ object PlayerKinds {
 
     /** Forgets the player each channel or title fell back to, so every one starts again from its kind's player. */
     fun forgetRemembered(prefs: SharedPreferences) {
-        val keep = listOf("engine_enabled_", "player_for_", "vlc_hw_")
+        val keep = listOf("engine_enabled_", "player_for_", "vlc_hw_", "migrated_")
         prefs.edit().apply { prefs.all.keys.filter { k -> keep.none { k.startsWith(it) } }.forEach { remove(it) } }.apply()
     }
 }

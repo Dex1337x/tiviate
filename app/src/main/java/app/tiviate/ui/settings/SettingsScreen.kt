@@ -1299,7 +1299,7 @@ private fun PlayerSection() {
                         kinds.set(enginePrefs, kind, options[(options.indexOf(current) + 1) % options.size]); kindTick++
                     }
                 }
-                Caption(t("If a film or series has no sound or stutters, try the other player here. Addon sources start on VLC, which plays MKV, AC3, DTS and EAC3."))
+                Caption(t("If a film or series has no sound or stutters, try the other player here. Addon sources and all 4K titles start on Media3, which uses the box's own 4K, HDR and Dolby decoders."))
                 Heading(t("VLC decoding"))
                 listOf(kinds.LIVE to t("Hardware decoding: live TV"), kinds.VOD to t("Hardware decoding: films and series"), kinds.ADDON to t("Hardware decoding: addon sources")).forEach { (kind, name) ->
                     val on = remember(kindTick) { enginePrefs.getBoolean("vlc_hw_$kind", true) }
