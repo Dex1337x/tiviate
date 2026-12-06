@@ -1,5 +1,7 @@
 package app.tiviate.ui.player
 
+import androidx.compose.ui.layout.onSizeChanged
+
 import kotlin.math.abs
 import app.tiviate.ui.theme.ThemeState
 import androidx.compose.runtime.LaunchedEffect
@@ -95,15 +97,19 @@ fun VideoHost(engine: PlaybackEngine) {
     val target = spec.bounds
     // Black fades in behind the picture as it grows to fill its place.
     val fill = if (target.width <= 0f) 1f else (b.width / target.width).coerceIn(0f, 1f)
+    // Vivate: a small picture (the guide's or channel list's preview) always shows the whole picture, never the
+    // zoomed or stretched full-screen mode, so it looks the same as full screen, only smaller.
+    var hostWidth by androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    val small = hostWidth > 0f && b.width < hostWidth * 0.9f
     Box(
-        Modifier.fillMaxSize().drawBehind {
+        Modifier.fillMaxSize().onSizeChanged { hostWidth = it.width.toFloat() }.drawBehind {
             drawRect(Color.Black.copy(alpha = fill), topLeft = target.topLeft, size = target.size)
             drawRect(Color.Black, topLeft = b.topLeft, size = b.size)
         },
     ) {
         // Tiviate Mod: the video layer fills the screen and never changes size; only the picture moves.
         VideoSurface(
-            engine, spec.mode, spec.zoomPercent, playback.videoWidth, playback.videoHeight, b,
+            engine, if (small) app.tiviate.data.DisplayMode.FIT else spec.mode, if (small) 100 else spec.zoomPercent, playback.videoWidth, playback.videoHeight, b,
             Modifier.fillMaxSize(),
             blackOnSwitch = spec.blackOnSwitch,
         )
