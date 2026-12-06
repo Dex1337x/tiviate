@@ -114,13 +114,17 @@ jobs:
             release-assets/Tiviate-Desktop-x86_64.flatpak
             release-assets/tiviate-desktop.dmg
           body: |
-            Experimental desktop preview. Not feature-equivalent to Android.
+            Experimental desktop preview. It is not feature-equivalent to Android.
 
             Included:
-            - Windows x64 installer
-            - Windows x64 portable ZIP
-            - Linux x86_64 Flatpak bundle
-            - macOS DMG for macOS 12+
-            - M3U/M3U8 import, channel list, basic stream playback
+            - Windows x64 installer and portable ZIP
+            - Linux x86_64 Flatpak
+            - macOS DMG (macOS 12+)
+            - M3U/M3U8 playlists from a local file or HTTP(S) URL
+            - Channel search and playlist-group filtering
+            - Favorites and recently played channels, saved on this computer
+            - Single-click channel playback
 
-            Current preview uses Qt Multimedia as a temporary playback baseline. Embedded libVLC, full Tiviate features, Android-compatible backup/restore, and Windows 7/8.1 validation remain outstanding. Please test with non-sensitive sample playlists and report issues on the repository.
+            Requirements: Windows 10 version 1809 or newer, macOS 12 or newer, or 64-bit x86 Linux with Flatpak.
+
+            Not included yet: Xtream/Stalker, XMLTV/EPG, movies and series, recording, VPN, backups, or Android settings sync. Playback uses Qt Multimedia while the desktop port is developed. Windows 7/8.1, macOS versions before 12, and ARM Linux builds are not validated. Please test with non-sensitive sample playlists and report issues on the repository.
