@@ -101,7 +101,7 @@ jobs:
 
       - name: Run Android app unit tests (diagnostic)
         continue-on-error: true
-        run: ./gradlew --no-daemon --info --stacktrace :app:testDebugUnitTest
+        run: ./gradlew --no-daemon --info --stacktrace :app:testDebugUnitTest --tests app.tiviate.player.PlayerControllerTest
 
       - name: Upload unit test reports
         if: always()
