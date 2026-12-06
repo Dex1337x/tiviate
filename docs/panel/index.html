@@ -78,6 +78,7 @@ footer{color:var(--dim);font-size:12px;text-align:center;padding:20px}
 </main>
 <footer>Vivate, a fork of Tiviate by Amit Kumar (GPL-3.0). This page runs only in your browser.</footer>
 
+<script src="schema.js"></script>
 <script>
 const REPO = "Dex1337x/tiviate", BRANCH = "vivate-remote", API = "https://api.github.com/repos/" + REPO;
 const $ = id => document.getElementById(id);
@@ -292,12 +293,25 @@ function render(goTo) {
 
   // Settings + players
   const s = setup.settings, pl = setup.mod.players ||= {};
-  const input = (k, e, src) => e.t === "b" || typeof e === "boolean"
-    ? `<input type="checkbox" data-set="${k}" data-src="${src}" ${(e.v ?? e) ? "checked" : ""}>`
-    : `<input data-set="${k}" data-src="${src}" ${["i", "l", "f", "d"].includes(e.t) ? 'type="number" step="any"' : ""} value="${esc(e.t === "ss" ? (e.v || []).join(", ") : (e.v ?? e))}">`;
-  $("tab-settings").innerHTML = `<p class="hint">The box's settings by their inside names.</p><table>`
-    + Object.keys(s).sort().map(k => `<tr><td>${esc(k)}</td><td>${input(k, s[k], "s")}</td></tr>`).join("")
-    + `</table><p class="hint">Players</p><table>` + Object.keys(pl).sort().map(k => `<tr><td>${esc(k)}</td><td>${input(k, pl[k], "p")}</td></tr>`).join("") + `</table>`;
+  const PLAYER_OPTS = [["SAME", "Same as live TV"], ["MEDIA3", "Built-in (Media3)"], ["VLC", "VLC"], ["LITE", "Vivate Lite"]];
+  const playerInfo = k => k.startsWith("player_for_") ? { label: "Player for " + k.slice(11).toLowerCase(), options: PLAYER_OPTS }
+    : k.startsWith("vlc_hw_") ? { label: "VLC hardware decoding for " + k.slice(7).toLowerCase() } : { label: k };
+  const input = (k, e, src, info = {}) => {
+    const v = e.v ?? e;
+    if (info.options) {
+      const opts = info.options.some(o => String(o[0]) === String(v)) ? info.options : [[v, String(v)], ...info.options];
+      return `<select data-set="${k}" data-src="${src}">${opts.map(([val, lbl]) => `<option value="${esc(val)}" ${String(val) === String(v) ? "selected" : ""}>${esc(lbl ?? val)}</option>`).join("")}</select>`;
+    }
+    if (e.t === "b" || typeof e === "boolean") return `<input type="checkbox" data-set="${k}" data-src="${src}" ${v ? "checked" : ""}>`;
+    return `<input data-set="${k}" data-src="${src}" ${["i", "l", "f", "d"].includes(e.t) ? 'type="number" step="any"' : ""} value="${esc(e.t === "ss" ? (v || []).join(", ") : v)}">`;
+  };
+  const known = Object.keys(s).filter(k => SCHEMA[k]?.label || SCHEMA[k]?.options);
+  const rest = Object.keys(s).filter(k => !known.includes(k)).sort();
+  const name = k => SCHEMA[k]?.label || k.replace(/^mod_/, "").replace(/_/g, " ").replace(/^./, c => c.toUpperCase());
+  known.sort((a, b) => name(a).localeCompare(name(b)));
+  $("tab-settings").innerHTML = `<table>` + known.map(k => `<tr><td style="font-family:inherit;color:var(--text)">${esc(name(k))}</td><td>${input(k, s[k], "s", SCHEMA[k])}</td></tr>`).join("") + `</table>`
+    + `<p class="hint">Players</p><table>` + Object.keys(pl).sort().map(k => `<tr><td style="font-family:inherit;color:var(--text)">${esc(playerInfo(k).label)}</td><td>${input(k, pl[k], "p", playerInfo(k))}</td></tr>`).join("") + `</table>`
+    + `<details><summary class="hint">Other settings (inside names)</summary><table>` + rest.map(k => `<tr><td>${esc(k)}</td><td>${input(k, s[k], "s")}</td></tr>`).join("") + `</table></details>`;
 
   // Locks: what the box's own viewer can't see or change (applied with the next send).
   $("tab-locks").innerHTML = `<p class="hint">For a box you set up for someone else. These take effect when you send.</p>
@@ -341,6 +355,7 @@ function collect() {
   document.querySelectorAll("#editor [data-set]").forEach(el => {
     const k = el.dataset.set;
     if (el.dataset.src === "p") { const pl = setup.mod.players; pl[k] = el.type === "checkbox" ? el.checked : el.value; return; }
+    if (el.tagName === "SELECT" && ["i", "l", "f", "d"].includes(setup.settings[k].t)) { setup.settings[k].v = +el.value; return; }
     const e = setup.settings[k];
     if (e.t === "b") e.v = el.checked;
     else if (e.t === "i" || e.t === "l") e.v = Math.round(+el.value || 0);
