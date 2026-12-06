@@ -1,0 +1,87 @@
+name: Build Vivate Desktop
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["desktop/**", "core/**", ".github/workflows/build-desktop.yml"]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Bundle libVLC (VLC 3.0.21, LGPL)
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri "https://get.videolan.org/vlc/3.0.21/win64/vlc-3.0.21-win64.zip" -OutFile vlc.zip -MaximumRedirection 10
+          Expand-Archive vlc.zip -DestinationPath vlcx
+          $src = Get-ChildItem vlcx -Directory | Select-Object -First 1
+          $dst = "desktop/resources/windows/vlc"
+          New-Item -ItemType Directory -Force -Path $dst | Out-Null
+          Copy-Item "$($src.FullName)/libvlc.dll", "$($src.FullName)/libvlccore.dll" $dst
+          Copy-Item "$($src.FullName)/plugins" $dst -Recurse
+          Copy-Item "$($src.FullName)/COPYING.txt" "$dst/VLC-COPYING.txt"
+      - name: Build the Windows installers
+        shell: bash
+        env:
+          VIVATE_VERSION: 1.0.${{ github.run_number }}
+        run: ./gradlew --no-daemon -p desktop packageMsi packageExe
+      - uses: actions/upload-artifact@v5
+        with:
+          name: vivate-windows
+          path: |
+            desktop/build/compose/binaries/main/msi/*.msi
+            desktop/build/compose/binaries/main/exe/*.exe
+          if-no-files-found: error
+
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Packaging tools
+        run: sudo apt-get update && sudo apt-get install -y rpm fakeroot
+      - name: Build the Linux packages
+        env:
+          VIVATE_VERSION: 1.0.${{ github.run_number }}
+        run: ./gradlew --no-daemon -p desktop packageDeb packageRpm
+      - uses: actions/upload-artifact@v5
+        with:
+          name: vivate-linux
+          path: |
+            desktop/build/compose/binaries/main/deb/*.deb
+            desktop/build/compose/binaries/main/rpm/*.rpm
+          if-no-files-found: error
+
+  publish:
+    needs: [windows, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          path: out
+      - name: Publish the desktop release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          V=1.0.${{ github.run_number }}
+          mkdir files
+          cp out/vivate-windows/msi/*.msi files/Vivate-$V-windows-x64.msi
+          cp out/vivate-windows/exe/*.exe files/Vivate-$V-windows-x64-setup.exe
+          cp out/vivate-linux/deb/*.deb files/vivate_${V}_amd64.deb
+          cp out/vivate-linux/rpm/*.rpm files/vivate-$V.x86_64.rpm
+          gh release create "desktop-v$V" files/* -R "${{ github.repository }}" --latest=false --title "Vivate Desktop $V" \
+            --notes "Vivate for Windows 10/11 (installer: the .exe or .msi) and Linux (.deb for Ubuntu/Debian/Mint, .rpm for Fedora). On Linux install VLC too, e.g. sudo apt install vlc."
