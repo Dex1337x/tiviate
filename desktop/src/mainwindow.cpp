@@ -215,6 +215,7 @@ void MainWindow::applyFilters() {
     const int selectedGroup=groups_->currentRow();
     const QString group=selectedGroup>=3 && groups_->item(selectedGroup) ? groups_->item(selectedGroup)->text() : QString();
     for(int i=0;i<guide_->rowCount();++i){
+        if(i>=channels_.size()) { guide_->setRowHidden(i,true); continue; }
         const Channel &channel=channels_.at(i);
         const QString name=guide_->item(i,0)->text();
         const QString channelGroup=guide_->item(i,0)->data(Qt::UserRole).toString();
