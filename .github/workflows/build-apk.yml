@@ -17,7 +17,7 @@ jobs:
 
       - name: Apply the Tiviate Mod changes (tiviate-mod.patch)
         run: |
-          git apply --whitespace=nowarn tiviate-mod.patch
+          git apply --3way --whitespace=nowarn tiviate-mod.patch
           git --no-pager diff --stat
 
       - uses: actions/setup-java@v5
@@ -69,10 +69,6 @@ jobs:
           BASE=$(grep -oP 'versionName = "\K[0-9.]+' app/build.gradle.kts | head -1)
           VERSION="$BASE.${{ github.run_number }}"
           cp app/build/outputs/apk/release/*.apk tiviate-mod.apk
-          # keep only the newest build: remove older releases and their tags
-          for tag in $(gh release list --limit 100 --json tagName --jq '.[].tagName'); do
-            gh release delete "$tag" --yes --cleanup-tag || true
-          done
           gh release create "v$VERSION" tiviate-mod.apk --latest --title "Tiviate Mod $VERSION" \
             --notes "Built $(date -u '+%Y-%m-%d %H:%M UTC'). Install: https://github.com/${{ github.repository }}/releases/latest/download/tiviate-mod.apk"
           echo "Version $VERSION - download: https://github.com/${{ github.repository }}/releases/latest/download/tiviate-mod.apk"
