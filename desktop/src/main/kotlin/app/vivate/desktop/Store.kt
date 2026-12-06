@@ -16,15 +16,36 @@ data class Source(
     val userAgent: String = "",
 )
 
-/** Everything the app keeps between runs. */
+/** Everything the app keeps between runs (the PC's own settings; the Android names where they match). */
 data class Config(
     val sources: List<Source> = emptyList(),
     val activeId: String? = null,
     val favorites: List<String> = emptyList(), // "<sourceId>|<channel key>"
+    val recent: List<String> = emptyList(),
     val lastChannel: String? = null,
     val lastGroup: String? = null,
     val volume: Int = 100,
+    // Appearance
     val accent: Long = 0xFF2F80FF,
+    val logoStyle: String = "ROUNDED", // ROUNDED, SQUARE, CIRCLE
+    val bigLogos: Boolean = false,
+    val logoFolder: String? = null,
+    val guideLogosFirst: Boolean = false,
+    val clock24: Boolean = true,
+    val showNumbers: Boolean = true,
+    val numberEachGroup: Boolean = false,
+    val hiddenGroups: List<String> = emptyList(), // "<sourceId>|<group>"
+    // Playback
+    val bufferMs: Int = 1500,
+    val hardwareDecoding: Boolean = true,
+    val playLastOnStart: Boolean = true,
+    val startFullscreen: Boolean = false,
+    val deinterlace: Boolean = true,
+    val zapBannerSec: Int = 4,
+    // Guide
+    val guideHours: Int = 3,
+    val loadGuide: Boolean = true,
+    val loadMovies: Boolean = true,
 )
 
 /** The settings file: %APPDATA%\Vivate on Windows, ~/.config/vivate on Linux. */

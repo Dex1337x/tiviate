@@ -1,0 +1,202 @@
+package app.vivate.desktop
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * The TV guide: channels down the side, programmes along a timeline from half an hour ago. One horizontal scroll
+ * moves every row together; a click on a programme plays its channel.
+ */
+@Composable
+fun GuideGrid(app: AppState, modifier: Modifier) {
+    val now = app.minute
+    val list = app.shown
+    val hours = app.config.guideHours.coerceIn(2, 6)
+    val start = now - (now % 1_800_000L) // the half hour we're in
+    val end = start + 24 * 3_600_000L
+    val pxPerMin = 6f
+    val hScroll = rememberScrollState()
+    val channelW = 230.dp
+    Column(modifier) {
+        // Time ruler
+        Row(Modifier.fillMaxWidth().height(28.dp)) {
+            Spacer(Modifier.width(channelW))
+            Row(Modifier.weight(1f).horizontalScroll(hScroll)) {
+                var t = start
+                while (t < end) {
+                    Text(clock(app, t), Modifier.width((30 * pxPerMin).dp), style = TextStyle(color = C.TextSecondary, fontSize = 13.sp))
+                    t += 1_800_000L
+                }
+            }
+        }
+        if (list.isEmpty()) Text("No channels here.", Modifier.padding(16.dp), style = TextStyle(color = C.TextSecondary, fontSize = 16.sp))
+        LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            itemsIndexed(list, key = { i, c -> "${c.key}#$i" }) { i, c ->
+                Row(Modifier.fillMaxWidth().height(54.dp)) {
+                    Row(
+                        Modifier.width(channelW).fillMaxHeight().clip(C.small).background(if (c == app.current) C.Selected else C.Surface)
+                            .clickable { app.selected = i; app.play(c) }.padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (app.config.showNumbers) Text("${app.numberOf(c, i)}", Modifier.width(42.dp), style = TextStyle(color = C.TextSecondary, fontSize = 14.sp))
+                        Logo(app, c, 56, 36)
+                        Spacer(Modifier.width(8.dp))
+                        Text(c.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(color = if (c == app.current) C.Accent else C.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold))
+                    }
+                    Spacer(Modifier.width(3.dp))
+                    val progs = remember(c.key, app.guide, start) { app.programmes(c).filter { it.stop > start && it.start < end } }
+                    Row(Modifier.weight(1f).fillMaxHeight().horizontalScroll(hScroll)) {
+                        if (progs.isEmpty()) {
+                            Box(Modifier.width((hours * 60 * pxPerMin).dp).fillMaxHeight().clip(C.small).background(C.Surface).clickable { app.play(c) }.padding(horizontal = 10.dp), contentAlignment = Alignment.CenterStart) {
+                                Text("No guide information", style = TextStyle(color = C.TextSecondary, fontSize = 13.sp))
+                            }
+                        } else {
+                            var cursor = start
+                            progs.forEach { p ->
+                                val from = maxOf(p.start, cursor)
+                                if (from > cursor) Spacer(Modifier.width(((from - cursor) / 60_000f * pxPerMin).dp))
+                                val w = ((p.stop - from) / 60_000f * pxPerMin).coerceAtLeast(2f)
+                                val onAir = now in p.start until p.stop
+                                Box(
+                                    Modifier.width(w.dp).fillMaxHeight().padding(end = 2.dp).clip(C.small)
+                                        .background(if (onAir) C.Raised else C.Surface).clickable { app.selected = i; app.play(c) }.padding(horizontal = 8.dp),
+                                    contentAlignment = Alignment.CenterStart,
+                                ) {
+                                    Text(p.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(color = if (onAir) C.Text else C.TextSecondary, fontSize = 13.sp, fontWeight = if (onAir) FontWeight.SemiBold else FontWeight.Normal))
+                                }
+                                cursor = p.stop
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Films or series: a poster grid for the category picked in the rail; a series opens its episodes. */
+@Composable
+fun VodScreen(app: AppState, series: Boolean) {
+    var query by remember(series) { mutableStateOf("") }
+    var open by remember(series) { mutableStateOf<Vod?>(null) }
+    val all = if (series) app.series else app.movies
+    val list = remember(all, vodGroup, query) {
+        val q = AppState.fold(query.trim())
+        all.filter { (vodGroup == null || it.group == vodGroup) && (q.isEmpty() || AppState.fold(it.name).contains(q)) }
+    }
+    val o = open
+    if (o != null) { Details(app, o) { open = null }; return }
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(vodGroup ?: if (series) "All series" else "All movies", Modifier.weight(1f), style = TextStyle(color = C.Accent, fontSize = 20.sp, fontWeight = FontWeight.SemiBold))
+            Row(Modifier.width(300.dp).background(C.Surface, C.small).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Search, null, tint = C.TextSecondary, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Box(Modifier.weight(1f)) {
+                    if (query.isEmpty()) Text("Search", style = TextStyle(color = C.TextSecondary, fontSize = 14.sp))
+                    BasicTextField(query, { query = it }, singleLine = true, textStyle = TextStyle(color = C.Text, fontSize = 14.sp), cursorBrush = SolidColor(C.Accent), modifier = Modifier.fillMaxWidth())
+                }
+            }
+        }
+        LazyVerticalGrid(GridCells.Adaptive(150.dp), Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(list, key = { it.id }) { v ->
+                Column(Modifier.clip(C.small).clickable { if (v.series || v.url == null) open = v else open = v }) {
+                    Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(C.small).background(C.Raised), contentAlignment = Alignment.Center) {
+                        val img = rememberImage(v.poster, 300)
+                        if (img != null) Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        else Text(v.name.take(2).uppercase(), style = TextStyle(color = C.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold))
+                    }
+                    Text(v.name, Modifier.padding(top = 6.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(color = C.Text, fontSize = 13.sp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Details(app: AppState, v: Vod, onBack: () -> Unit) {
+    var episodes by remember(v.id) { mutableStateOf<List<Episode>?>(null) }
+    var plot by remember(v.id) { mutableStateOf(v.plot) }
+    LaunchedEffect(v.id) {
+        val s = app.active ?: return@LaunchedEffect
+        if (v.series) episodes = withContext(Dispatchers.IO) { runCatching { Loader.episodes(s, v.id) }.getOrDefault(emptyList()) }
+        else withContext(Dispatchers.IO) { Loader.movieInfo(s, v.id) }?.plot?.let { plot = it }
+    }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(Modifier.clip(C.small).clickable(onClick = onBack).padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.ArrowBack, null, tint = C.TextSecondary)
+            Spacer(Modifier.width(6.dp))
+            Text("Back", style = TextStyle(color = C.TextSecondary, fontSize = 15.sp))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            Box(Modifier.width(200.dp).aspectRatio(2f / 3f).clip(C.shape).background(C.Raised)) {
+                val img = rememberImage(v.poster, 400)
+                if (img != null) Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(v.name, style = TextStyle(color = C.Text, fontSize = 28.sp, fontWeight = FontWeight.Bold))
+                Text(listOfNotNull(v.year, v.rating?.let { "★ $it" }, v.group).joinToString("  ·  "), style = TextStyle(color = C.TextSecondary, fontSize = 15.sp))
+                plot?.let { Text(it, maxLines = 6, overflow = TextOverflow.Ellipsis, style = TextStyle(color = C.TextSecondary, fontSize = 15.sp, lineHeight = 21.sp)) }
+                if (!v.series && v.url != null) Button("▶  Play", primary = true) { app.playUrl(v.name, v.url) }
+            }
+        }
+        if (v.series) {
+            val eps = episodes
+            when {
+                eps == null -> Text("Loading episodes…", style = TextStyle(color = C.TextSecondary, fontSize = 15.sp))
+                eps.isEmpty() -> Text("No episodes found.", style = TextStyle(color = C.TextSecondary, fontSize = 15.sp))
+                else -> {
+                    val seasons = eps.map { it.season }.distinct()
+                    var season by remember(v.id) { mutableStateOf(seasons.first()) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        seasons.forEach { s ->
+                            Text("Season $s", Modifier.clip(C.small).background(if (s == season) C.Accent else C.Surface).clickable { season = s }.padding(horizontal = 14.dp, vertical = 8.dp),
+                                style = TextStyle(color = if (s == season) Color.White else C.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold))
+                        }
+                    }
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        items(eps.filter { it.season == season }) { e ->
+                            Row(Modifier.fillMaxWidth().clip(C.small).background(C.Surface).clickable { app.playUrl("${v.name} S${e.season}E${e.number}", e.url) }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("${e.number}", Modifier.width(40.dp), style = TextStyle(color = C.Accent, fontSize = 16.sp, fontWeight = FontWeight.Bold))
+                                Column(Modifier.weight(1f)) {
+                                    Text(e.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold))
+                                    e.plot?.let { Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(color = C.TextSecondary, fontSize = 13.sp)) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -43,20 +43,26 @@ object Player {
 
     val available get() = component != null
 
-    fun play(c: Channel) {
+    fun play(url: String, userAgent: String?, referrer: String?, cfg: Config) {
         val mp = component?.mediaPlayer() ?: return
         _state.value = PlayState(buffering = true)
         val options = buildList {
-            add(":network-caching=1500")
-            add(":http-user-agent=${c.userAgent ?: Loader.UA}")
-            c.referrer?.let { add(":http-referrer=$it") }
+            add(":network-caching=${cfg.bufferMs}")
+            add(":live-caching=${cfg.bufferMs}")
+            add(":http-user-agent=${userAgent ?: Loader.UA}")
+            referrer?.let { add(":http-referrer=$it") }
+            add(if (cfg.hardwareDecoding) ":avcodec-hw=any" else ":avcodec-hw=none")
+            if (cfg.deinterlace) { add(":deinterlace=-1"); add(":deinterlace-mode=yadif") }
+            add(":http-reconnect")
         }
-        mp.media().play(c.url, *options.toTypedArray())
+        mp.media().play(url, *options.toTypedArray())
     }
 
     fun stop() { component?.mediaPlayer()?.controls()?.stop() }
 
     fun togglePause() { component?.mediaPlayer()?.controls()?.pause() }
+
+    fun toggleMute() { component?.mediaPlayer()?.audio()?.mute() }
 
     fun setVolume(v: Int) { component?.mediaPlayer()?.audio()?.setVolume(v.coerceIn(0, 200)) }
 

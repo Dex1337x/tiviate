@@ -13,6 +13,9 @@ import kotlinx.coroutines.withContext
 
 const val FAVORITES = "\u0001favorites"
 const val ALL = "\u0001all"
+const val RECENT = "\u0001recent"
+
+enum class Screen { LIVE, GUIDE, MOVIES, SERIES }
 
 /** The whole app's state: sources, channels, guide, what plays and what the screen shows. */
 class AppState(private val scope: CoroutineScope) {
@@ -20,62 +23,109 @@ class AppState(private val scope: CoroutineScope) {
         private set
     var channels by mutableStateOf<List<Channel>>(emptyList())
         private set
-    var guide by mutableStateOf<Map<String, List<Programme>>>(emptyMap())
+    var guide by mutableStateOf(Guide(emptyMap(), emptyMap()))
         private set
     var loading by mutableStateOf(false)
         private set
     var error by mutableStateOf<String?>(null)
+    var screen by mutableStateOf(Screen.LIVE)
     var group by mutableStateOf(config.lastGroup ?: ALL)
     var current by mutableStateOf<Channel?>(null)
         private set
+    var playingVod by mutableStateOf<String?>(null)
     var selected by mutableStateOf(0)
     var fullscreen by mutableStateOf(false)
     var showSettings by mutableStateOf(config.sources.isEmpty())
     var search by mutableStateOf("")
     var typedNumber by mutableStateOf("")
         private set
+    var banner by mutableStateOf(0L) // when the zap banner was last asked for
+    /** The time the lists show (now/next and progress), moved on twice a minute: one redraw, not one per row. */
+    var minute by mutableStateOf(System.currentTimeMillis())
+        private set
+    var logoVersion by mutableStateOf(0)
+        private set
+
+    var movies by mutableStateOf<List<Vod>>(emptyList())
+        private set
+    var series by mutableStateOf<List<Vod>>(emptyList())
+        private set
+
+    init {
+        LogoFolder.index(config.logoFolder)
+        scope.launch { while (true) { delay(30_000); minute = System.currentTimeMillis() } }
+    }
 
     val active: Source? get() = config.sources.firstOrNull { it.id == config.activeId } ?: config.sources.firstOrNull()
 
+    private val favoriteSet by derivedStateOf { config.favorites.toHashSet() }
+    private val hiddenSet by derivedStateOf { config.hiddenGroups.toHashSet() }
+    private val byKey by derivedStateOf { channels.associateBy { it.key } }
+
+    /** Groups in playlist order with their sizes (hidden ones left out). */
     val groups by derivedStateOf {
-        channels.groupBy { it.group }.map { (g, list) -> g to list.size }
+        val src = active?.id
+        channels.groupBy { it.group }.filterKeys { "$src|$it" !in hiddenSet }.map { (g, list) -> g to list.size }
     }
+    val allGroups by derivedStateOf { channels.map { it.group }.distinct() }
+
+    val favoriteCount by derivedStateOf { val src = active?.id; config.favorites.count { it.startsWith("$src|") } }
 
     val shown by derivedStateOf {
         val src = active?.id
-        val base = when (group) {
-            ALL -> channels
-            FAVORITES -> channels.filter { "$src|${it.key}" in config.favorites }
-            else -> channels.filter { it.group == group }
-        }
         val q = search.trim()
-        if (q.isEmpty()) base else {
+        if (q.isNotEmpty()) {
             val words = fold(q).split(' ').filter { it.isNotEmpty() }
-            base.filter { c -> val n = fold(c.name); words.all { it in n } }
+            return@derivedStateOf channels.filter { c -> val n = fold(c.name); words.all { it in n } }
+        }
+        val visible = if (hiddenSet.isEmpty()) channels else channels.filter { "$src|${it.group}" !in hiddenSet }
+        when (group) {
+            ALL -> visible
+            FAVORITES -> config.favorites.mapNotNull { f -> if (!f.startsWith("$src|")) null else byKey[f.substringAfter('|')] }
+            RECENT -> config.recent.mapNotNull { f -> if (!f.startsWith("$src|")) null else byKey[f.substringAfter('|')] }
+            else -> visible.filter { it.group == group }
         }
     }
+
+    /** The number shown for a channel: its own, or its place in the group when "Number every group from 1" is on. */
+    fun numberOf(c: Channel, index: Int): Int = if (config.numberEachGroup && group != ALL && search.isBlank()) index + 1 else c.number
 
     fun update(transform: (Config) -> Config) {
         config = transform(config)
         Store.save(config)
     }
 
-    fun isFavorite(c: Channel) = "${active?.id}|${c.key}" in config.favorites
+    fun isFavorite(c: Channel) = "${active?.id}|${c.key}" in favoriteSet
 
     fun toggleFavorite(c: Channel) {
         val k = "${active?.id}|${c.key}"
         update { it.copy(favorites = if (k in it.favorites) it.favorites - k else it.favorites + k) }
     }
 
+    fun toggleHidden(g: String) {
+        val k = "${active?.id}|$g"
+        update { it.copy(hiddenGroups = if (k in it.hiddenGroups) it.hiddenGroups - k else it.hiddenGroups + k) }
+        if (group == g) group = ALL
+    }
+    fun isHidden(g: String) = "${active?.id}|$g" in hiddenSet
+
     fun pickGroup(g: String) {
         group = g
         selected = 0
+        search = ""
         update { it.copy(lastGroup = g) }
+    }
+
+    /** The logo to show: logos folder first, then (by choice) the guide's icon, then the playlist's. */
+    fun logoOf(c: Channel): String? {
+        LogoFolder.find(c)?.let { return it }
+        val guideIcon = c.epgId?.lowercase()?.let { guide.icons[it] }
+        return if (config.guideLogosFirst) guideIcon ?: c.logo else c.logo ?: guideIcon
     }
 
     private var loadJob: Job? = null
 
-    /** Loads the active source's channels, then its guide in the background. */
+    /** Loads the active source's channels, then its guide and films in the background. */
     fun reload() {
         val s = active ?: run { channels = emptyList(); return }
         loadJob?.cancel()
@@ -87,10 +137,18 @@ class AppState(private val scope: CoroutineScope) {
             result.onFailure { error = "Couldn't load ${s.name}: ${it.message ?: it.javaClass.simpleName}" }
             val list = result.getOrDefault(emptyList())
             channels = list
-            if (group != ALL && group != FAVORITES && list.none { it.group == group }) group = ALL
+            if (group !in setOf(ALL, FAVORITES, RECENT) && list.none { it.group == group }) group = ALL
             val last = config.lastChannel?.let { k -> list.firstOrNull { "${s.id}|${it.key}" == k } }
-            if (last != null && current == null) { play(last); selected = shown.indexOf(last).coerceAtLeast(0) }
-            loadGuide(s, list)
+            if (last != null && current == null && config.playLastOnStart) {
+                play(last)
+                selected = shown.indexOf(last).coerceAtLeast(0)
+                if (config.startFullscreen) fullscreen = true
+            }
+            if (config.loadGuide) loadGuide(s, list)
+            if (config.loadMovies && s.kind == "xtream") {
+                launch { val m = withContext(Dispatchers.IO) { runCatching { Loader.vod(s, false) }.getOrDefault(emptyList()) }; if (active?.id == s.id) movies = m }
+                launch { val m = withContext(Dispatchers.IO) { runCatching { Loader.vod(s, true) }.getOrDefault(emptyList()) }; if (active?.id == s.id) series = m }
+            } else { movies = emptyList(); series = emptyList() }
         }
     }
 
@@ -104,18 +162,38 @@ class AppState(private val scope: CoroutineScope) {
         }
     }
 
-    fun programmes(c: Channel): List<Programme> = c.epgId?.lowercase()?.let { guide[it] }.orEmpty()
+    fun programmes(c: Channel): List<Programme> = c.epgId?.lowercase()?.let { guide.programmes[it] }.orEmpty()
 
     fun nowNext(c: Channel, now: Long): Pair<Programme?, Programme?> {
         val list = programmes(c)
-        val i = list.indexOfFirst { it.start <= now && now < it.stop }
-        return if (i < 0) null to list.firstOrNull { it.start > now } else list[i] to list.getOrNull(i + 1)
+        if (list.isEmpty()) return null to null
+        // Binary search: a guide holds hundreds of programmes per channel.
+        var lo = 0; var hi = list.size - 1; var i = -1
+        while (lo <= hi) {
+            val mid = (lo + hi) ushr 1
+            val p = list[mid]
+            when {
+                now < p.start -> hi = mid - 1
+                now >= p.stop -> lo = mid + 1
+                else -> { i = mid; break }
+            }
+        }
+        return if (i < 0) null to list.getOrNull(lo) else list[i] to list.getOrNull(i + 1)
     }
 
     fun play(c: Channel) {
         current = c
-        Player.play(c)
-        update { it.copy(lastChannel = "${active?.id}|${c.key}") }
+        playingVod = null
+        Player.play(c.url, c.userAgent, c.referrer, config)
+        banner = System.currentTimeMillis()
+        val k = "${active?.id}|${c.key}"
+        update { it.copy(lastChannel = k, recent = (listOf(k) + it.recent.filter { r -> r != k }).take(30)) }
+    }
+
+    fun playUrl(title: String, url: String) {
+        playingVod = title
+        Player.play(url, null, null, config)
+        fullscreen = true
     }
 
     /** Next or previous channel in the list on screen, going round at the ends. */
@@ -126,6 +204,13 @@ class AppState(private val scope: CoroutineScope) {
         val next = if (i < 0) 0 else (i + if (forward) 1 else -1).mod(list.size)
         selected = next
         play(list[next])
+    }
+
+    /** Back to the channel watched before this one. */
+    fun previous() {
+        val src = active?.id ?: return
+        val prev = config.recent.drop(1).firstOrNull { it.startsWith("$src|") }?.let { byKey[it.substringAfter('|')] } ?: return
+        play(prev)
     }
 
     fun move(delta: Int) {
@@ -149,7 +234,9 @@ class AppState(private val scope: CoroutineScope) {
             delay(1_300)
             val n = typedNumber.toIntOrNull()
             typedNumber = ""
-            val c = channels.firstOrNull { it.number == n } ?: return@launch
+            if (n == null) return@launch
+            val inGroup = if (config.numberEachGroup && group != ALL) shown.getOrNull(n - 1) else null
+            val c = inGroup ?: channels.firstOrNull { it.number == n } ?: return@launch
             if (c !in shown) { group = ALL; search = "" }
             selected = shown.indexOf(c).coerceAtLeast(0)
             play(c)
@@ -160,7 +247,7 @@ class AppState(private val scope: CoroutineScope) {
         if (id == active?.id) return
         Player.stop()
         current = null
-        guide = emptyMap()
+        guide = Guide(emptyMap(), emptyMap())
         group = ALL
         selected = 0
         update { it.copy(activeId = id, lastGroup = ALL) }
@@ -170,9 +257,23 @@ class AppState(private val scope: CoroutineScope) {
     fun addSource(s: Source) {
         update { it.copy(sources = it.sources + s, activeId = s.id) }
         current = null
-        guide = emptyMap()
+        guide = Guide(emptyMap(), emptyMap())
         group = ALL
         reload()
+    }
+
+    fun removeSource(id: String) {
+        val wasActive = active?.id == id
+        update { c -> c.copy(sources = c.sources.filter { it.id != id }, favorites = c.favorites.filterNot { it.startsWith("$id|") }, activeId = if (c.activeId == id) null else c.activeId) }
+        if (wasActive) { Player.stop(); current = null; guide = Guide(emptyMap(), emptyMap()); reload() }
+    }
+
+    fun setLogoFolder(path: String?) {
+        update { it.copy(logoFolder = path) }
+        scope.launch {
+            withContext(Dispatchers.IO) { LogoFolder.index(path) }
+            logoVersion++
+        }
     }
 
     /** Adds the playlists and favourites of a backup (Android or PC); returns a message for the viewer. */
@@ -185,14 +286,8 @@ class AppState(private val scope: CoroutineScope) {
 
     fun backup(file: java.io.File): String = runCatching { Backup.export(config, file); "Saved to ${file.name}" }.getOrElse { it.message ?: "Couldn't save" }
 
-    fun removeSource(id: String) {
-        val wasActive = active?.id == id
-        update { c -> c.copy(sources = c.sources.filter { it.id != id }, favorites = c.favorites.filterNot { it.startsWith("$id|") }, activeId = if (c.activeId == id) null else c.activeId) }
-        if (wasActive) { Player.stop(); current = null; guide = emptyMap(); reload() }
-    }
-
     companion object {
-        fun fold(s: String): String = java.text.Normalizer.normalize(s.lowercase().replace('ł', 'l'), java.text.Normalizer.Form.NFD)
-            .replace(Regex("\\p{M}+"), "")
+        private val marks = Regex("\\p{M}+")
+        fun fold(s: String): String = java.text.Normalizer.normalize(s.lowercase().replace('ł', 'l'), java.text.Normalizer.Form.NFD).replace(marks, "")
     }
 }

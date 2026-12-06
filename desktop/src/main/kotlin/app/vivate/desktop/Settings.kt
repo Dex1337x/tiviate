@@ -4,13 +4,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -35,44 +33,166 @@ import java.awt.FileDialog
 import java.awt.Frame
 import java.util.UUID
 
-/** Settings in its own window (the video surface would cover anything drawn over the main window). */
+/** Settings in its own window (it stays clear of the video), in tabs like the Android app's sections. */
 @Composable
 fun SettingsWindow(app: AppState) {
     DialogWindow(
         onCloseRequest = { app.showSettings = false },
-        state = rememberDialogState(size = DpSize(780.dp, 820.dp)),
+        state = rememberDialogState(size = DpSize(900.dp, 760.dp)),
         title = "Vivate settings",
     ) {
-        Column(Modifier.fillMaxSize().background(C.Background).verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text("Playlists", style = TextStyle(color = C.Accent, fontSize = 22.sp, fontWeight = FontWeight.Bold))
-            if (app.config.sources.isEmpty()) Text("No playlists yet. Add one below.", style = TextStyle(color = C.TextSecondary, fontSize = 15.sp))
-            LazyColumn(Modifier.heightIn(max = 220.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(app.config.sources, key = { it.id }) { s ->
-                    val active = s.id == app.active?.id
-                    Row(
-                        Modifier.fillMaxWidth().clip(C.small).background(if (active) C.Selected else C.Surface)
-                            .clickable { app.setActive(s.id) }.padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.Rounded.CheckCircle, null, tint = if (active) C.Accent else C.Raised, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(s.name, style = TextStyle(color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold))
-                            Text(when (s.kind) { "xtream" -> "Xtream Codes"; "file" -> "M3U file"; else -> "M3U link" }, style = TextStyle(color = C.TextSecondary, fontSize = 13.sp))
-                        }
-                        Icon(Icons.Rounded.Delete, "Remove", tint = C.TextSecondary, modifier = Modifier.size(22.dp).clickable { app.removeSource(s.id) })
-                    }
+        var tab by remember { mutableStateOf(if (app.config.sources.isEmpty()) 0 else 0) }
+        val tabs = listOf("Playlists", "Appearance", "Playback", "Channels", "Backup", "About")
+        Row(Modifier.fillMaxSize().background(C.Background)) {
+            Column(Modifier.width(200.dp).fillMaxHeight().background(C.Surface).padding(vertical = 16.dp)) {
+                tabs.forEachIndexed { i, label ->
+                    RailRow(
+                        when (i) { 0 -> Icons.Rounded.PlaylistPlay; 1 -> Icons.Rounded.Palette; 2 -> Icons.Rounded.PlayCircle; 3 -> Icons.Rounded.LiveTv; 4 -> Icons.Rounded.Backup; else -> Icons.Rounded.Info },
+                        label, null, tab == i,
+                    ) { tab = i }
                 }
             }
-            AddPlaylist(app)
-            BackupRow(app)
-            Spacer(Modifier.height(8.dp))
-            Text("Keys: ↑ ↓ move or change channel · Enter play / fullscreen · F fullscreen · Esc back · Space pause · digits pick a channel number · + − volume",
-                style = TextStyle(color = C.TextSecondary, fontSize = 13.sp))
-            Text("Vivate by Dex1337x · Based on Tiviate by Amit Kumar (github.com/Amitk2108), GNU GPL v3.0 · Video by VLC (LGPL)",
-                style = TextStyle(color = C.TextSecondary, fontSize = 12.sp))
+            Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                when (tab) {
+                    0 -> PlaylistsTab(app)
+                    1 -> AppearanceTab(app)
+                    2 -> PlaybackTab(app)
+                    3 -> ChannelsTab(app)
+                    4 -> BackupRow(app)
+                    else -> AboutTab()
+                }
+            }
         }
     }
+}
+
+@Composable
+private fun Heading(text: String) = Text(text, style = TextStyle(color = C.Accent, fontSize = 20.sp, fontWeight = FontWeight.Bold))
+
+@Composable
+private fun Caption(text: String) = Text(text, style = TextStyle(color = C.TextSecondary, fontSize = 13.sp))
+
+@Composable
+private fun Toggle(label: String, on: Boolean, onChange: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(C.small).background(C.Surface).clickable(onClick = onChange).padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), style = TextStyle(color = C.Text, fontSize = 15.sp))
+        Box(Modifier.size(width = 40.dp, height = 22.dp).clip(RoundedCornerShape(11.dp)).background(if (on) C.Accent else C.Raised), contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart) {
+            Box(Modifier.padding(3.dp).size(16.dp).clip(RoundedCornerShape(8.dp)).background(Color.White))
+        }
+    }
+}
+
+@Composable
+private fun Choice(label: String, value: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(C.small).background(C.Surface).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), style = TextStyle(color = C.Text, fontSize = 15.sp))
+        Text(value, style = TextStyle(color = C.Accent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold))
+    }
+}
+
+private fun <T> List<T>.after(v: T): T = this[(indexOf(v).coerceAtLeast(0) + 1) % size]
+
+@Composable
+private fun PlaylistsTab(app: AppState) {
+    Heading("Playlists")
+    if (app.config.sources.isEmpty()) Caption("No playlists yet. Add one below, or restore a backup from the phone or TV in Backup.")
+    app.config.sources.forEach { s ->
+        val active = s.id == app.active?.id
+        Row(
+            Modifier.fillMaxWidth().clip(C.small).background(if (active) C.Selected else C.Surface)
+                .clickable { app.setActive(s.id) }.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Rounded.CheckCircle, null, tint = if (active) C.Accent else C.Raised, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(s.name, style = TextStyle(color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold))
+                Text(when (s.kind) { "xtream" -> "Xtream Codes"; "file" -> "M3U file"; else -> "M3U link" }, style = TextStyle(color = C.TextSecondary, fontSize = 13.sp))
+            }
+            Icon(Icons.Rounded.Refresh, "Update", tint = C.TextSecondary, modifier = Modifier.padding(end = 12.dp).size(22.dp).clickable { app.setActive(s.id); app.reload() })
+            Icon(Icons.Rounded.Delete, "Remove", tint = C.TextSecondary, modifier = Modifier.size(22.dp).clickable { app.removeSource(s.id) })
+        }
+    }
+    AddPlaylist(app)
+}
+
+@Composable
+private fun AppearanceTab(app: AppState) {
+    val c = app.config
+    Heading("Appearance")
+    Text("Accent colour", style = TextStyle(color = C.Text, fontSize = 15.sp))
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        listOf(0xFF2F80FF, 0xFF00B8D4, 0xFF7C4DFF, 0xFF00C853, 0xFFFF6D00, 0xFFFF4081, 0xFFFFC23D, 0xFFE53935).forEach { col ->
+            Box(Modifier.size(34.dp).clip(RoundedCornerShape(17.dp)).background(Color(col.toInt())).clickable { app.update { it.copy(accent = col) } }, contentAlignment = Alignment.Center) {
+                if (c.accent == col) Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(18.dp))
+            }
+        }
+    }
+    Choice("Logo shape", mapOf("ROUNDED" to "Rounded", "SQUARE" to "Square", "CIRCLE" to "Circle")[c.logoStyle] ?: "Rounded") {
+        app.update { it.copy(logoStyle = listOf("ROUNDED", "SQUARE", "CIRCLE").after(it.logoStyle)) }
+    }
+    Toggle("Bigger logos", c.bigLogos) { app.update { it.copy(bigLogos = !it.bigLogos) } }
+    Toggle("Guide logos before the playlist's", c.guideLogosFirst) { app.update { it.copy(guideLogosFirst = !it.guideLogosFirst) } }
+    Text("Logos folder (picons)", style = TextStyle(color = C.Text, fontSize = 15.sp))
+    Caption("Pictures named like a channel (\"BBC One.png\", \"tvp1.png\") replace its logo. Subfolders are read too.")
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Button(if (c.logoFolder == null) "Choose a folder…" else "Change folder…") {
+            val chooser = javax.swing.JFileChooser().apply { fileSelectionMode = javax.swing.JFileChooser.DIRECTORIES_ONLY; dialogTitle = "Choose the logos folder" }
+            if (chooser.showOpenDialog(null) == javax.swing.JFileChooser.APPROVE_OPTION) app.setLogoFolder(chooser.selectedFile.absolutePath)
+        }
+        if (c.logoFolder != null) Button("Stop using it") { app.setLogoFolder(null) }
+    }
+    c.logoFolder?.let { Caption("$it · ${LogoFolder.byName.size} pictures") }
+    Toggle("24-hour clock", c.clock24) { app.update { it.copy(clock24 = !it.clock24) } }
+    Choice("Channel banner shows for", "${c.zapBannerSec} s") { app.update { it.copy(zapBannerSec = listOf(3, 4, 6, 8).after(it.zapBannerSec)) } }
+    Choice("TV guide shows", "${c.guideHours} hours") { app.update { it.copy(guideHours = listOf(2, 3, 4, 6).after(it.guideHours)) } }
+}
+
+@Composable
+private fun PlaybackTab(app: AppState) {
+    val c = app.config
+    Heading("Playback")
+    Caption("Vivate plays through VLC with your graphics card's hardware decoder.")
+    Choice("Buffer", "${c.bufferMs / 1000.0} s") { app.update { it.copy(bufferMs = listOf(500, 1000, 1500, 3000, 5000, 8000).after(it.bufferMs)) } }
+    Caption("More buffer rides out a shaky connection; less starts channels faster.")
+    Toggle("Hardware decoding", c.hardwareDecoding) { app.update { it.copy(hardwareDecoding = !it.hardwareDecoding) } }
+    Toggle("Deinterlace (smoother 50i sport and news)", c.deinterlace) { app.update { it.copy(deinterlace = !it.deinterlace) } }
+    Toggle("Play the last channel when Vivate opens", c.playLastOnStart) { app.update { it.copy(playLastOnStart = !it.playLastOnStart) } }
+    Toggle("Open fullscreen", c.startFullscreen) { app.update { it.copy(startFullscreen = !it.startFullscreen) } }
+    Toggle("Load the TV guide", c.loadGuide) { app.update { it.copy(loadGuide = !it.loadGuide) } }
+    Toggle("Load movies and series (Xtream)", c.loadMovies) { app.update { it.copy(loadMovies = !it.loadMovies) } }
+    Caption("Changes to playback apply from the next channel.")
+}
+
+@Composable
+private fun ChannelsTab(app: AppState) {
+    val c = app.config
+    Heading("Channels")
+    Toggle("Show channel numbers", c.showNumbers) { app.update { it.copy(showNumbers = !it.showNumbers) } }
+    Toggle("Number every group from 1", c.numberEachGroup) { app.update { it.copy(numberEachGroup = !it.numberEachGroup) } }
+    Text("Groups", style = TextStyle(color = C.Text, fontSize = 15.sp))
+    Caption("Click a group to hide or show it in the list.")
+    app.allGroups.forEach { g ->
+        val hidden = app.isHidden(g)
+        Row(Modifier.fillMaxWidth().clip(C.small).background(C.Surface).clickable { app.toggleHidden(g) }.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(if (hidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, null, tint = if (hidden) C.TextSecondary else C.Accent, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(12.dp))
+            Text(g, style = TextStyle(color = if (hidden) C.TextSecondary else C.Text, fontSize = 15.sp))
+        }
+    }
+}
+
+@Composable
+private fun AboutTab() {
+    Heading("About")
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        VivateMark(56)
+        Spacer(Modifier.width(14.dp))
+        Text("Vivate " + (System.getProperty("jpackage.app-version") ?: "desktop"), style = TextStyle(color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold))
+    }
+    Caption("Keys: ↑ ↓ move or change channel · Enter play / fullscreen · F fullscreen · Esc back · Backspace previous channel · Space pause · M mute · I info · digits pick a channel number · + − volume")
+    Caption("Vivate by Dex1337x · github.com/Dex1337x")
+    Caption("Based on Tiviate by Amit Kumar (github.com/Amitk2108), GNU GPL v3.0 · Video by VLC (LGPL)")
 }
 
 @Composable
@@ -142,7 +262,7 @@ private fun AddPlaylist(app: AppState) {
 @Composable
 private fun BackupRow(app: AppState) {
     var message by remember { mutableStateOf<String?>(null) }
-    Text("Backup", style = TextStyle(color = C.Accent, fontSize = 18.sp, fontWeight = FontWeight.SemiBold))
+    Heading("Backup")
     Text("The same backup file works on the phone, TV and PC: playlists and favourites move across.", style = TextStyle(color = C.TextSecondary, fontSize = 13.sp))
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Button("Restore a backup…", primary = app.config.sources.isEmpty()) {

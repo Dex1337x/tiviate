@@ -26,7 +26,13 @@ data class Channel(
     val epgId: String?,
     val userAgent: String?,
     val referrer: String?,
+    val tvgName: String? = null,
 )
+
+/** Films and series from an Xtream account. */
+data class Vod(val id: Long, val name: String, val poster: String?, val group: String, val url: String?, val series: Boolean, val plot: String? = null, val year: String? = null, val rating: String? = null)
+data class Episode(val title: String, val season: Int, val number: Int, val url: String, val plot: String?, val image: String?)
+data class Guide(val programmes: Map<String, List<Programme>>, val icons: Map<String, String>)
 
 data class Programme(val start: Long, val stop: Long, val title: String, val description: String?)
 
@@ -72,7 +78,7 @@ object Loader {
             out += Channel(
                 key = keys.keyFor(null, e.tvgId, e.name, e.groupTitle),
                 name = e.name, url = e.url, logo = e.tvgLogo, group = e.groupTitle ?: "Other",
-                number = e.tvgChno ?: n, epgId = e.tvgId ?: e.tvgName, userAgent = e.userAgent ?: s.userAgent.ifBlank { null }, referrer = e.referrer,
+                number = e.tvgChno ?: n, epgId = e.tvgId ?: e.tvgName, userAgent = e.userAgent ?: s.userAgent.ifBlank { null }, referrer = e.referrer, tvgName = e.tvgName,
             )
         }
         return out
@@ -106,22 +112,59 @@ object Loader {
         else -> null
     }
 
-    /** Programmes from 2 hours ago to 2 days ahead for the given guide ids (matched without case). */
-    fun guide(url: String, wanted: Set<String>): Map<String, List<Programme>> {
+    /** Programmes from 2 hours ago to 2 days ahead for the given guide ids (matched without case), and their icons. */
+    fun guide(url: String, wanted: Set<String>): Guide {
         val ids = wanted.map { it.lowercase() }.toHashSet()
         val out = HashMap<String, MutableList<Programme>>()
+        val icons = HashMap<String, String>()
         val now = System.currentTimeMillis()
         get(url).use { r ->
             check(r.isSuccessful) { "Guide answered HTTP ${r.code}" }
             val parser = XmltvParser({ org.kxml2.io.KXmlParser() }, now - 2 * 3_600_000L, now + 48 * 3_600_000L)
             parser.parse(Decompress.wrap(r.body.byteStream()), object : XmltvHandler {
-                override fun onChannel(c: XmltvChannel) {}
+                override fun onChannel(c: XmltvChannel) { c.iconUrl?.let { icons[c.id.lowercase()] = it } }
                 override fun wantsChannel(channelId: String) = channelId.lowercase() in ids
                 override fun onProgramme(p: XmltvProgramme) {
                     out.getOrPut(p.channelId.lowercase()) { ArrayList() } += Programme(p.startMs, p.stopMs, p.title, p.description)
                 }
             })
         }
-        return out.mapValues { (_, v) -> v.sortedBy { it.start } }
+        return Guide(out.mapValues { (_, v) -> v.sortedBy { it.start } }, icons)
     }
+
+    /** Films (or series) of an Xtream account, with their category names. */
+    fun vod(s: Source, series: Boolean): List<Vod> {
+        if (s.kind != "xtream") return emptyList()
+        val c = creds(s)
+        val cats = get(XtreamUrls.api(c, if (series) "get_series_categories" else "get_vod_categories")).use { r ->
+            if (!r.isSuccessful) return emptyList()
+            XtreamJson.categories(r.body.source()).associate { it.id to it.name }
+        }
+        val out = ArrayList<Vod>()
+        get(XtreamUrls.api(c, if (series) "get_series" else "get_vod_streams")).use { r ->
+            if (!r.isSuccessful) return emptyList()
+            if (series) app.tiviate.core.xtream.XtreamVodJson.series(r.body.source()) { v ->
+                out += Vod(v.seriesId, v.name, v.cover, cats[v.categoryId] ?: "Other", null, true, v.plot, v.year, v.rating)
+            } else app.tiviate.core.xtream.XtreamVodJson.movies(r.body.source()) { m ->
+                out += Vod(m.streamId, m.name, m.poster, cats[m.categoryId] ?: "Other", XtreamUrls.movie(c, m.streamId, m.extension), false, rating = m.rating)
+            }
+        }
+        return out
+    }
+
+    fun episodes(s: Source, seriesId: Long): List<Episode> {
+        val c = creds(s)
+        return get(XtreamUrls.api(c, "get_series_info") + "&series_id=$seriesId").use { r ->
+            if (!r.isSuccessful) return emptyList()
+            app.tiviate.core.xtream.XtreamVodJson.seriesInfo(r.body.source()).episodes.map { e ->
+                Episode(e.title, e.season, e.episode, XtreamUrls.episode(c, e.id, e.extension), e.plot, e.image)
+            }.sortedWith(compareBy({ it.season }, { it.number }))
+        }
+    }
+
+    fun movieInfo(s: Source, id: Long): app.tiviate.core.xtream.XtreamDetails? = runCatching {
+        get(XtreamUrls.api(creds(s), "get_vod_info") + "&vod_id=$id").use { r ->
+            if (!r.isSuccessful) null else app.tiviate.core.xtream.XtreamVodJson.movieDetails(r.body.source())
+        }
+    }.getOrNull()
 }
