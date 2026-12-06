@@ -22,7 +22,7 @@ jobs:
       - name: Bundle libVLC (VLC 3.0.21, LGPL)
         shell: pwsh
         run: |
-          Invoke-WebRequest -Uri "https://get.videolan.org/vlc/3.0.21/win64/vlc-3.0.21-win64.zip" -OutFile vlc.zip -MaximumRedirection 10
+          curl.exe -fL --retry 3 -o vlc.zip "https://download.videolan.org/pub/videolan/vlc/3.0.21/win64/vlc-3.0.21-win64.zip"
           Expand-Archive vlc.zip -DestinationPath vlcx
           $src = Get-ChildItem vlcx -Directory | Select-Object -First 1
           $dst = "desktop/resources/windows/vlc"
@@ -34,7 +34,7 @@ jobs:
         shell: bash
         env:
           VIVATE_VERSION: 1.0.${{ github.run_number }}
-        run: ./gradlew --no-daemon -p desktop packageMsi packageExe
+        run: bash ./gradlew --no-daemon -p desktop packageMsi packageExe
       - uses: actions/upload-artifact@v5
         with:
           name: vivate-windows
@@ -57,7 +57,7 @@ jobs:
       - name: Build the Linux packages
         env:
           VIVATE_VERSION: 1.0.${{ github.run_number }}
-        run: ./gradlew --no-daemon -p desktop packageDeb packageRpm
+        run: bash ./gradlew --no-daemon -p desktop packageDeb packageRpm
       - uses: actions/upload-artifact@v5
         with:
           name: vivate-linux
