@@ -96,6 +96,8 @@ fun VodPlayerScreen(item: VodPlay) {
     var controls by remember { mutableStateOf(true) }
     var touchedAt by remember { mutableLongStateOf(0L) }
     var picker by remember { mutableStateOf<String?>(null) }
+    var pictureMode by remember { mutableStateOf<app.tiviate.data.DisplayMode?>(null) }
+    var pictureZoom by remember { mutableStateOf<Int?>(null) }
     val root = remember { FocusRequester() }
     val pause = remember { FocusRequester() }
     fun touched() { touchedAt = android.os.SystemClock.uptimeMillis() }
@@ -218,7 +220,8 @@ fun VodPlayerScreen(item: VodPlay) {
             .focusable()
             .pointerInput(Unit) { detectTapGestures { controls = !controls; touched() } },
     ) {
-        VideoSlot(settings.displayMode, settings.zoomPercent, Modifier.fillMaxSize())
+        // Vivate: picture size can be changed while watching (Picture button), starting from the setting.
+        VideoSlot(pictureMode ?: settings.displayMode, pictureZoom ?: settings.zoomPercent, Modifier.fillMaxSize())
         when {
             playback.issue != null -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(t(playback.issue!!.title), style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize))
@@ -236,7 +239,9 @@ fun VodPlayerScreen(item: VodPlay) {
                     ActionButton(if (playback.isPaused) t("Play") else t("Pause"), { engine.togglePause(); touched() }, Modifier.focusRequester(pause), primary = true, tag = "vod_pause")
                     ActionButton(t("Audio"), { picker = "audio" }, tag = "vod_audio")
                     ActionButton(t("Subtitles"), { picker = "subtitles" }, tag = "vod_subtitles")
-                    if (settings.filmSpeed) ActionButton(tf("Speed %s", speedLabel(engine.speed)), { picker = "speed" }, tag = "vod_speed")
+                    ActionButton(t("Picture"), { picker = "picture" }, tag = "vod_picture")
+                    ActionButton(t("Player"), { picker = "player" }, tag = "vod_player")
+                    ActionButton(tf("Speed %s", speedLabel(engine.speed)), { picker = "speed" }, tag = "vod_speed")
                     if (item.seriesId != null) {
                         ActionButton(t("Intro ends here"), {
                             engine.seekInfo()?.positionMs?.let { at -> introEnd = at; rememberChoice { it.copy(introEndMs = at) } }
@@ -266,6 +271,28 @@ fun VodPlayerScreen(item: VodPlay) {
                     withTimeoutOrNull(15_000) { while (engine.textTracks().none { it.label.contains(ONLINE_LABEL) }) delay(300) }
                     engine.textTracks().firstOrNull { it.label.contains(ONLINE_LABEL) && !it.selected }?.let(engine::selectText)
                 }
+            }
+            "picture" -> ChoiceDialog(
+                t("Picture"),
+                app.tiviate.data.DisplayMode.entries.map { m -> Choice(t(m.english), m == (pictureMode ?: settings.displayMode)) { pictureMode = m; picker = null; touched() } } +
+                    listOf(100, 110, 120, 130, 150).map { z -> Choice(tf("Zoom %d%%", z), z == (pictureZoom ?: settings.zoomPercent)) { pictureZoom = z; picker = null; touched() } },
+                onDismiss = { picker = null },
+            )
+            "player" -> {
+                // Plays this title again in the chosen player, from the same place; the choice is kept for this title.
+                val memory = context.getSharedPreferences("player_engine_memory", android.content.Context.MODE_PRIVATE)
+                ChoiceDialog(
+                    t("Player"),
+                    listOf(app.tiviate.data.PlayerChoice.VLC, app.tiviate.data.PlayerChoice.MEDIA3).map { c ->
+                        Choice(c.label, memory.getString(item.itemKey, null) == c.name) {
+                            memory.edit().putString(item.itemKey, c.name).apply()
+                            val at = engine.seekInfo()?.positionMs ?: item.startAtMs
+                            graph.player.playVod(item.url, item.itemKey, at, item.userAgent, null)
+                            picker = null; touched()
+                        }
+                    },
+                    onDismiss = { picker = null },
+                )
             }
             "speed" -> ChoiceDialog(
                 t("Speed"),
