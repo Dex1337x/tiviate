@@ -131,6 +131,13 @@ fun AppRoot() {
     // Vivate: notifications show the VPN's state. On first start (and later starts while they're still off) Vivate
     // asks for them, unless the viewer chose "Don't ask again".
     VpnNotificationPrompt()
+    // Vivate: the web panel (remote setup), while the viewer has it turned on.
+    LaunchedEffect(Unit) {
+        graph.appScope.launch {
+            app.tiviate.data.RemoteSetup.run(context.applicationContext, graph.http, { remoteBackup(graph) }, app.tiviate.BuildConfig.VERSION_NAME)
+        }
+    }
+    RemoteSetupPrompt()
     // Vivate: remember the section in use, for "Start in: where I left off".
     LaunchedEffect(nav.current) {
         when (nav.current) {
@@ -456,5 +463,36 @@ private fun VpnNotificationPrompt() {
         message = app.tiviate.ui.t("Vivate uses a notification to show whether the VPN is connected, and to keep it running."),
         tag = "vpn_notifications_prompt",
         onDismiss = { show = false },
+    )
+}
+
+internal suspend fun remoteBackup(graph: app.tiviate.AppGraph): String =
+    app.tiviate.data.backup.Backup(graph.db, graph.settings, app.tiviate.BuildConfig.VERSION_NAME, graph.appContext).toJson()
+
+/** Vivate: a setup sent from the web panel: apply it after the viewer says yes (or straight away if they chose so). */
+@Composable
+private fun RemoteSetupPrompt() {
+    val graph = LocalGraph.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val inc by app.tiviate.data.RemoteSetup.incoming.collectAsState()
+    val current = inc ?: return
+    fun apply() {
+        scope.launch {
+            val error = runCatching { app.tiviate.ui.settings.restoreJson(graph, current.backup) }.exceptionOrNull()?.message
+            app.tiviate.data.RemoteSetup.answer(context, graph.http, current, true, error)
+            if (error == null) (context as? android.app.Activity)?.recreate()
+        }
+    }
+    if (current.auto) { LaunchedEffect(current.at) { apply() }; return }
+    app.tiviate.ui.player.ChoiceDialog(
+        app.tiviate.ui.t("Apply setup from the web panel?"),
+        listOf(
+            app.tiviate.ui.player.Choice(app.tiviate.ui.t("Apply"), true) { apply() },
+            app.tiviate.ui.player.Choice(app.tiviate.ui.t("Decline"), false) { scope.launch { app.tiviate.data.RemoteSetup.answer(context, graph.http, current, false) } },
+        ),
+        message = app.tiviate.ui.t("It replaces this box's setup:") + " " + current.summary,
+        tag = "remote_setup_prompt",
+        onDismiss = { scope.launch { app.tiviate.data.RemoteSetup.answer(context, graph.http, current, false) } },
     )
 }

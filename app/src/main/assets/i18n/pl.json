@@ -1031,5 +1031,22 @@
 "Showing the first %d channel matches — type more of the name to narrow them": "Wyświetlono pierwsze %d pasujących kanałów — wpisz więcej nazwy, aby je zawęzić",
 "Clear": "Wyczyść",
 "Number every group 1, 2, 3…": "Numeruj każdą grupę 1, 2, 3…",
-"Each group counts its channels from 1, and the number keys pick from the group you are in. All channels keeps the playlist's numbers.": "Każda grupa liczy swoje kanały od 1, a przyciski numeryczne wybierają z grupy, w której jesteś. Wszystkie kanały zachowują numery z playlisty."
+"Each group counts its channels from 1, and the number keys pick from the group you are in. All channels keeps the playlist's numbers.": "Każda grupa liczy swoje kanały od 1, a przyciski numeryczne wybierają z grupy, w której jesteś. Wszystkie kanały zachowują numery z playlisty.",
+"Web panel": "Panel WWW",
+"Change playlists, guides, addons, the VPN and settings from a browser anywhere, or see this box's setup. Off until you turn it on here.": "Zmieniaj playlisty, przewodniki, dodatki, VPN i ustawienia z przeglądarki z dowolnego miejsca albo podejrzyj konfigurację tego urządzenia. Wyłączone, dopóki nie włączysz tutaj.",
+"Allow remote setup": "Zezwól na zdalną konfigurację",
+"Anyone with this code can change this box's setup. Keep it private.": "Każdy z tym kodem może zmienić konfigurację tego urządzenia. Nie udostępniaj go.",
+"Ask on this box before applying": "Pytaj na tym urządzeniu przed zastosowaniem",
+"Check now": "Sprawdź teraz",
+"New code (locks out the panel)": "Nowy kod (odłącza panel)",
+"Apply setup from the web panel?": "Zastosować konfigurację z panelu WWW?",
+"Decline": "Odrzuć",
+"It replaces this box's setup:": "Zastąpi konfigurację tego urządzenia:",
+"Waiting for the panel": "Czekam na panel",
+"Connected": "Połączono",
+"Setup sent to the panel": "Konfiguracja wysłana do panelu",
+"Setup from the panel applied": "Zastosowano konfigurację z panelu",
+"Setup from the panel declined": "Odrzucono konfigurację z panelu",
+"A message with a different code was ignored": "Zignorowano wiadomość z innym kodem",
+"Could not reach GitHub": "Brak połączenia z GitHubem"
 }

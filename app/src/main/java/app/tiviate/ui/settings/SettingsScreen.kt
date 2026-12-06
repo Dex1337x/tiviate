@@ -236,6 +236,7 @@ private fun SectionContent(section: Section) {
                         "General" to { GeneralSection() },
                         "Remote control" to { RemoteSection() },
                         "API keys" to { ApiKeysSection() },
+                        "Web panel" to { WebPanelSection() },
                         "Other" to { OtherSection() },
                     ),
                 )
@@ -1763,6 +1764,39 @@ private fun AppearanceSection() {
 }
 
 private fun nextBanner(ms: Int): Int = listOf(3_000, 4_000, 6_000, 8_000).let { list -> list[(list.indexOf(ms).coerceAtLeast(0) + 1) % list.size] }
+
+/** Vivate: set this box up from the web panel on GitHub Pages, from anywhere, with a code shown here. */
+@Composable
+private fun WebPanelSection() {
+    val graph = LocalGraph.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    val p = remember { app.tiviate.data.RemoteSetup.prefs(context) }
+    var enabled by remember { mutableStateOf(p.enabled) }
+    var ask by remember { mutableStateOf(p.ask) }
+    var code by remember { mutableStateOf(p.code) }
+    val status by app.tiviate.data.RemoteSetup.status.collectAsStateWithLifecycle()
+    SectionColumn {
+        Heading(t("Web panel"))
+        Caption(t("Change playlists, guides, addons, the VPN and settings from a browser anywhere, or see this box's setup. Off until you turn it on here."))
+        ToggleRow(t("Allow remote setup"), enabled, {
+            if (!p.enabled && p.code.isBlank()) p.newCode()
+            p.enabled = !p.enabled; enabled = p.enabled; code = p.code
+        }, tag = "setting_remote_setup")
+        if (enabled) {
+            Text(app.tiviate.data.RemoteSetup.PANEL, style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize))
+            Text(t("Device") + ": " + p.deviceId, style = TextStyle(color = Tokens.Text, fontSize = Tokens.HeadingSize, fontWeight = FontWeight.SemiBold))
+            Text(t("Code") + ": " + code, style = TextStyle(color = Tokens.Cyan, fontSize = Tokens.HeadingSize, fontWeight = FontWeight.SemiBold))
+            Caption(t("Anyone with this code can change this box's setup. Keep it private."))
+            ToggleRow(t("Ask on this box before applying"), ask, { p.ask = !p.ask; ask = p.ask }, tag = "setting_remote_ask")
+            ActionButton(t("Check now"), {
+                scope.launch { app.tiviate.data.RemoteSetup.checkNow(context, graph.http, { app.tiviate.ui.remoteBackup(graph) }, BuildConfig.VERSION_NAME) }
+            }, tag = "remote_check")
+            ActionButton(t("New code (locks out the panel)"), { p.newCode(); code = p.code }, tag = "remote_new_code")
+            if (status.isNotBlank()) Caption(t(status))
+        }
+    }
+}
 
 @Composable
 private fun OtherSection() {

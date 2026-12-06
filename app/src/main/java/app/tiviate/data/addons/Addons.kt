@@ -129,7 +129,8 @@ object Addons {
     /** Restores [export]'s addons, added to the ones already here (same link: replaced). */
     fun import(context: Context, o: JSONObject) {
         val incoming = o.optJSONArray("list") ?: JSONArray()
-        val list = rawList(context)
+        // "replace" (the web panel): exactly this list, so an addon removed there goes here too.
+        val list = if (o.optBoolean("replace")) mutableListOf() else rawList(context)
         for (i in 0 until incoming.length()) {
             val e = incoming.getJSONObject(i)
             val url = e.getString("url")
