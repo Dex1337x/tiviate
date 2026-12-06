@@ -193,6 +193,8 @@ data class AppSettings(
     val favoritesSort: ChannelSort = ChannelSort.MANUAL,
     /** Favorites counted 1, 2, 3… in their list, and the number keys pick from them there (Reddit, r/Tiviate). */
     val numberFavorites: Boolean = false,
+    /** Every group counts its channels from 1, and a number picks that place in the group (GitHub discussion #56). */
+    val numberEachGroup: Boolean = false,
     /** Phones upright: the last channel plays on start below the list, without going fullscreen (GitHub discussion #42). */
     val resumeOnPhone: Boolean = false,
     /** Back on the guide asks for a second press before leaving. */
@@ -246,6 +248,8 @@ data class AppSettings(
     // --- B2: screens
     /** TV guide drawn over the full-screen video (instead of the preview window). */
     val guideOverlay: Boolean = false,
+    /** A smaller video preview at the top of the TV guide, so more of the guide fits (Reddit, 5 Dec 2026). */
+    val guideSmallPreview: Boolean = false,
     /** Channel list with the video in a small window (instead of over the full-screen video). */
     val listPreview: Boolean = false,
     val stayOnList: Boolean = false,
@@ -355,6 +359,8 @@ data class AppSettings(
     val pinTimeoutSec: Int = 0,
     val alwaysExternalPlayer: Boolean = false,
     val blackOnSwitch: Boolean = false,
+    /** Phones/tablets: vertical swipes in the screen's outer quarters change brightness (left) / volume (right); the middle still zaps. */
+    val touchSideGestures: Boolean = false,
     /** A channel that can't play is played from the same channel in another playlist (another provider account). */
     val failoverToOtherPlaylists: Boolean = true,
     /** The video renders through a TextureView instead of a SurfaceView: switching keeps the last picture, at the cost of HDR/overlay on some TVs. */
@@ -497,6 +503,7 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
             p[START_FULLSCREEN] = next.startFullscreen
             p[FAVORITES_SORT] = next.favoritesSort.name
             p[NUMBER_FAVORITES] = next.numberFavorites
+            p[NUMBER_EACH_GROUP] = next.numberEachGroup
             p[RESUME_ON_PHONE] = next.resumeOnPhone
             p[CONFIRM_EXIT] = next.confirmExit
             p[UP_DOWN] = next.upDownMode.name
@@ -531,6 +538,7 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
             p[PLAYLIST_UPDATE] = next.playlistUpdate.name
             p[OPEN_ON] = next.openPlaylistOn.name
             p[GUIDE_OVERLAY] = next.guideOverlay
+            p[GUIDE_SMALL_PREVIEW] = next.guideSmallPreview
             p[LIST_PREVIEW] = next.listPreview
             p[STAY_ON_LIST] = next.stayOnList
             p[AUTOPLAY] = next.autoplayDelaySec
@@ -591,6 +599,7 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
             p[PIN_TIMEOUT] = next.pinTimeoutSec
             p[ALWAYS_EXTERNAL] = next.alwaysExternalPlayer
             p[BLACK_ON_SWITCH] = next.blackOnSwitch
+            p[TOUCH_SIDE_GESTURES] = next.touchSideGestures
             p[VIDEO_TEXTURE] = next.videoTextureView
             p[REPEATS_AS_SOURCES] = next.repeatsAsSources
             p[FAILOVER] = next.failoverToOtherPlaylists
@@ -663,6 +672,7 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
         startFullscreen = p[START_FULLSCREEN] ?: false,
         favoritesSort = p[FAVORITES_SORT]?.let { s -> ChannelSort.entries.firstOrNull { it.name == s } } ?: ChannelSort.MANUAL,
         numberFavorites = p[NUMBER_FAVORITES] ?: false,
+        numberEachGroup = p[NUMBER_EACH_GROUP] ?: false,
         resumeOnPhone = p[RESUME_ON_PHONE] ?: false,
         confirmExit = p[CONFIRM_EXIT] ?: true,
         upDownMode = p[UP_DOWN]?.let { runCatching { UpDownMode.valueOf(it) }.getOrNull() } ?: UpDownMode.ZAP,
@@ -700,6 +710,7 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
         playlistUpdate = enumOr(p[PLAYLIST_UPDATE], PlaylistUpdate.DAILY),
         openPlaylistOn = enumOr(p[OPEN_ON], OpenOn.ALL),
         guideOverlay = p[GUIDE_OVERLAY] ?: false,
+        guideSmallPreview = p[GUIDE_SMALL_PREVIEW] ?: false,
         listPreview = p[LIST_PREVIEW] ?: false,
         stayOnList = p[STAY_ON_LIST] ?: false,
         autoplayDelaySec = p[AUTOPLAY] ?: 0,
@@ -762,6 +773,7 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
         pinTimeoutSec = p[PIN_TIMEOUT]?.let { if (it in 1 until 30) 30 else it } ?: 0,
         alwaysExternalPlayer = p[ALWAYS_EXTERNAL] ?: false,
         blackOnSwitch = p[BLACK_ON_SWITCH] ?: false,
+        touchSideGestures = p[TOUCH_SIDE_GESTURES] ?: false,
         videoTextureView = p[VIDEO_TEXTURE] ?: false,
         failoverToOtherPlaylists = p[FAILOVER] ?: true,
         failoverWithinPlaylist = p[FAILOVER_SIBLINGS] ?: true,
@@ -840,6 +852,7 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
         private val START_FULLSCREEN = booleanPreferencesKey("start_fullscreen")
         private val FAVORITES_SORT = stringPreferencesKey("favorites_sort")
         private val NUMBER_FAVORITES = booleanPreferencesKey("number_favorites")
+        private val NUMBER_EACH_GROUP = booleanPreferencesKey("number_each_group")
         private val RESUME_ON_PHONE = booleanPreferencesKey("resume_on_phone")
         private val CONFIRM_EXIT = booleanPreferencesKey("confirm_exit")
         private val UP_DOWN = stringPreferencesKey("up_down_mode")
@@ -874,6 +887,7 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
         private val PLAYLIST_UPDATE = stringPreferencesKey("playlist_update")
         private val OPEN_ON = stringPreferencesKey("open_playlist_on")
         private val GUIDE_OVERLAY = booleanPreferencesKey("guide_overlay")
+        private val GUIDE_SMALL_PREVIEW = booleanPreferencesKey("guide_small_preview")
         private val LIST_PREVIEW = booleanPreferencesKey("list_preview")
         private val STAY_ON_LIST = booleanPreferencesKey("stay_on_list")
         private val AUTOPLAY = intPreferencesKey("autoplay_delay_sec")
@@ -935,6 +949,7 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
         private val PIN_TIMEOUT = intPreferencesKey("pin_timeout_sec")
         private val ALWAYS_EXTERNAL = booleanPreferencesKey("always_external_player")
         private val BLACK_ON_SWITCH = booleanPreferencesKey("black_on_switch")
+        private val TOUCH_SIDE_GESTURES = booleanPreferencesKey("touch_side_gestures")
         private val VIDEO_TEXTURE = booleanPreferencesKey("video_texture_view")
         private val FAILOVER = booleanPreferencesKey("failover_to_other_playlists")
         private val FAILOVER_SIBLINGS = booleanPreferencesKey("failover_within_playlist")

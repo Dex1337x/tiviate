@@ -235,8 +235,17 @@ class PlaylistRepository(
     }
 
     /**
+     * Turns a guide source off or on, also the playlist's own (GitHub #54: its guide kept the channels from the one
+     * the viewer added). The channels are linked again at once; an updated guide follows on the next update.
+     */
+    suspend fun setEpgSourceEnabled(id: Long, enabled: Boolean, loose: Boolean = false, idOnly: Boolean = false) {
+        db.epg().source(id)?.let { db.epg().updateSource(it.copy(enabled = enabled)) }
+        relinkGuides(loose, idOnly)
+    }
+
+    /**
      * Moves a guide one place up or down: when two guides have the same channel, the higher one wins.
-     * Tiviate Mod: any guide, the playlist's own too.
+     * Vivate: any guide, the playlist's own too.
      */
     suspend fun moveEpgSource(id: Long, up: Boolean) {
         val all = db.epg().observeSources().first().toMutableList()
@@ -259,20 +268,6 @@ class PlaylistRepository(
         db.withTransaction { sources.forEach { db.epg().deleteProgrammes(it.id) } }
         sources.forEach { s -> db.epg().source(s.id)?.let { db.epg().updateSource(it.copy(lastSyncAt = null)) } }
         epgSyncer.syncForPlaylist(playlistId)
-    }
-
-    /**
-     * Turns a guide source off or on, the playlist's own (AUTO) one too: a viewer with a better guide can stop the
-     * provider's guide taking channels. Off drops its programmes and channels; the next guide update relinks.
-     */
-    suspend fun setEpgSourceEnabled(id: Long, on: Boolean) {
-        db.withTransaction {
-            db.epg().setSourceEnabled(id, on)
-            if (!on) {
-                db.epg().deleteProgrammes(id)
-                db.epg().deleteChannels(id)
-            }
-        }
     }
 
     suspend fun deleteEpgSource(id: Long) {

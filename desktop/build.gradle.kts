@@ -13,7 +13,10 @@ repositories {
     google()
 }
 
-kotlin { jvmToolchain(21) }
+kotlin {
+    jvmToolchain(21)
+    compilerOptions { optIn.add("androidx.compose.ui.ExperimentalComposeUiApi") }
+}
 
 sourceSets {
     main {

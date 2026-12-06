@@ -326,14 +326,15 @@ class PlayerViewModel(private val graph: AppGraph) : ViewModel() {
             val number = numberEntry.commitIfDue(SystemClock.elapsedRealtime())
             _numberText.value = numberEntry.text
             val pid = _playlist.value?.id ?: return@launch
-            // "Number favorites 1, 2, 3…" (Reddit, r/Tiviate): in Favorites a number picks the favourite at that place.
-            val byPlace = _category.value == Category.Favorites && graph.settings.settings.first().numberFavorites
+            // "Number favorites" / "Number every group" (r/Tiviate, discussion #56): a number picks that place in the group.
+            val s = graph.settings.settings.first()
+            val byPlace = app.tiviate.data.numbersFromOne(_category.value, s.numberEachGroup, s.numberFavorites)
             // Vivate: in a line-up section, a number is the channel at that place in it (its own 1, 2, 3…).
             val section = (_category.value as? Category.Custom)?.takeIf { app.tiviate.data.Lineups.isSection(graph.appContext, it.id) }
             val channel = number?.let {
                 when {
                     section != null -> repo.list(pid, section).getOrNull(it - 1)
-                    byPlace -> repo.favoriteAt(pid, it)
+                    byPlace -> repo.channelAt(pid, _category.value, it)
                     else -> repo.byNumber(pid, it)
                 }
             }
@@ -395,6 +396,12 @@ class PlayerViewModel(private val graph: AppGraph) : ViewModel() {
             delay(2_000)
             _toast.value = null
         }
+    }
+
+    /** [channel]'s place (from 1) in [category], or null when it isn't listed there. */
+    suspend fun placeOf(category: Category, channel: ChannelEntity): Int? {
+        val pid = _playlist.value?.id ?: return null
+        return repo.placeOf(pid, category, channel)
     }
 
     suspend fun positionOf(category: Category, channel: ChannelEntity): Int {

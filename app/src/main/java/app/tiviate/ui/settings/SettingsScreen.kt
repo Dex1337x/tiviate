@@ -844,6 +844,8 @@ private fun PlaylistsSection() {
         }
         ToggleRow(t("Number favorites 1, 2, 3…"), settings.numberFavorites, { scope.launch { graph.settings.update { it.copy(numberFavorites = !it.numberFavorites) } } }, tag = "setting_number_favorites")
         Caption(t("In Favorites the list counts from 1, and the number keys pick from it."))
+        ToggleRow(t("Number every group 1, 2, 3…"), settings.numberEachGroup, { scope.launch { graph.settings.update { it.copy(numberEachGroup = !it.numberEachGroup) } } }, tag = "setting_number_each_group")
+        Caption(t("Each group counts its channels from 1, and the number keys pick from the group you are in. All channels keeps the playlist's numbers."))
         ValueRow(t("Sort channels"), settings.channelSort.label, "setting_channel_sort") {
             scope.launch { graph.settings.update { it.copy(channelSort = ChannelSort.entries.after(it.channelSort)) } }
         }
@@ -1067,10 +1069,10 @@ private fun GuideSection() {
         Caption("Turn any guide off or on, and move them up or down: when two guides have the same channel, the higher one wins.")
         sources.forEach { s ->
             Column(Modifier.fillMaxWidth().background(Tokens.Surface, Tokens.Shape).padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(s.name + if (s.origin == EpgOrigin.AUTO) "  (from playlist)" else "", style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize, fontWeight = FontWeight.Medium))
-                    if (!s.enabled) Text(t("Off"), style = TextStyle(color = Tokens.Text, fontSize = Tokens.CaptionSize, fontWeight = FontWeight.Bold), modifier = Modifier.background(Tokens.TextSecondary.copy(alpha = 0.35f), Tokens.PillShape).padding(horizontal = 10.dp, vertical = 2.dp).testTag("epg_off_${s.id}"))
-                }
+                Text(
+                    s.name + (if (s.origin == EpgOrigin.AUTO) "  (from playlist)" else "") + if (!s.enabled) "  · " + t("Off") else "",
+                    style = TextStyle(color = if (s.enabled) Tokens.Text else Tokens.TextSecondary, fontSize = Tokens.BodySize, fontWeight = FontWeight.Medium),
+                )
                 Text(XtreamUrls.redact(s.url), maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize))
                 Caption(s.lastSyncAt?.let { tf("Updated %s", DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it))) } ?: t("Not updated yet"))
                 s.lastError?.let { Text(t(it), style = TextStyle(color = Tokens.Danger, fontSize = Tokens.CaptionSize)) } // known errors are translated
@@ -1088,14 +1090,10 @@ private fun GuideSection() {
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (!renaming) ActionButton(t("Rename"), { renaming = true }, tag = "epg_rename_${s.id}")
-                    // Any source can be turned off, the playlist's own guide too; the guide then updates without it.
+                    // GitHub #54: the playlist's own guide can step aside for one the viewer added.
                     ActionButton(if (s.enabled) t("Turn off") else t("Turn on"), {
-                        scope.launch {
-                            graph.playlists.setEpgSourceEnabled(s.id, !s.enabled)
-                            val pid = settings.activePlaylistId
-                            if (pid != null && !updating) graph.appScope.launch { runCatching { graph.playlists.refreshGuide(pid) } }
-                        }
-                    }, tag = "epg_toggle_${s.id}")
+                        scope.launch { graph.playlists.setEpgSourceEnabled(s.id, !s.enabled, settings.looseGuideMatch, settings.guideIdOnly) }
+                    }, tag = "epg_enabled_${s.id}")
                     if (s.origin == EpgOrigin.MANUAL) ActionButton(t("Remove"), { scope.launch { graph.playlists.deleteEpgSource(s.id) } })
                     if (sources.size > 1) {
                         ActionButton(t("Move up"), { scope.launch { graph.playlists.moveEpgSource(s.id, up = true) } }, tag = "epg_up_${s.id}")
@@ -1291,6 +1289,11 @@ private fun PlayerSection() {
                 ToggleRow(t("Black screen while switching channels"), settings.blackOnSwitch, { update { it.copy(blackOnSwitch = !it.blackOnSwitch) } }, tag = "setting_black")
                 ToggleRow(t("Use TextureView for the video"), settings.videoTextureView, { update { it.copy(videoTextureView = !it.videoTextureView) } }, tag = "setting_texture_view")
                 Caption(t("Some TVs need TextureView to avoid a green picture; others lose HDR or overlays."))
+                // Swipes need a touch screen; a TV remote has none.
+                if (app.tiviate.ui.LocalFormFactor.current != app.tiviate.ui.FormFactor.TV) {
+                    ToggleRow(t("Brightness and volume gestures"), settings.touchSideGestures, { update { it.copy(touchSideGestures = !it.touchSideGestures) } }, tag = "setting_touch_gestures")
+                    Caption(t("Phones and tablets: swipe up/down in the left quarter of the screen to change brightness and in the right quarter for volume; the middle of the screen still changes channels."))
+                }
                 ValueRow(t("Display mode"), settings.displayMode.label, "setting_display_mode") { update { it.copy(displayMode = app.tiviate.data.DisplayMode.entries.after(it.displayMode)) } }
                 ValueRow(t("Zoom"), "${settings.zoomPercent}%", "setting_zoom") { update { it.copy(zoomPercent = listOf(100, 110, 120, 130, 140, 150).after(it.zoomPercent)) } }
             }
@@ -1632,6 +1635,7 @@ private fun AppearanceSection() {
         Caption(t("With several accounts, the one that runs out soonest."))
         Heading(t("Screens"))
         ToggleRow(t("TV guide over the full-screen video"), settings.guideOverlay, { update { it.copy(guideOverlay = !it.guideOverlay) } }, tag = "setting_guide_overlay")
+        if (!settings.guideOverlay) ToggleRow(t("Smaller video preview in the TV guide"), settings.guideSmallPreview, { update { it.copy(guideSmallPreview = !it.guideSmallPreview) } }, tag = "setting_guide_small_preview")
         ToggleRow(t("Channel list with a small video window"), settings.listPreview, { update { it.copy(listPreview = !it.listPreview) } }, tag = "setting_list_preview")
         ToggleRow(t("Stay on the channel list after switching"), settings.stayOnList, { update { it.copy(stayOnList = !it.stayOnList) } }, tag = "setting_stay_on_list")
         ToggleRow(t("Favorites first in search"), settings.searchFavoritesFirst, { update { it.copy(searchFavoritesFirst = !it.searchFavoritesFirst) } }, tag = "setting_search_favorites_first")
@@ -1713,7 +1717,7 @@ private fun AboutSection() {
             ActionButton(t("Send a report to the developer"), { reporting = true }, tag = "about_send_report")
             Caption(t("Sends what Vivate did lately (what played, errors), the Vivate version and the device model to the developer. Logins and links are taken out."))
             ToggleRow(
-                t("Send crash reports automatically"), settings.autoCrashReports,
+                t("Send crash and problem reports automatically"), settings.autoCrashReports,
                 { scope.launch { graph.settings.update { it.copy(autoCrashReports = !it.autoCrashReports) } } }, tag = "setting_auto_crash_reports",
             )
             if (reporting) ReportDialog { reporting = false }

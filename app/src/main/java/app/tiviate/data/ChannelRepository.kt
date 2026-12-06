@@ -28,6 +28,13 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
+/**
+ * Whether [category] counts its channels from 1 instead of showing the playlist's numbers: "Number every group" (GitHub
+ * discussion #56) or "Number favorites" for Favorites alone. All channels keeps the playlist's numbers.
+ */
+fun numbersFromOne(category: Category, eachGroup: Boolean, favorites: Boolean): Boolean =
+    category != Category.All && (eachGroup || (favorites && category == Category.Favorites))
+
 /** What the user is browsing/zapping through. Channels without a group appear only under [All]. */
 sealed interface Category {
     data object All : Category
@@ -113,6 +120,13 @@ class ChannelRepository(
 
     /** The [position]th favourite (from 1) in the list's order: "Number favorites 1, 2, 3…" picks it with the number keys. */
     suspend fun favoriteAt(playlistId: Long, position: Int): ChannelEntity? = list(playlistId, Category.Favorites).getOrNull(position - 1)
+
+    /** The channel at [place] (from 1) in [category], as listed: what a number picks where groups count from 1. */
+    suspend fun channelAt(playlistId: Long, category: Category, place: Int): ChannelEntity? = list(playlistId, category).getOrNull(place - 1)
+
+    /** [channel]'s place (from 1) in [category]; null when it isn't listed there (opened from search, say). */
+    suspend fun placeOf(playlistId: Long, category: Category, channel: ChannelEntity): Int? =
+        orderedIds(playlistId, category).indexOf(channel.id).takeIf { it >= 0 }?.plus(1)
 
     fun groups(playlistId: Long): Flow<List<CategoryRow>> =
         db.channels().categories(playlistId).map { rows -> rows.filter { it.name != null } }.distinctUntilChanged()
@@ -388,10 +402,13 @@ class ChannelRepository(
     suspend fun search(playlistId: Long, text: String, favoritesFirst: Boolean = false): SearchResult {
         val fts = ftsQuery(text) ?: return SearchResult(emptyList(), emptyList())
         var found = db.channels().search(playlistId, fts)
+        // "Play a channel's repeats as its sources": search folds the repeats like the browsing lists do —
+        // one row per channel, the repeats staying out (they remain extra sources of the row kept here).
+        if (repeatsAsSources.first()) found = found.distinctBy { it.stableKey }
         // shortcut: only an index that finds nothing is checked; one missing some channels isn't noticed.
         if (found.isEmpty() && db.channels().visibleNames(playlistId).any { nameMatches(it, text) }) {
             // The index missed channels that are there (GitHub #52: a TV found nothing for "ТНТ"): it is built again.
-            EventLog.note("Search", "the index missed channels, rebuilding it")
+            EventLog.problem("Search", "the index missed channels, rebuilding it")
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { db.openHelper.writableDatabase.execSQL("INSERT INTO channel_fts(channel_fts) VALUES('rebuild')") }
             found = db.channels().search(playlistId, fts)
         }

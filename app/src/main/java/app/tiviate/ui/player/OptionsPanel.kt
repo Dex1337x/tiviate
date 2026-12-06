@@ -88,6 +88,10 @@ fun OptionsPanel(
     focusTag: String,
     /** Shown between the channel details and the tiles (the seek bar). */
     top: @Composable () -> Unit = {},
+    /** Watching a catch-up: the channel details' on-air progress line is hidden (it measures the programme on now, not the one watched). */
+    inCatchup: Boolean = false,
+    /** The channel's place in a group that counts from 1 (discussion #56); null shows its own number. */
+    number: Int? = null,
     /** Where the row was scrolled when the panel last closed (first card, offset), so it reopens unmoved. */
     savedScroll: Pair<Int, Int>? = null,
     onLeave: (scroll: Pair<Int, Int>) -> Unit = {},
@@ -111,7 +115,7 @@ fun OptionsPanel(
         contentAlignment = Alignment.BottomStart,
     ) {
         Column(Modifier.fillMaxWidth().padding(start = Tokens.SafeMargin, end = Tokens.SafeMargin, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-            channel?.let { ChannelInfo(it, info, playback, showNumber, now) }
+            channel?.let { ChannelInfo(it, info, playback, showNumber, now, inCatchup = inCatchup, number = number) }
             top()
             // Tiles are sized so a whole number fits the width: no tile is cut at the screen edge.
             BoxWithConstraints(Modifier.fillMaxWidth()) {

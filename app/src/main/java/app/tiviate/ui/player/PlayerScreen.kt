@@ -173,7 +173,8 @@ fun PlayerScreen() {
     }
 
     // The TV guide, or the channel list when the viewer turned the guide off.
-    fun openGuide() { if (settings.guideScreen) nav.push(Screen.Guide) else openPanel(categories = false) }
+    // Opened from the video (Right, the Guide key, a card or button): Back in the guide comes back here (GitHub #63).
+    fun openGuide() { if (settings.guideScreen) { app.tiviate.ui.guide.GuideLaunch.fromVideo = true; nav.push(Screen.Guide) } else openPanel(categories = false) }
 
     // The player options: the cards in the options row, and the actions remote buttons can be given (Settings → Remote buttons).
     fun optionItems(subtitle: String): List<OptionItem> {
@@ -181,14 +182,14 @@ fun PlayerScreen() {
         val ch = current
         return listOfNotNull(
             OptionItem("option_channels", t("Channels"), null) { vm.lastOptionTag = "option_channels"; openPanel(categories = false) },
-            if (settings.guideScreen) OptionItem("option_guide", t("TV guide"), null) { vm.close(); nav.push(Screen.Guide) } else null,
+            if (settings.guideScreen) OptionItem("option_guide", t("TV guide"), null) { vm.close(); openGuide() } else null,
             // Phones: a tap opens this menu straight away (GitHub #48), so leaving fullscreen is one of its first cards.
             if (phoneFullscreen) OptionItem("option_exit_fullscreen", t("Exit fullscreen"), null) { vm.close(); leaveFullscreen() } else null,
             // TVs: the same way out, also for touch screens in the TV layout that have no Back key (discussion #43).
             if (!phoneFullscreen) OptionItem("option_exit", t("Exit Vivate"), null) { (context as? Activity)?.finish() } else null,
             // The channel's archive in one step (GitHub #16): the guide's "This channel" list, on what aired last.
             ch?.takeIf { settings.guideScreen && !phoneFullscreen && app.tiviate.core.catchup.Catchup.supported(app.tiviate.core.catchup.Catchup.effectiveType(it.catchupType, it.catchupSource, settings.catchupGuess), it.catchupSource) }?.let { c ->
-                OptionItem("option_archive", t("Archive"), null) { vm.close(); app.tiviate.ui.guide.GuideLaunch.archiveOf = c.stableKey; nav.push(Screen.Guide) }
+                OptionItem("option_archive", t("Archive"), null) { vm.close(); app.tiviate.ui.guide.GuideLaunch.archiveOf = c.stableKey; app.tiviate.ui.guide.GuideLaunch.fromVideo = true; nav.push(Screen.Guide) }
             },
             OptionItem("option_playpause", if (playback.isPaused) t("Play") else t("Pause"), if (playback.isPaused) t("Paused") else if (catchup != null) t("Catch-up") else t("Live")) {
                 vm.lastOptionTag = "option_playpause"
@@ -469,15 +470,55 @@ fun PlayerScreen() {
             }
             .pointerInput(Unit) {
                 var total = 0f
+                // Side gestures (phones/tablets, off by default): like mainstream video apps, the outer
+                // quarters of the screen change brightness (left) / volume (right) on a vertical swipe;
+                // the middle of the screen keeps zapping.
+                val activity = context as? Activity
+                val audio = activity?.getSystemService(android.media.AudioManager::class.java)
+                val metrics = context.resources.displayMetrics
+                var zone = 0 // 0 = zap, -1 = brightness, 1 = volume
+                var startBrightness = 0f
+                var startVolume = 0
+                var lastVolume = -1
                 detectVerticalDragGestures(
-                    onDragStart = { total = 0f },
+                    onDragStart = { pos ->
+                        total = 0f
+                        zone = when {
+                            settings.touchSideGestures && pos.x < metrics.widthPixels / 4f -> -1
+                            settings.touchSideGestures && pos.x > metrics.widthPixels * 3f / 4f -> 1
+                            else -> 0
+                        }
+                        if (zone == -1 && activity != null) {
+                            startBrightness = activity.window.attributes.screenBrightness.takeIf { it >= 0f } ?: 0.5f
+                        }
+                        if (zone == 1 && audio != null) {
+                            startVolume = audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
+                            lastVolume = startVolume
+                        }
+                    },
                     onDragEnd = {
-                        if (abs(total) > 120f) {
+                        if (zone == 0 && abs(total) > 120f) {
                             haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.GestureThresholdActivate)
                             vm.zap(forward = total < 0)
                         }
                     },
-                ) { _, dy -> total += dy }
+                ) { _, dy ->
+                    when (zone) {
+                        -1 -> if (activity != null) {
+                            val v = (startBrightness - dy / metrics.heightPixels * 0.6f).coerceIn(0.02f, 1f)
+                            activity.window.attributes = activity.window.attributes.apply { screenBrightness = v }
+                        }
+                        1 -> if (audio != null) {
+                            val max = audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
+                            val v = (startVolume - dy / metrics.heightPixels * max).toInt().coerceIn(0, max)
+                            if (v != lastVolume) {
+                                lastVolume = v
+                                audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, v, android.media.AudioManager.FLAG_SHOW_UI)
+                            }
+                        }
+                        else -> total += dy
+                    }
+                }
             },
     ) {
         val channelKey = current?.let { "${it.playlistId}:${it.stableKey}" }
@@ -502,8 +543,23 @@ fun PlayerScreen() {
                 style = androidx.compose.ui.text.TextStyle(color = Tokens.Danger, fontSize = Tokens.CaptionSize, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
             )
         }
+        // Watching a catch-up: with no overlay up, a catch-up looks exactly like live. A badge in the
+        // corner opposite the REC one says which one it is.
+        if (catchup != null && inFullscreen) {
+            androidx.tv.material3.Text(
+                // On a dark backing: grey text alone vanished on bright pictures (checked on screen).
+                t("Catch-up"), modifier = Modifier.align(Alignment.TopEnd).padding(28.dp)
+                    .background(Color.Black.copy(alpha = 0.6f), Tokens.SmallShape).padding(horizontal = 10.dp, vertical = 4.dp).testTag("catchup_badge"),
+                style = androidx.compose.ui.text.TextStyle(color = Tokens.Text, fontSize = Tokens.CaptionSize, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
+            )
+        }
 
         val bannerChannel = pending ?: current
+        // Groups that count from 1 (discussion #56): the banner and the options show the channel's place there too.
+        val fromOne = app.tiviate.data.numbersFromOne(category, settings.numberEachGroup, settings.numberFavorites)
+        val bannerPlace by androidx.compose.runtime.produceState<Int?>(null, bannerChannel?.id, category, fromOne) {
+            value = bannerChannel?.takeIf { fromOne }?.let { vm.placeOf(category, it) }
+        }
         when (val o = overlay) {
             Overlay.None -> Unit
             Overlay.Banner -> bannerChannel?.let {
@@ -517,6 +573,8 @@ fun PlayerScreen() {
                         }
                             ?: if (settings.showPlaylistAndGroup) listOfNotNull(playlist?.name, it.groupName).joinToString("  ·  ") else null,
                         above = { SeekBar(engine, interactive = false, span = catchup?.let { it.startMs to it.stopMs }) },
+                        inCatchup = catchup != null,
+                        number = bannerPlace,
                     )
                 }
             }
@@ -539,8 +597,8 @@ fun PlayerScreen() {
                     favorites = favorites,
                     nowNext = vm.nowNext,
                     showNumbers = settings.showChannelNumbers,
-                    // Vivate: a line-up section (all Polish channels…) is numbered 1, 2, 3… in its own order.
-                    numberFromOne = (settings.numberFavorites && category == Category.Favorites) ||
+                    // Vivate: a line-up section (all Polish channels…) is numbered 1, 2, 3… in its own order too.
+                    numberFromOne = fromOne ||
                         ((category as? Category.Custom)?.let { app.tiviate.data.Lineups.isSection(androidx.compose.ui.platform.LocalContext.current, it.id) } == true),
                     showProgramme = settings.listShowProgramme,
                     showDescription = settings.listShowDescription,
@@ -607,6 +665,8 @@ fun PlayerScreen() {
                     onLeave = { vm.optionsScroll = it },
                     onUse = { vm.lastOptionTag = it },
                     top = { SeekBar(engine, onUse = { lastInputAt = SystemClock.uptimeMillis() }, span = catchup?.let { it.startMs to it.stopMs }) },
+                    inCatchup = catchup != null,
+                    number = bannerPlace.takeIf { ch?.id == bannerChannel?.id },
                     options = optionItems(subtitle).filter { it.tag !in settings.hiddenOptionCards }
                         .sortedBy { optionOrder(settings.optionCards, it.tag) },
                 )
@@ -643,7 +703,8 @@ fun PlayerScreen() {
                         val tracks = remember(o, playback.channelKey) { engine.textTracks() }
                         ChoiceDialog(
                             title = t("Subtitles"),
-                            choices = listOf(
+                            // No tracks: say so, rather than a lone "Off" that can't be changed (Reddit, 5 Dec 2026).
+                            choices = if (tracks.isEmpty()) emptyList() else listOf(
                                 Choice(t("Off"), tracks.none { it.selected }) {
                                     engine.selectText(null)
                                     if (settings.subtitlesForAll) save { it.copy(subtitlesForAll = false) }
@@ -660,6 +721,7 @@ fun PlayerScreen() {
                                 val lang = tracks.firstOrNull { it.selected }?.language
                                 save { it.copy(subtitlesForAll = on, preferredTextLanguage = if (on) lang ?: it.preferredTextLanguage else it.preferredTextLanguage) }
                             },
+                            empty = t("This channel sends no subtitles."),
                             tag = "track_dialog", onDismiss = { done() },
                         )
                     }
