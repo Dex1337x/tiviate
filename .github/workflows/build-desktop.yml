@@ -121,10 +121,11 @@ jobs:
             - Linux x86_64 Flatpak
             - macOS DMG (macOS 12+)
             - M3U/M3U8 playlists from a local file or HTTP(S) URL
+            - Xtream Codes live TV login and channel import
             - Channel search and playlist-group filtering
             - Favorites and recently played channels, saved on this computer
             - Single-click channel playback
 
             Requirements: Windows 10 version 1809 or newer, macOS 12 or newer, or 64-bit x86 Linux with Flatpak.
 
-            Not included yet: Xtream/Stalker, XMLTV/EPG, movies and series, recording, VPN, backups, or Android settings sync. Playback uses Qt Multimedia while the desktop port is developed. Windows 7/8.1, macOS versions before 12, and ARM Linux builds are not validated. Please test with non-sensitive sample playlists and report issues on the repository.
+            Not included yet: Xtream movies and series, Stalker/Ministra, XMLTV/EPG, recording, VPN, backups, or Android settings sync. Playback uses Qt Multimedia while the desktop port is developed. Windows 7/8.1, macOS versions before 12, and ARM Linux builds are not validated. Please test with non-sensitive sample playlists and report issues on the repository.
