@@ -30,6 +30,9 @@ jobs:
           Copy-Item "$($src.FullName)/libvlc.dll", "$($src.FullName)/libvlccore.dll" $dst
           Copy-Item "$($src.FullName)/plugins" $dst -Recurse
           Copy-Item "$($src.FullName)/COPYING.txt" "$dst/VLC-COPYING.txt"
+          # A ready plugin cache: without it libVLC scans every plugin on each start, which made the app slow to open.
+          & "$($src.FullName)/vlc-cache-gen.exe" "$dst/plugins"
+          if (!(Test-Path "$dst/plugins/plugins.dat")) { throw "plugins.dat was not created" }
       - name: Build the Windows installers
         shell: bash
         env:
@@ -85,3 +88,10 @@ jobs:
           cp out/vivate-linux/rpm/*.rpm files/vivate-$V.x86_64.rpm
           gh release create "desktop-v$V" files/* -R "${{ github.repository }}" --latest=false --title "Vivate Desktop $V" \
             --notes "Vivate for Windows 10/11 (installer: the .exe or .msi) and Linux (.deb for Ubuntu/Debian/Mint, .rpm for Fedora). On Linux install VLC too, e.g. sudo apt install vlc."
+          # The same installers also go on the newest Android release, so everything is in one place.
+          LATEST=$(gh api "repos/${{ github.repository }}/releases/latest" -q .tag_name)
+          gh release upload "$LATEST" files/* -R "${{ github.repository }}" --clobber
+          # Only the newest desktop release is kept.
+          gh api "repos/${{ github.repository }}/releases?per_page=100" -q '.[]|select(.tag_name|startswith("desktop"))|.tag_name' | grep -vx "desktop-v$V" | while read t; do
+            gh release delete "$t" -R "${{ github.repository }}" --yes --cleanup-tag || true
+          done

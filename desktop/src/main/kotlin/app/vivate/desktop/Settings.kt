@@ -3,6 +3,7 @@ package app.vivate.desktop
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.BasicTextField
@@ -39,10 +40,10 @@ import java.util.UUID
 fun SettingsWindow(app: AppState) {
     DialogWindow(
         onCloseRequest = { app.showSettings = false },
-        state = rememberDialogState(size = DpSize(760.dp, 720.dp)),
+        state = rememberDialogState(size = DpSize(780.dp, 820.dp)),
         title = "Vivate settings",
     ) {
-        Column(Modifier.fillMaxSize().background(C.Background).padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.fillMaxSize().background(C.Background).verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text("Playlists", style = TextStyle(color = C.Accent, fontSize = 22.sp, fontWeight = FontWeight.Bold))
             if (app.config.sources.isEmpty()) Text("No playlists yet. Add one below.", style = TextStyle(color = C.TextSecondary, fontSize = 15.sp))
             LazyColumn(Modifier.heightIn(max = 220.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -64,7 +65,8 @@ fun SettingsWindow(app: AppState) {
                 }
             }
             AddPlaylist(app)
-            Spacer(Modifier.weight(1f))
+            BackupRow(app)
+            Spacer(Modifier.height(8.dp))
             Text("Keys: ↑ ↓ move or change channel · Enter play / fullscreen · F fullscreen · Esc back · Space pause · digits pick a channel number · + − volume",
                 style = TextStyle(color = C.TextSecondary, fontSize = 13.sp))
             Text("Vivate by Dex1337x · Based on Tiviate by Amit Kumar (github.com/Amitk2108), GNU GPL v3.0 · Video by VLC (LGPL)",
@@ -132,6 +134,27 @@ private fun AddPlaylist(app: AppState) {
                     name = ""; url = ""; user = ""; pass = ""; epg = ""; message = "Added ${s.name}."
                 }
             }
+        }
+        message?.let { Text(it, style = TextStyle(color = C.TextSecondary, fontSize = 14.sp)) }
+    }
+}
+
+@Composable
+private fun BackupRow(app: AppState) {
+    var message by remember { mutableStateOf<String?>(null) }
+    Text("Backup", style = TextStyle(color = C.Accent, fontSize = 18.sp, fontWeight = FontWeight.SemiBold))
+    Text("The same backup file works on the phone, TV and PC: playlists and favourites move across.", style = TextStyle(color = C.TextSecondary, fontSize = 13.sp))
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Button("Restore a backup…", primary = app.config.sources.isEmpty()) {
+            val d = FileDialog(null as Frame?, "Choose a Vivate backup", FileDialog.LOAD)
+            d.isVisible = true
+            if (d.file != null) message = app.restore(java.io.File(d.directory, d.file))
+        }
+        Button("Save a backup…") {
+            val d = FileDialog(null as Frame?, "Save a Vivate backup", FileDialog.SAVE)
+            d.file = "vivate-backup-" + java.text.SimpleDateFormat("yyyy-MM-dd").format(java.util.Date()) + ".json"
+            d.isVisible = true
+            if (d.file != null) message = app.backup(java.io.File(d.directory, d.file))
         }
         message?.let { Text(it, style = TextStyle(color = C.TextSecondary, fontSize = 14.sp)) }
     }

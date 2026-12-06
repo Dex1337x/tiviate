@@ -82,9 +82,18 @@ jobs:
           cp app/build/outputs/apk/release/*.apk vivate.apk
           # The old file name stays as a second copy, so links and Downloader codes made before the rename keep working.
           cp vivate.apk tiviate-mod.apk
-          gh release create "v$VERSION" vivate.apk tiviate-mod.apk --latest --title "Vivate $VERSION" \
+          # The newest PC installers (Windows, Linux) ride along, so everything is in the latest release.
+          shopt -s nullglob
+          mkdir -p desktop-files
+          DESK=$(gh api "repos/${{ github.repository }}/releases?per_page=100" -q '[.[]|select(.tag_name|startswith("desktop-v"))][0].tag_name' || true)
+          if [ -n "$DESK" ]; then gh release download "$DESK" -R "${{ github.repository }}" -D desktop-files || true; fi
+          gh release create "v$VERSION" vivate.apk tiviate-mod.apk desktop-files/* --latest --title "Vivate $VERSION" \
             --notes "Built $(date -u '+%Y-%m-%d %H:%M UTC'). Install: https://github.com/${{ github.repository }}/releases/latest/download/vivate.apk"
           echo "Version $VERSION - download: https://github.com/${{ github.repository }}/releases/latest/download/vivate.apk"
+          # Keep the 3 newest app releases; older ones are removed (with their tags) so the Releases page stays short.
+          gh api "repos/${{ github.repository }}/releases?per_page=100" -q '.[]|select(.tag_name|startswith("v"))|.tag_name' | sort -V -r | tail -n +4 | while read t; do
+            gh release delete "$t" -R "${{ github.repository }}" --yes --cleanup-tag || true
+          done
 
       - name: Remove the key from the runner
         if: always()

@@ -175,6 +175,16 @@ class AppState(private val scope: CoroutineScope) {
         reload()
     }
 
+    /** Adds the playlists and favourites of a backup (Android or PC); returns a message for the viewer. */
+    fun restore(file: java.io.File): String = runCatching {
+        val (sources, favs) = Backup.read(file)
+        update { c -> c.copy(sources = c.sources + sources, favorites = (c.favorites + favs).distinct(), activeId = c.activeId ?: sources.first().id) }
+        reload()
+        "Restored ${sources.size} playlist(s) and ${favs.size} favourite(s)."
+    }.getOrElse { it.message ?: "Couldn't read that backup" }
+
+    fun backup(file: java.io.File): String = runCatching { Backup.export(config, file); "Saved to ${file.name}" }.getOrElse { it.message ?: "Couldn't save" }
+
     fun removeSource(id: String) {
         val wasActive = active?.id == id
         update { c -> c.copy(sources = c.sources.filter { it.id != id }, favorites = c.favorites.filterNot { it.startsWith("$id|") }, activeId = if (c.activeId == id) null else c.activeId) }

@@ -65,11 +65,12 @@ object Loader {
 
     private fun m3u(s: Source, input: java.io.InputStream): List<Channel> {
         val out = ArrayList<Channel>()
+        val keys = app.tiviate.core.match.StableKeyAssigner() // same keys as Android, so favourites carry over
         var n = 0
         M3uParser.parse(input.source().buffer()) { e ->
             n++
             out += Channel(
-                key = e.tvgId?.takeIf { it.isNotBlank() }?.let { "$it|${e.name}" } ?: e.name,
+                key = keys.keyFor(null, e.tvgId, e.name, e.groupTitle),
                 name = e.name, url = e.url, logo = e.tvgLogo, group = e.groupTitle ?: "Other",
                 number = e.tvgChno ?: n, epgId = e.tvgId ?: e.tvgName, userAgent = e.userAgent ?: s.userAgent.ifBlank { null }, referrer = e.referrer,
             )
@@ -87,10 +88,11 @@ object Loader {
         get(XtreamUrls.api(c, "get_live_streams")).use { r ->
             check(r.isSuccessful) { "Server answered HTTP ${r.code}" }
             var n = 0
+            val keys = app.tiviate.core.match.StableKeyAssigner()
             XtreamJson.liveStreams(r.body.source()) { st ->
                 n++
                 out += Channel(
-                    key = st.streamId.toString(), name = st.name, url = XtreamUrls.live(c, st.streamId, "ts"), logo = st.icon,
+                    key = keys.keyFor(st.streamId, st.epgChannelId, st.name, cats[st.categoryId]), name = st.name, url = XtreamUrls.live(c, st.streamId, "ts"), logo = st.icon,
                     group = cats[st.categoryId] ?: "Other", number = st.num ?: n, epgId = st.epgChannelId, userAgent = null, referrer = null,
                 )
             }
