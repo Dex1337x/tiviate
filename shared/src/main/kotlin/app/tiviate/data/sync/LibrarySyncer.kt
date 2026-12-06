@@ -1,5 +1,6 @@
 package app.tiviate.data.sync
 
+import app.tiviate.data.db.blocking
 import app.tiviate.core.xtream.XtreamCategory
 import app.tiviate.core.xtream.XtreamCredentials
 import app.tiviate.core.xtream.XtreamJson

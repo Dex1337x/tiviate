@@ -1,5 +1,6 @@
 package app.tiviate
 
+import app.tiviate.data.init
 import android.app.Application
 import app.tiviate.ui.images.buildImageLoader
 import coil3.ImageLoader

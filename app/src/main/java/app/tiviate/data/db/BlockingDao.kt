@@ -9,7 +9,7 @@ import androidx.room.Upsert
 
 /** Vivate: the sync's blocking writes (Android allows them; the PC's DAOs must suspend), beside each app. */
 @Dao
-interface BlockingDao {
+interface BlockingRoomDao {
     @Query(
         """SELECT id, stableKey, epgRef, logoFallback, name, hidden, customSort, addedAt, epgOverride, renamed, ownNumber
            FROM channel WHERE playlistId = :playlistId AND stableKey IN (:keys)""",
@@ -55,3 +55,10 @@ interface BlockingDao {
     @Query("DELETE FROM movie WHERE playlistId = :playlistId AND syncStamp != :keep") fun deleteStaleMoviesBlocking(playlistId: Long, keep: Long): Int
     @Query("DELETE FROM series WHERE playlistId = :playlistId AND syncStamp != :keep") fun deleteStaleSeriesBlocking(playlistId: Long, keep: Long): Int
 }
+
+typealias BlockingDao = BlockingRoomDao
+
+fun TiviateDatabase.blocking(): BlockingDao = blockingRoom()
+
+/** Several blocking writes in one transaction. */
+fun <T> TiviateDatabase.blockingTransaction(block: () -> T): T = runInTransaction<T> { block() }

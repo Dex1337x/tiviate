@@ -1,5 +1,6 @@
 package app.tiviate.data.sync
 
+import app.tiviate.data.db.blocking
 import app.tiviate.core.m3u.M3uParser
 import app.tiviate.core.match.NameEditor
 import app.tiviate.core.match.StableKeyAssigner

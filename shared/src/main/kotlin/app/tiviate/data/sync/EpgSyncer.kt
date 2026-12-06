@@ -1,5 +1,7 @@
 package app.tiviate.data.sync
 
+import app.tiviate.data.db.blocking
+import app.tiviate.data.db.blockingTransaction
 import app.tiviate.core.io.Decompress
 import app.tiviate.core.match.EpgMatcher
 import app.tiviate.core.match.NameNormalizer
@@ -320,7 +322,7 @@ class EpgLinker(
         }
         if (updates.isEmpty()) return
         // Off the main thread: Settings relinks from it, and this transaction blocks (a crash, GitHub discussion #50).
-        withContext(Dispatchers.IO) { db.runInTransaction { for ((id, ref, icon) in updates) db.blocking().setEpgBlocking(id, ref, icon) } }
+        withContext(Dispatchers.IO) { db.blockingTransaction { for ((id, ref, icon) in updates) db.blocking().setEpgBlocking(id, ref, icon) } }
     }
 
     companion object {

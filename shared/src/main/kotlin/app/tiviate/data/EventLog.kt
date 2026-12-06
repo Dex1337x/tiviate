@@ -1,6 +1,5 @@
 package app.tiviate.data
 
-import android.content.Context
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -32,7 +31,7 @@ class EventLog(private val dir: File, private val maxBytes: Long = 300_000L) {
 
         @Volatile private var current: EventLog? = null
 
-        fun init(context: Context) { current = EventLog(context.filesDir) }
+        fun init(dir: java.io.File) { current = EventLog(dir) }
 
         /** Writes down what happened, in the app's diary and the system log. */
         fun note(area: String, message: String) {

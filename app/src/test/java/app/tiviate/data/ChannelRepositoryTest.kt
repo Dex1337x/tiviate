@@ -1,5 +1,6 @@
 package app.tiviate.data
 
+import app.tiviate.data.db.blocking
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4

@@ -9,7 +9,7 @@ import androidx.room.Upsert
 
 /** Vivate: the sync's blocking writes (on the PC they suspend, as Room requires there's DAOs must suspend), beside each app. */
 @Dao
-interface BlockingDao {
+interface BlockingRoomDao {
     @Query(
         """SELECT id, stableKey, epgRef, logoFallback, name, hidden, customSort, addedAt, epgOverride, renamed, ownNumber
            FROM channel WHERE playlistId = :playlistId AND stableKey IN (:keys)""",
@@ -55,3 +55,23 @@ interface BlockingDao {
     @Query("DELETE FROM movie WHERE playlistId = :playlistId AND syncStamp != :keep") suspend fun deleteStaleMoviesBlocking(playlistId: Long, keep: Long): Int
     @Query("DELETE FROM series WHERE playlistId = :playlistId AND syncStamp != :keep") suspend fun deleteStaleSeriesBlocking(playlistId: Long, keep: Long): Int
 }
+
+/** The same calls as Android's, blocking (the sync runs them on its own threads). */
+class BlockingDao(private val room: BlockingRoomDao) {
+    fun storedBlocking(playlistId: Long, keys: List<String>) = kotlinx.coroutines.runBlocking { room.storedBlocking(playlistId, keys) }
+    fun updateAllBlocking(rows: List<ChannelEntity>) = kotlinx.coroutines.runBlocking { room.updateAllBlocking(rows) }
+    fun insertNewBlocking(rows: List<ChannelEntity>) = kotlinx.coroutines.runBlocking { room.insertNewBlocking(rows) }
+    fun upsertBlocking(playlistId: Long, rows: List<ChannelEntity>) = kotlinx.coroutines.runBlocking { room.upsertBlocking(playlistId, rows) }
+    fun setEpgBlocking(id: Long, epgRef: String?, logoFallback: String?) = kotlinx.coroutines.runBlocking { room.setEpgBlocking(id, epgRef, logoFallback) }
+    fun hasGroupsBlocking(playlistId: Long) = kotlinx.coroutines.runBlocking { room.hasGroupsBlocking(playlistId) }
+    fun insertProgrammesBlocking(rows: List<ProgrammeEntity>) = kotlinx.coroutines.runBlocking { room.insertProgrammesBlocking(rows) }
+    fun upsertMoviesBlocking(rows: List<MovieEntity>) = kotlinx.coroutines.runBlocking { room.upsertMoviesBlocking(rows) }
+    fun upsertSeriesBlocking(rows: List<SeriesEntity>) = kotlinx.coroutines.runBlocking { room.upsertSeriesBlocking(rows) }
+    fun deleteStaleMoviesBlocking(playlistId: Long, keep: Long) = kotlinx.coroutines.runBlocking { room.deleteStaleMoviesBlocking(playlistId, keep) }
+    fun deleteStaleSeriesBlocking(playlistId: Long, keep: Long) = kotlinx.coroutines.runBlocking { room.deleteStaleSeriesBlocking(playlistId, keep) }
+}
+
+fun TiviateDatabase.blocking(): BlockingDao = BlockingDao(blockingRoom())
+
+/** On the PC each write keeps its own transaction (Room there has no blocking transaction). */
+fun <T> TiviateDatabase.blockingTransaction(block: () -> T): T = block()

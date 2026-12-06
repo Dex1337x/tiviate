@@ -26,5 +26,6 @@ abstract class TiviateDatabase : RoomDatabase() {
     abstract fun profiles(): ProfileDao
     /** Vivate: hand-built queries (their type differs between Android and the PC). */
     abstract fun raw(): ChannelRawDao
-    abstract fun blocking(): BlockingDao
+    /** The sync's blocking writes: use [blocking] (blocking on every platform). */
+    abstract fun blockingRoom(): BlockingRoomDao
 }
