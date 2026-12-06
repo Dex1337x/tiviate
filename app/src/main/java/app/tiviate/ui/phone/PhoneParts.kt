@@ -69,8 +69,8 @@ object PhoneHomeView {
 fun PhoneBottomBar(selected: PhoneTab, onHome: Boolean = false) {
     val nav = LocalNavigator.current
     Row(
-        Modifier.fillMaxWidth().background(Tokens.Surface).padding(horizontal = 8.dp, vertical = 6.dp).testTag("phone_bottom_bar"),
-        horizontalArrangement = Arrangement.SpaceAround,
+        Modifier.fillMaxWidth().background(Tokens.Surface).padding(horizontal = 4.dp, vertical = 6.dp).testTag("phone_bottom_bar"),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         BarItem(Icons.Rounded.LiveTv, t("Live"), selected == PhoneTab.LIVE, "tab_live") {
             PhoneHomeView.current = PhoneView.CHANNELS
@@ -98,12 +98,19 @@ fun PhoneBottomBar(selected: PhoneTab, onHome: Boolean = false) {
     }
 }
 
+// Vivate: every item gets an equal share of the bar and its label shrinks to fit, so the bar never runs off
+// the screen with big phone fonts or display sizes.
 @Composable
-private fun BarItem(icon: ImageVector, label: String, selected: Boolean, tag: String, onClick: () -> Unit) {
-    FocusSurface(onClick = onClick, modifier = Modifier.testTag(tag), container = Color.Transparent, shape = Tokens.SmallShape, scale = 1f) {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+private fun androidx.compose.foundation.layout.RowScope.BarItem(icon: ImageVector, label: String, selected: Boolean, tag: String, onClick: () -> Unit) {
+    FocusSurface(onClick = onClick, modifier = Modifier.weight(1f).testTag(tag), container = Color.Transparent, shape = Tokens.SmallShape, scale = 1f) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(icon, contentDescription = null, tint = if (selected) Tokens.Cyan else Tokens.TextSecondary, modifier = Modifier.size(24.dp))
-            Text(label, maxLines = 1, style = TextStyle(color = if (selected) Tokens.Cyan else Tokens.TextSecondary, fontSize = Tokens.CaptionSize, fontWeight = FontWeight.SemiBold))
+            var scale by remember(label) { mutableStateOf(1f) }
+            Text(
+                label, maxLines = 1, softWrap = false,
+                style = TextStyle(color = if (selected) Tokens.Cyan else Tokens.TextSecondary, fontSize = Tokens.CaptionSize * scale, fontWeight = FontWeight.SemiBold),
+                onTextLayout = { if (it.didOverflowWidth && scale > 0.5f) scale = (scale * 0.9f).coerceAtLeast(0.5f) },
+            )
         }
     }
 }
