@@ -2,7 +2,6 @@ package app.tiviate.data
 
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.distinctUntilChanged
-import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
@@ -12,7 +11,6 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
-import androidx.datastore.preferences.preferencesDataStoreFile
 import java.io.File
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -560,9 +558,9 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
             p[AUDIO_OFFSET] = next.audioOffsetMs
             p[PIP_ON_HOME] = next.pipOnHome
             p[BACKGROUND_PLAYBACK] = next.backgroundPlayback
-            p[BUTTON_ACTIONS] = app.tiviate.ui.player.RemoteButtons.encode(next.buttonActions)
-            p[BUTTON_DOUBLE_ACTIONS] = app.tiviate.ui.player.RemoteButtons.encode(next.buttonDoubleActions)
-            p[BUTTON_LONG_ACTIONS] = app.tiviate.ui.player.RemoteButtons.encode(next.buttonLongActions)
+            p[BUTTON_ACTIONS] = ButtonMap.encode(next.buttonActions)
+            p[BUTTON_DOUBLE_ACTIONS] = ButtonMap.encode(next.buttonDoubleActions)
+            p[BUTTON_LONG_ACTIONS] = ButtonMap.encode(next.buttonLongActions)
             p[REMOTE_ADVANCED] = next.remoteAdvanced
             p[LOADING_SPINNER] = next.loadingSpinner
             p[RECORDING_ALLOWED] = next.recordingAllowed
@@ -734,9 +732,9 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
         audioOffsetMs = p[AUDIO_OFFSET] ?: 0,
         pipOnHome = p[PIP_ON_HOME] ?: false,
         backgroundPlayback = p[BACKGROUND_PLAYBACK] ?: false,
-        buttonActions = app.tiviate.ui.player.RemoteButtons.decode(p[BUTTON_ACTIONS].orEmpty()),
-        buttonDoubleActions = app.tiviate.ui.player.RemoteButtons.decode(p[BUTTON_DOUBLE_ACTIONS].orEmpty()),
-        buttonLongActions = app.tiviate.ui.player.RemoteButtons.decode(p[BUTTON_LONG_ACTIONS].orEmpty()),
+        buttonActions = ButtonMap.decode(p[BUTTON_ACTIONS].orEmpty()),
+        buttonDoubleActions = ButtonMap.decode(p[BUTTON_DOUBLE_ACTIONS].orEmpty()),
+        buttonLongActions = ButtonMap.decode(p[BUTTON_LONG_ACTIONS].orEmpty()),
         remoteAdvanced = p[REMOTE_ADVANCED] ?: false,
         loadingSpinner = p[LOADING_SPINNER] ?: true,
         recordingAllowed = p[RECORDING_ALLOWED] ?: true,
@@ -983,7 +981,6 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
         private val ANIMATIONS = booleanPreferencesKey("animations")
         private val LANGUAGE = stringPreferencesKey("language")
 
-        fun create(context: Context): SettingsStore = forFile(context.preferencesDataStoreFile("settings"))
 
         fun forFile(file: File): SettingsStore = SettingsStore(PreferenceDataStoreFactory.create(produceFile = { file }))
     }

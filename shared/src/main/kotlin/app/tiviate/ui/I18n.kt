@@ -1,6 +1,5 @@
 package app.tiviate.ui
 
-import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -33,17 +32,20 @@ object I18n {
         else -> locale.language
     }
 
+    /** Reads a language file ("i18n/<tag>.json"): the app's assets on Android, the program's resources on the PC. */
+    var reader: (String) -> String? = { null }
+
     /** Loads [tag], or the TV's language when null. */
-    fun use(context: Context, tag: String?) {
+    fun use(tag: String?) {
         val wanted = tag ?: tagFor(Locale.getDefault())
         val resolved = when (wanted) { "iw" -> "he"; "in" -> "id"; else -> wanted }
         if (resolved == current && table.isNotEmpty()) return
         current = resolved
-        table = if (resolved == "en") emptyMap() else load(context, resolved)
+        table = if (resolved == "en") emptyMap() else load(resolved)
     }
 
-    private fun load(context: Context, tag: String): Map<String, String> = runCatching {
-        val json = context.assets.open("i18n/$tag.json").bufferedReader().use { it.readText() }
+    private fun load(tag: String): Map<String, String> = runCatching {
+        val json = reader("i18n/$tag.json")!!
         val obj = JSONObject(json)
         obj.keys().asSequence().associateWith { obj.getString(it) }
     }.getOrDefault(emptyMap())

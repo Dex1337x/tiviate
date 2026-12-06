@@ -11,6 +11,8 @@ plugins {
 
 android {
     sourceSets["androidTest"].assets.srcDir("$projectDir/schemas")
+    // Vivate: code shared with the Windows / Linux app (desktop/), compiled into both.
+    sourceSets["main"].java.srcDir("$rootDir/shared/src/main/kotlin")
     namespace = "app.tiviate"
     compileSdk = 36
 

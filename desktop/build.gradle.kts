@@ -6,6 +6,7 @@ plugins {
     kotlin("jvm") version "2.3.21"
     id("org.jetbrains.kotlin.plugin.compose") version "2.3.21"
     id("org.jetbrains.compose") version "1.12.0"
+    id("com.google.devtools.ksp") version "2.3.12"
 }
 
 repositories {
@@ -21,6 +22,8 @@ kotlin {
 sourceSets {
     main {
         kotlin.srcDir("../core/src/main/kotlin")
+        // Code shared with the Android app (database, data, screens as they move over).
+        kotlin.srcDir("../shared/src/main/kotlin")
     }
 }
 
@@ -38,6 +41,18 @@ dependencies {
     implementation("xmlpull:xmlpull:1.1.3.1")
     implementation("net.sf.kxml:kxml2:2.3.0")
     implementation("uk.co.caprica:vlcj:4.8.3")
+    // The Android app's database (Room on the PC, with its own SQLite).
+    implementation("androidx.room:room-runtime:2.8.5")
+    implementation("androidx.room:room-paging:2.8.5")
+    implementation("androidx.sqlite:sqlite-bundled:2.6.2")
+    implementation("androidx.paging:paging-common:3.3.6")
+    implementation("org.json:json:20250517")
+    implementation("androidx.datastore:datastore-preferences-core:1.3.0")
+    ksp("androidx.room:room-compiler:2.8.5")
+}
+
+ksp {
+    arg("room.generateKotlin", "true")
 }
 
 val appVersion = (System.getenv("VIVATE_VERSION") ?: "1.0.0")
