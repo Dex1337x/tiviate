@@ -284,8 +284,8 @@ fun VodPlayerScreen(item: VodPlay) {
                 ChoiceDialog(
                     t("Player"),
                     listOf(app.tiviate.data.PlayerChoice.VLC, app.tiviate.data.PlayerChoice.MEDIA3).map { c ->
-                        Choice(c.label, memory.getString(item.itemKey, null) == c.name) {
-                            memory.edit().putString(item.itemKey, c.name).apply()
+                        Choice(c.label, memory.getString("vod:" + item.itemKey, null) == c.name) {
+                            memory.edit().putString("vod:" + item.itemKey, c.name).apply()
                             val at = engine.seekInfo()?.positionMs ?: item.startAtMs
                             graph.player.playVod(item.url, item.itemKey, at, item.userAgent, null)
                             picker = null; touched()

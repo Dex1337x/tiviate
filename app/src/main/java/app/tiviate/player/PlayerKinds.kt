@@ -13,11 +13,15 @@ object PlayerKinds {
     const val VOD = "vod"
     const val ADDON = "addon"
 
-    fun of(key: String?): String = when {
-        key == null -> LIVE
-        key.startsWith("addon:") -> ADDON
-        key.startsWith("movie:") || key.startsWith("episode:") || key.startsWith("recording:") -> VOD
-        else -> LIVE
+    // Films and episodes reach the engine as "vod:<item key>" (PlayerController.playVod).
+    fun of(raw: String?): String = when (val key = raw?.removePrefix("vod:")) {
+        null -> LIVE
+        else -> when {
+            key.startsWith("addon:") -> ADDON
+            key.startsWith("movie:") || key.startsWith("episode:") || key.startsWith("recording:") -> VOD
+            raw!!.startsWith("vod:") -> VOD
+            else -> LIVE
+        }
     }
 
     /**
@@ -38,10 +42,10 @@ object PlayerKinds {
 
     /** Once: films and episodes forget the player they last used, so the 4K/Media3 defaults apply to them. */
     fun migrate(prefs: SharedPreferences) {
-        if (prefs.getBoolean("migrated_vod_players", false)) return
+        if (prefs.getBoolean("migrated_vod_players2", false)) return
         prefs.edit().apply {
-            prefs.all.keys.filter { it.startsWith("addon:") || it.startsWith("movie:") || it.startsWith("episode:") }.forEach { remove(it) }
-            putBoolean("migrated_vod_players", true)
+            prefs.all.keys.filter { it.startsWith("vod:") || it.startsWith("addon:") || it.startsWith("movie:") || it.startsWith("episode:") }.forEach { remove(it) }
+            putBoolean("migrated_vod_players2", true)
         }.apply()
     }
 
