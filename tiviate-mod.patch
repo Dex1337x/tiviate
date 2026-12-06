@@ -131,7 +131,7 @@ index 1b86ce7..ee9ef88 100644
      <uses-permission android:name="android.permission.WAKE_LOCK" />
      <uses-permission
          android:name="android.permission.READ_EXTERNAL_STORAGE"
-@@ -81,7 +83,7 @@
+@@ -81,7 +85,7 @@
          <activity-alias
              android:name=".MainActivity"
              android:banner="@drawable/banner"
@@ -140,7 +140,7 @@ index 1b86ce7..ee9ef88 100644
              android:exported="true"
              android:icon="@mipmap/ic_launcher"
              android:label="@string/app_name"
-@@ -179,7 +181,7 @@
+@@ -179,7 +183,7 @@
          <activity-alias
              android:name=".icon.Dark"
              android:banner="@drawable/banner_dark"
@@ -3325,13 +3325,13 @@ index 9d14c7a..5769c3e 100644
      val tunneling: Boolean = false,
      /** Always play the best quality the TV supports; off = automatic (adapts to the connection). */
      val highestQuality: Boolean = true,
-@@ -140,4 +140,4 @@
+@@ -140,4 +198,4 @@
      /** Back on the guide asks for a second press before leaving. */
      val confirmExit: Boolean = true,
 -    val upDownMode: UpDownMode = UpDownMode.UP_NEXT_DOWN_OPTIONS,
 +    val upDownMode: UpDownMode = UpDownMode.ZAP,
      /** Left/Right in fullscreen switch to the previous/next channel (instead of groups / TV guide). */
-@@ -281,7 +337,7 @@ data class AppSettings(
+@@ -281,7 +339,7 @@ data class AppSettings(
      /** udpxy-style proxy for udp:// and rtp:// channels ("192.168.1.1:4022"); null = play them directly. */
      val udpProxy: String? = null,
      /** Dolby / DTS go to the TV or receiver as they are when it can take them; off = Tiviate decodes them. */
@@ -3340,7 +3340,7 @@ index 9d14c7a..5769c3e 100644
      /** Channel logos: the guide's icon before the playlist's logo. */
      val guideLogosFirst: Boolean = false,
      /** "Logos folder": a picked folder (document tree link) whose pictures replace channel logos. */
-@@ -319,7 +375,7 @@ data class AppSettings(
+@@ -319,7 +377,7 @@ data class AppSettings(
      /** Resting on a live game's card plays its channel beside the board (an imd-tv idea, off by default). */
      val sportsPreview: Boolean = false,
      // --- B2: appearance
@@ -3349,12 +3349,12 @@ index 9d14c7a..5769c3e 100644
      val backgroundTheme: BackgroundTheme = BackgroundTheme.DARK,
      val fontSize: FontSize = FontSize.MEDIUM,
      /** Panel transparency, 0 (solid) to 60 %. */
-@@ -348,3 +348,3 @@
+@@ -348,3 +406,3 @@
      val guideOffsets: Set<String> = emptySet(),
 -    val animations: Boolean = true,
 +    val animations: Boolean = false,
      /** UI language tag, null = the TV's language. */
-@@ -406,6 +462,27 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
+@@ -406,6 +464,27 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
              p.setOrRemove(ACTIVE_PLAYLIST, next.activePlaylistId)
              p[BUFFER] = next.bufferPreset.name
              p[SOFTWARE_DECODER] = next.preferSoftwareDecoder
@@ -3382,7 +3382,7 @@ index 9d14c7a..5769c3e 100644
              p[TUNNELING] = next.tunneling
              p[HIGHEST_QUALITY] = next.highestQuality
              p[MATCH_REFRESH] = next.matchRefreshRate
-@@ -551,6 +627,27 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
+@@ -551,6 +630,27 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
          activePlaylistId = p[ACTIVE_PLAYLIST],
          bufferPreset = BufferPreset.fromStored(p[BUFFER]),
          preferSoftwareDecoder = p[SOFTWARE_DECODER] ?: false,
@@ -3410,10 +3410,10 @@ index 9d14c7a..5769c3e 100644
          tunneling = p[TUNNELING] ?: false,
          highestQuality = p[HIGHEST_QUALITY] ?: true,
          matchRefreshRate = p[MATCH_REFRESH] ?: false,
-@@ -568 +568 @@
+@@ -568 +668 @@
 -        upDownMode = p[UP_DOWN]?.let { runCatching { UpDownMode.valueOf(it) }.getOrNull() } ?: UpDownMode.UP_NEXT_DOWN_OPTIONS,
 +        upDownMode = p[UP_DOWN]?.let { runCatching { UpDownMode.valueOf(it) }.getOrNull() } ?: UpDownMode.ZAP,
-@@ -652,7 +748,7 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
+@@ -652,7 +752,7 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
          unlockMinutes = p[UNLOCK_MINUTES] ?: 0,
          pinLockout = p[PIN_LOCKOUT] ?: true,
          udpProxy = p[UDP_PROXY],
@@ -3422,7 +3422,7 @@ index 9d14c7a..5769c3e 100644
          guideLogosFirst = p[GUIDE_LOGOS_FIRST] ?: false,
          logoFolder = p[LOGO_FOLDER],
          programmeHistory = p[PROGRAMME_HISTORY]?.split('')?.filter { it.isNotBlank() }.orEmpty(),
-@@ -672,7 +768,7 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
+@@ -672,7 +772,7 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
          sportsBestQuality = p[SPORTS_BEST_QUALITY] ?: true,
          sportsHideScores = enumOr(p[SPORTS_HIDE_SCORES], ScoreSpoilers.OFF),
          sportsPreview = p[SPORTS_PREVIEW] ?: false,
@@ -3431,10 +3431,10 @@ index 9d14c7a..5769c3e 100644
          backgroundTheme = enumOr(p[BACKGROUND], BackgroundTheme.DARK),
          fontSize = enumOr(p[FONT_SIZE], FontSize.MEDIUM),
          panelTransparency = p[TRANSPARENCY] ?: 0,
-@@ -695 +695 @@
+@@ -695 +795 @@
 -        animations = p[ANIMATIONS] ?: true,
 +        animations = p[ANIMATIONS] ?: false,
-@@ -707,6 +803,27 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
+@@ -707,6 +807,27 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
          private val ACTIVE_PLAYLIST = longPreferencesKey("active_playlist")
          private val BUFFER = stringPreferencesKey("buffer_preset")
          private val SOFTWARE_DECODER = booleanPreferencesKey("prefer_software_decoder")
@@ -3825,7 +3825,7 @@ index 86fb574..445103a 100644
      /** Reddit (Mi Box S): MPEG-TS streams don't state their frame rate, so "Match refresh rate" measures it. */
      private val frameRateMeter = FrameRateMeter()
  
-@@ -148,7 +189,9 @@ class Media3Engine(
+@@ -148,7 +197,9 @@ class Media3Engine(
      var startCount: Int = 0
          private set
      private var pausedAtMs: Long? = null
@@ -3836,7 +3836,7 @@ index 86fb574..445103a 100644
  
      private val retryRunnable = Runnable { startCurrent(keepPlace = true) }
      private val reconnector: Reconnector = Reconnector(
-@@ -163,6 +206,7 @@ class Media3Engine(
+@@ -163,6 +214,7 @@ class Media3Engine(
      internal fun gaveUp(issue: PlaybackIssue, detail: String?) {
          handingOver = true // set before stop(): its idle event must not hide the spinner
          player.stop() // a stalled stream still holds the account's connection
@@ -3844,7 +3844,7 @@ index 86fb574..445103a 100644
          when {
              onGiveUp?.invoke(issue, detail) != true -> showIssue(issue, detail)
              handingOver -> _state.update { it.copy(isBuffering = true, retrying = 0, notice = null) } // not answered at once: still looking
-@@ -180,8 +224,18 @@ class Media3Engine(
+@@ -180,8 +232,18 @@ class Media3Engine(
      private val tick = object : Runnable {
          override fun run() {
              val p = player
@@ -3864,7 +3864,7 @@ index 86fb574..445103a 100644
              }
              main.postDelayed(this, 1_000)
          }
-@@ -203,7 +256,7 @@ class Media3Engine(
+@@ -203,7 +265,7 @@ class Media3Engine(
                  request?.let {
                      if (!it.played) {
                          app.tiviate.data.EventLog.note("Player", "Playing ${app.tiviate.data.Logs.archiveForm(it.url)}")
@@ -3873,7 +3873,7 @@ index 86fb574..445103a 100644
                          request = it.copy(played = true, film = film)
                      }
                  }
-@@ -237,9 +290,227 @@class Media3Engine(
+@@ -237,9 +299,227 @@class Media3Engine(
      }
  
      // Declared after the listener/runnables above: Kotlin initialises properties in order.
@@ -4102,7 +4102,7 @@ index 86fb574..445103a 100644
      init {
          applyPreferences(settings)
          main.post(tick)
-@@ -261,7 +522,9 @@ class Media3Engine(
+@@ -261,7 +541,9 @@ class Media3Engine(
              .build()
      }
  
@@ -4113,7 +4113,7 @@ index 86fb574..445103a 100644
          val renderers = object : DefaultRenderersFactory(context) {
              // Audio sync: the picture follows the audio clock, so shifting the reported clock shifts sound against picture.
              override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink? {
-@@ -286,12 +549,15 @@ class Media3Engine(
+@@ -286,12 +568,15 @@ class Media3Engine(
              .setEnableDecoderFallback(true)
              // FFmpeg audio only when the device has no decoder for the track (AC3/DTS on many TV chips).
              .setExtensionRendererMode(if (s.preferSoftwareAudio) DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER else DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
@@ -4131,7 +4131,7 @@ index 86fb574..445103a 100644
              .build()
          val trackSelector = DefaultTrackSelector(context).apply {
              setParameters(buildUponParameters().setTunnelingEnabled(s.tunneling && !s.videoTextureView)) // tunnelling needs a SurfaceView
-@@ -306,7 +572,9 @@ class Media3Engine(
+@@ -306,7 +591,9 @@ class Media3Engine(
              .setWakeMode(C.WAKE_MODE_NETWORK)
              .build()
              .apply {
@@ -4142,7 +4142,7 @@ index 86fb574..445103a 100644
                  // shortcut: tunnelled playback reports no frames here, so a TS stream's rate stays unknown with tunnelling on.
                  setVideoFrameMetadataListener { presentationTimeUs, _, format, _ ->
                      if (format.frameRate <= 0) frameRateMeter.onFrame(presentationTimeUs)?.let { fps ->
-@@ -314,23 +582,102 @@ class Media3Engine(
+@@ -314,23 +601,102 @@ class Media3Engine(
                      }
                  }
                  playWhenReady = true
@@ -4246,7 +4246,7 @@ index 86fb574..445103a 100644
          settings = newSettings
          if (!needsRebuild) {
              if (prefsChanged) applyPreferences(newSettings)
-@@ -338,10 +685,10 @@ class Media3Engine(
+@@ -338,10 +704,10 @@ class Media3Engine(
          }
          player.removeListener(listener)
          player.release()
@@ -4260,7 +4260,7 @@ index 86fb574..445103a 100644
      }
  
      override fun play(
-@@ -360,6 +707,8 @@ class Media3Engine(
+@@ -360,6 +726,8 @@ class Media3Engine(
          surroundChecked = false
          subtitlesChecked = false
          frameRateMeter.reset()
@@ -4269,7 +4269,7 @@ index 86fb574..445103a 100644
          if (player.playbackParameters.speed != 1f) player.setPlaybackSpeed(1f) // a film's speed never carries over
          _state.value = PlaybackState(channelKey = channelKey, isBuffering = true)
          startCurrent()
-@@ -370,6 +719,7 @@ class Media3Engine(
+@@ -370,6 +738,7 @@ class Media3Engine(
  
      private fun startCurrent(keepPlace: Boolean = false) {
          val r = request ?: return
@@ -4277,7 +4277,7 @@ index 86fb574..445103a 100644
          handingOver = false
          // A film reconnecting mid-way carries on where it was (at its end it starts again, as before).
          val place = if (keepPlace && isFilm() && player.playbackState != Player.STATE_ENDED) player.currentPosition
-@@ -395,6 +745,19 @@ class Media3Engine(
+@@ -395,6 +764,19 @@ class Media3Engine(
          }
          // Rewind live TV: an ordinary live link plays from the buffer once it has a few seconds (else as usual).
          val local = if (bufferable(r)) bufferedLocal?.takeIf { bufferedLink == r.url && liveBuffer?.alive == true } ?: run { startBuffer(r); return } else null
@@ -4297,7 +4297,7 @@ index 86fb574..445103a 100644
          val item = MediaItem.Builder()
              .setUri(local ?: r.url)
              .setMimeType(if (local != null) androidx.media3.common.MimeTypes.APPLICATION_M3U8 else r.forcedMime ?: r.manifestMime ?: StreamType.mimeFromUrl(r.url))
-@@ -411,7 +774,8 @@ class Media3Engine(
+@@ -411,7 +793,8 @@ class Media3Engine(
                  }
              }
              .build()
@@ -4307,7 +4307,7 @@ index 86fb574..445103a 100644
          r.drm?.let { spec -> val manager = DrmSupport.sessionManager(spec, network); factory.setDrmSessionManagerProvider { manager } }
          val source = factory.createMediaSource(item)
          if (place != null) player.setMediaSource(source, place) else player.setMediaSource(source, /* resetPosition = */ true)
-@@ -482,17 +846,17 @@ class Media3Engine(
+@@ -482,17 +865,17 @@ class Media3Engine(
          if (request == null) return
          val paused = pausedAtMs
          if (paused == null) {
@@ -4328,7 +4328,7 @@ index 86fb574..445103a 100644
              }
          }
      }
-@@ -532,6 +896,15 @@ class Media3Engine(
+@@ -532,6 +915,15 @@ class Media3Engine(
      @Volatile var archiveSpan: Pair<Long, Long>? = null
  
      override fun seekInfo(): SeekInfo? {
@@ -4344,7 +4344,7 @@ index 86fb574..445103a 100644
          val p = player
          // An archive knows its own span before the player has parsed anything: the bar is there from the
          // first moment of the stretch, so it does not blink away between one stretch and the next.
-@@ -551,6 +924,8 @@ class Media3Engine(
+@@ -551,6 +943,8 @@ class Media3Engine(
  
      override fun seekTo(positionMs: Long) {
          val info = seekInfo() ?: return
@@ -4353,7 +4353,7 @@ index 86fb574..445103a 100644
          val target = positionMs.coerceIn(0, info.durationMs)
          if (archiveSpan != null) app.tiviate.data.EventLog.note("Player", "Archive seek ${info.positionMs / 1000}s → ${target / 1000}s of ${info.durationMs / 1000}s")
          // Forward into the live end of a rewind window: back to the live edge (going back always goes back, even in a short window).
-@@ -561,9 +936,9 @@ class Media3Engine(
+@@ -561,9 +955,9 @@ class Media3Engine(
          seekInfo()?.let { seekTo(it.positionMs + deltaMs) }
      }
  
@@ -4365,7 +4365,7 @@ index 86fb574..445103a 100644
  
      override fun stop() {
          // Callers may arrive from a background coroutine (e.g. after a playlist sync): the player only runs on its own thread.
-@@ -574,6 +949,8 @@ class Media3Engine(
+@@ -574,6 +968,8 @@ class Media3Engine(
          handingOver = false
          player.stop()
          player.clearMediaItems()
@@ -4374,7 +4374,7 @@ index 86fb574..445103a 100644
          _state.value = PlaybackState()
          liveBuffer?.clear()
          bufferedLink = null
-@@ -584,13 +961,32 @@ class Media3Engine(
+@@ -584,13 +980,32 @@ class Media3Engine(
          liveBuffer?.clear()
          player.removeListener(listener)
          player.release()
@@ -4410,7 +4410,7 @@ index 86fb574..445103a 100644
          val builder = player.trackSelectionParameters.buildUpon()
          if (option == null) {
              builder.clearOverridesOfType(C.TRACK_TYPE_VIDEO)
-@@ -605,6 +1001,21 @@ class Media3Engine(
+@@ -605,6 +1020,21 @@ class Media3Engine(
      fun isAutoQuality(): Boolean = player.trackSelectionParameters.overrides.values.none { it.type == C.TRACK_TYPE_VIDEO }
  
      override fun stats(): PlaybackStats {
@@ -4432,7 +4432,7 @@ index 86fb574..445103a 100644
          val v = player.videoFormat
          val a = player.audioFormat
          return PlaybackStats(
-@@ -626,6 +1037,8 @@ class Media3Engine(
+@@ -626,6 +1056,8 @@ class Media3Engine(
          (f.codecs?.substringBefore('.')?.takeIf { it.isNotBlank() } ?: f.sampleMimeType?.substringAfter('/') ?: "?").uppercase(Locale.ROOT)
  
      override fun selectAudio(option: TrackOption) {
@@ -4441,7 +4441,7 @@ index 86fb574..445103a 100644
          val group = player.currentTracks.groups.getOrNull(option.groupIndex) ?: return
          player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
              .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
-@@ -634,6 +1047,8 @@ class Media3Engine(
+@@ -634,6 +1066,8 @@ class Media3Engine(
      }
  
      override fun selectText(option: TrackOption?) {
@@ -4450,7 +4450,7 @@ index 86fb574..445103a 100644
          val builder = player.trackSelectionParameters.buildUpon()
          if (option == null) {
              builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-@@ -645,9 +1060,13 @@ class Media3Engine(
+@@ -645,9 +1079,13 @@ class Media3Engine(
          player.trackSelectionParameters = builder.build()
      }
  
@@ -4466,7 +4466,7 @@ index 86fb574..445103a 100644
      }
  
      private fun options(type: Int): List<TrackOption> {
-@@ -700,6 +1119,18 @@ class Media3Engine(
+@@ -700,6 +1138,18 @@ class Media3Engine(
              .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS)
              .setConstantBitrateSeekingEnabled(true)
  
@@ -4485,7 +4485,7 @@ index 86fb574..445103a 100644
          private val SOFTWARE_FIRST = MediaCodecSelector { mimeType, secure, tunneling ->
              MediaCodecUtil.getDecoderInfos(mimeType, secure, tunneling).sortedBy { it.hardwareAccelerated }
          }
-@@ -739,3 +1170,30 @@ internal fun autoSubtitles(audioLanguage: String?, enabled: Boolean, forAll: Boo
+@@ -739,3 +1189,30 @@ internal fun autoSubtitles(audioLanguage: String?, enabled: Boolean, forAll: Boo
  /** Which subtitle track: English first, then one without a language; none otherwise. */
  internal fun pickSubtitle(languages: List<String?>): Int? =
      languages.indexOfFirst(::isEnglish).takeIf { it >= 0 } ?: languages.indexOfFirst { it == null || it == "und" }.takeIf { it >= 0 }
@@ -7589,7 +7589,7 @@ index fb2c6dd..989d024 100644
              graph.settings.update { it.copy(lastUpdateCheck = now) }
              val latest = app.tiviate.data.update.UpdateChecker.latest(graph.http)
              if (latest != null && app.tiviate.data.update.UpdateChecker.shouldOffer(latest.version, app.tiviate.BuildConfig.VERSION_NAME, s.skippedUpdate)) {
-@@ -163,6 +214,14 @@ fun AppRoot() {
+@@ -163,6 +219,14 @@ fun AppRoot() {
              }
              // Parental control: a locked channel waits for the PIN; locked Settings open only with it.
              val appSettings by graph.settings.settings.collectAsState(initial = app.tiviate.data.AppSettings())
@@ -7604,7 +7604,7 @@ index fb2c6dd..989d024 100644
              val pinRequest by graph.player.pinRequest.collectAsState()
              val unlocked by graph.player.unlocked.collectAsState()
              // "Stay unlocked: Ask every time": back on the live screens, the PIN is needed again (Settings' own screens keep it).
-@@ -231,7 +290,11 @@ fun AppRoot() {
+@@ -231,7 +295,11 @@ fun AppRoot() {
                  Screen.Welcome -> WelcomeScreen()
                  is Screen.AddPlaylist -> AddPlaylistScreen(screen.type, screen.editId)
                  is Screen.Syncing -> SyncingScreen(screen.playlistId, screen.isEdit)
@@ -7617,7 +7617,7 @@ index fb2c6dd..989d024 100644
                  Screen.Guide -> if (phoneLayout) app.tiviate.ui.phone.PhoneGuide() else GuideScreen()
                  Screen.Search -> SearchScreen()
                  Screen.Sports -> SearchScreen(sports = true)
-@@ -98,2 +146,7 @@ fun AppRoot() {
+@@ -98,2 +166,7 @@ fun AppRoot() {
                  app.tiviate.ui.components.UpdatePrompt.release = latest
 +                app.tiviate.data.update.UpdateSession.updateDetected = true
 +                if (s.pipOnHome) {
@@ -7850,7 +7850,7 @@ index cdbd7fd..e8aa322 100644
 +    }
      toast?.let { app.tiviate.ui.player.Toast(it) }
  }
-@@ -310,7 +310,14 @@ fun GuideScreen() {
+@@ -310,7 +326,14 @@ fun GuideScreen() {
          if (native.action != AndroidKeyEvent.ACTION_DOWN) return false
          when (code) {
              AndroidKeyEvent.KEYCODE_DPAD_UP -> when {
@@ -7866,7 +7866,7 @@ index cdbd7fd..e8aa322 100644
                  listIndex <= 0 -> tabsFocused = true
                  else -> listIndex--
              }
-@@ -376,7 +383,10 @@ fun GuideScreen() {
+@@ -376,7 +399,10 @@ fun GuideScreen() {
              // Up on the top row: the tabs above the guide.
              // Up on the top row: the tabs above the guide (GitHub #5); a hold that reaches the top just stops there.
              AndroidKeyEvent.KEYCODE_DPAD_UP -> if (native.repeatCount == 0) { if (state.row == 0) tabsFocused = true else guideHold.start(-1, scope) }
@@ -7878,7 +7878,7 @@ index cdbd7fd..e8aa322 100644
              AndroidKeyEvent.KEYCODE_CHANNEL_UP, AndroidKeyEvent.KEYCODE_PAGE_UP ->
                  visibleRows().let { n -> state.moveRow(-n, rows, rowProgrammes((state.row - n).coerceAtLeast(0))) }
              AndroidKeyEvent.KEYCODE_CHANNEL_DOWN, AndroidKeyEvent.KEYCODE_PAGE_DOWN ->
-@@ -503,11 +513,14 @@ fun GuideScreen() {
+@@ -503,11 +529,14 @@ fun GuideScreen() {
                  }
              }
              val focusedChannel = withTick(tick) { if (listView) listChannel else channelAt(state.row) }
@@ -7917,11 +7917,11 @@ index eab4f2b..6ed0bc2 100644
  import androidx.compose.runtime.setValue
  import androidx.compose.ui.Modifier
  import androidx.compose.ui.focus.FocusRequester
-@@ -256,2 +256,3 @@ fun NavRail(
+@@ -256,2 +258,3 @@ fun NavRail(
      onSports: (() -> Unit)? = null,
 +    onPlaylists: (() -> Unit)? = null,
      /** Profiles on: who is watching, to switch. */
-@@ -263,6 +265,12 @@ fun NavRail(
+@@ -263,6 +266,12 @@ fun NavRail(
      /** Right: by default the groups beside it ([onTv]). */
      onRight: () -> Unit = onTv,
  ) {
@@ -7934,7 +7934,7 @@ index eab4f2b..6ed0bc2 100644
      val search = remember { FocusRequester() }
      val tv = remember { FocusRequester() }
      val settings = remember { FocusRequester() }
-@@ -280,32 +287,67 @@ fun NavRail(
+@@ -280,32 +289,67 @@ fun NavRail(
              .testTag("guide_rail"),
          verticalArrangement = Arrangement.spacedBy(8.dp),
      ) {
@@ -8368,7 +8368,7 @@ index 567f72c..0106ad9 100644
  import androidx.compose.runtime.Composable
  import androidx.compose.runtime.LaunchedEffect
  import androidx.compose.ui.Alignment
-@@ -59,6 +58,6 @@ fun ZapBanner(
+@@ -59,6 +60,6 @@ fun ZapBanner(
      ) {
          Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
 -            above()
@@ -8403,7 +8403,7 @@ index 56d31d3..86960a8 100644
  import androidx.compose.material.icons.rounded.PlayArrow
  import androidx.compose.material.icons.rounded.Palette
  import androidx.compose.material.icons.rounded.CalendarMonth
-@@ -123,6 +124,6 @@ private enum class Section(val tag: String, val english: String, val icon: Image
+@@ -123,6 +127,6 @@ private enum class Section(val tag: String, val english: String, val icon: Image
 -    SPORTS("section_sports", "Sports", Icons.Rounded.SportsSoccer),
      APPEARANCE("section_appearance", "Appearance", Icons.Rounded.Palette),
      PLAYER("section_player", "Playback", Icons.Rounded.PlayCircle),
@@ -8411,7 +8411,7 @@ index 56d31d3..86960a8 100644
      REMOTE("section_remote", "Remote control", Icons.Rounded.SettingsRemote),
      RECORDING("section_recording", "Recording", Icons.Rounded.FiberManualRecord),
      PARENTAL("section_parental", "Parental control", Icons.Rounded.Lock),
-@@ -230,8 +230,8 @@ private fun SectionContent(section: Section) {
+@@ -230,8 +234,8 @@ private fun SectionContent(section: Section) {
                  Section.PLAYLISTS -> PlaylistsSection()
 -                Section.GUIDE -> GuideSection()
 -                Section.SPORTS -> SportsSection()
@@ -8422,7 +8422,7 @@ index 56d31d3..86960a8 100644
                  Section.REMOTE -> RemoteSection()
                  Section.RECORDING -> RecordingSection()
                  Section.PARENTAL -> ParentalSection()
-@@ -243,0 +244,23 @@
+@@ -243,0 +248,23 @@
 +@Composable
 +private fun GuideAndSportsSection() {
 +    var sports by remember { mutableStateOf(false) }
@@ -8446,7 +8446,7 @@ index 56d31d3..86960a8 100644
 +        }
 +    }
 +}
-@@ -480,6 +483,31 @@ private fun GeneralSection() {
+@@ -480,6 +507,31 @@ private fun GeneralSection() {
      }
      SectionColumn {
          Heading(t("General"))
@@ -8478,7 +8478,7 @@ index 56d31d3..86960a8 100644
          ValueRow(t("Language"), settings.language?.let { tag -> app.tiviate.ui.I18n.LANGUAGES.firstOrNull { it.first == tag }?.second } ?: t("TV's language"), "setting_language") { pickLanguage = true }
          ToggleRow(t("Open last channel fullscreen on start"), settings.startFullscreen, { update { it.copy(startFullscreen = !it.startFullscreen) } }, tag = "setting_start_fullscreen")
          // Phones upright (GitHub discussion #42): the last channel plays below the list; a TV always resumes it.
-@@ -801,7 +829,7 @@ private fun PlaylistsSection() {
+@@ -801,7 +853,7 @@ private fun PlaylistsSection() {
                  val organiser = remember(active) {
                      app.tiviate.data.PhoneOrganiser(
                          graph.channels, active,
@@ -8487,7 +8487,7 @@ index 56d31d3..86960a8 100644
                          restore = { json ->
                              require(org.json.JSONObject(json).optString("app") == "Tiviate") { "Not a Tiviate backup" }
                              graph.appScope.launch {
-@@ -810,6 +838,14 @@ private fun PlaylistsSection() {
+@@ -810,6 +862,14 @@ private fun PlaylistsSection() {
                              }
                          },
                          addGuide = { url -> graph.playlists.addEpgSource(url) },
@@ -8502,7 +8502,7 @@ index 56d31d3..86960a8 100644
                      )
                  }
                  app.tiviate.ui.components.PhonePanel(app.tiviate.data.PhoneLink.Form.ORGANISE, onReceive = {}, Modifier.fillMaxWidth(), onAsk = organiser::answer)
-@@ -955,13 +991,16 @@ private fun GuideSection() {
+@@ -955,13 +1015,16 @@ private fun GuideSection() {
          }
          return
      }
@@ -8521,7 +8521,7 @@ index 56d31d3..86960a8 100644
                  Text(XtreamUrls.redact(s.url), maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize))
                  Caption(s.lastSyncAt?.let { tf("Updated %s", DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it))) } ?: t("Not updated yet"))
                  s.lastError?.let { Text(t(it), style = TextStyle(color = Tokens.Danger, fontSize = Tokens.CaptionSize)) } // known errors are translated
-@@ -979,8 +1018,16 @@ private fun GuideSection() {
+@@ -979,8 +1042,16 @@ private fun GuideSection() {
                  }
                  Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                      if (!renaming) ActionButton(t("Rename"), { renaming = true }, tag = "epg_rename_${s.id}")
@@ -8539,7 +8539,7 @@ index 56d31d3..86960a8 100644
                          ActionButton(t("Move up"), { scope.launch { graph.playlists.moveEpgSource(s.id, up = true) } }, tag = "epg_up_${s.id}")
                          ActionButton(t("Move down"), { scope.launch { graph.playlists.moveEpgSource(s.id, up = false) } }, tag = "epg_down_${s.id}")
                      }
-@@ -997,7 +1044,7 @@ private fun GuideSection() {
+@@ -997,7 +1068,7 @@ private fun GuideSection() {
                  if (!updating) graph.appScope.launch { runCatching { graph.playlists.refreshGuide(pid) } }
              }, primary = true, tag = "epg_refresh")
          }
@@ -8548,7 +8548,7 @@ index 56d31d3..86960a8 100644
          settings.activePlaylistId?.let { pid ->
              Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                  ActionButton(if (unguided == null) t("Channels without a guide") else t("Hide the list"), {
-@@ -1103,93 +1103,129 @@
+@@ -1103,93 +1174,129 @@
 -@Composable
 -private fun PlayerSection() {
 -    val graph = LocalGraph.current
@@ -8771,7 +8771,7 @@ index 56d31d3..86960a8 100644
 +        }
 +    }
 +}
-@@ -1196 +1196,153 @@ private fun nextPreset(p: BufferPreset) = BufferPreset.entries[(p.ordinal + 1) % BufferPreset.entries.size]
+@@ -1196 +1303,153 @@ private fun nextPreset(p: BufferPreset) = BufferPreset.entries[(p.ordinal + 1) % BufferPreset.entries.size]
 +/** Vivate: Private Internet Access for this app only (see [app.tiviate.vpn.PiaVpn]). */
 +@Composable
 +private fun VpnSection() {
@@ -8925,7 +8925,7 @@ index 56d31d3..86960a8 100644
 +}
 +
  private fun nextPreset(p: BufferPreset) = BufferPreset.entries[(p.ordinal + 1) % BufferPreset.entries.size]
-@@ -1274,6 +1415,49 @@ private fun AppearanceSection() {
+@@ -1274,6 +1533,49 @@ private fun AppearanceSection() {
          ValueRow(t("Clock size"), settings.clockSize.label, "setting_clock_size") { update { it.copy(clockSize = app.tiviate.data.ClockSize.entries.after(it.clockSize)) } }
          ToggleRow(t("Show the date"), settings.clockShowDate, { update { it.copy(clockShowDate = !it.clockShowDate) } }, tag = "setting_clock_date")
          ValueRow(t("Clock on the video"), settings.clockCorner.label, "setting_clock_corner") { update { it.copy(clockCorner = app.tiviate.data.ClockCorner.entries.after(it.clockCorner)) } }
@@ -8975,7 +8975,7 @@ index 56d31d3..86960a8 100644
          Heading(t("Groups list"))
          ToggleRow(t("Show \"All channels\""), settings.showAllChannels, { update { it.copy(showAllChannels = !it.showAllChannels) } }, tag = "setting_show_all")
          ToggleRow(t("Show \"Favorites\""), settings.showFavoritesGroup, { update { it.copy(showFavoritesGroup = !it.showFavoritesGroup) } }, tag = "setting_show_favorites")
-@@ -1288,6 +1472,13 @@ private fun AppearanceSection() {
+@@ -1288,6 +1590,13 @@ private fun AppearanceSection() {
              val nav = LocalNavigator.current
              ActionButton(t("Manage groups"), { nav.push(Screen.ManageGroups(pid)) }, tag = "setting_manage_groups")
          }
@@ -8989,7 +8989,7 @@ index 56d31d3..86960a8 100644
          Heading(t("Screens"))
          ToggleRow(t("TV guide over the full-screen video"), settings.guideOverlay, { update { it.copy(guideOverlay = !it.guideOverlay) } }, tag = "setting_guide_overlay")
          ToggleRow(t("Channel list with a small video window"), settings.listPreview, { update { it.copy(listPreview = !it.listPreview) } }, tag = "setting_list_preview")
-@@ -1352,25 +1542,10 @@ private fun OtherSection() {
+@@ -1352,25 +1661,10 @@ private fun OtherSection() {
  @Composable
  private fun AboutSection() {
      SectionColumn {
@@ -9018,7 +9018,7 @@ index 56d31d3..86960a8 100644
          Text(t("Licence: GNU GPL v3.0"), style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize))
          val context = androidx.compose.ui.platform.LocalContext.current
          val scope = rememberCoroutineScope()
-@@ -1378,6 +1553,7 @@ private fun AboutSection() {
+@@ -1378,6 +1672,7 @@ private fun AboutSection() {
          ActionButton(t("Send logs"), { scope.launch { if (!app.tiviate.data.Logs.share(context)) logNote = t("No app on this device can receive the log.") } }, tag = "about_send_logs")
          Caption(logNote ?: t("Shares Tiviate's recent log as a text file for a bug report. Links are cut down to their server name and logins are taken out."))
          // Owner (4 Dec 2026): a report straight to the developer, also from a TV with no app to share to (GitHub #31).
@@ -9026,7 +9026,7 @@ index 56d31d3..86960a8 100644
          if (app.tiviate.data.Reports.available) {
              val graph = LocalGraph.current
              val settings by graph.settings.screenSettings.collectAsStateWithLifecycle(AppSettings())
-@@ -1400,6 +1576,27 @@ private fun AboutSection() {
+@@ -1400,6 +1695,27 @@ private fun AboutSection() {
                  t("DataStore, Paging (Apache-2.0); OkHttp & Okio, Moshi (Apache-2.0); Coil (Apache-2.0); XZ for Java (0BSD); Kotlin (Apache-2.0); ") +
                  t("Jellyfin FFmpeg decoder and FFmpeg (GPL-3.0)."),
          )
@@ -9054,7 +9054,7 @@ index 56d31d3..86960a8 100644
      }
  }
  
-@@ -1446,6 +1643,9 @@ const val UPI_URI = "upi://pay?pa=$UPI_ID&pn=Amit%20Kumar&cu=INR"
+@@ -1446,6 +1762,9 @@ const val UPI_URI = "upi://pay?pa=$UPI_ID&pn=Amit%20Kumar&cu=INR"
  const val AUTHOR_NAME = "Amit Kumar"
  const val AUTHOR_GITHUB = "Amitk2108"
  const val PROJECT_URL = "github.com/Amitk2108/tiviate"
@@ -9064,7 +9064,7 @@ index 56d31d3..86960a8 100644
  
  
  @Composable
-@@ -1496,7 +1696,7 @@ internal fun restoreBackup(graph: app.tiviate.AppGraph, activity: android.app.Ac
+@@ -1496,7 +1815,7 @@ internal fun restoreBackup(graph: app.tiviate.AppGraph, activity: android.app.Ac
  /** A backup's data, settings and channels; then the guides and films in the background. */
  internal suspend fun restoreJson(graph: app.tiviate.AppGraph, json: String) {
      graph.player.stop()
@@ -9073,7 +9073,7 @@ index 56d31d3..86960a8 100644
      graph.playlists.loadGuidesAndLibraries()
  }
  
-@@ -1577,7 +1777,7 @@ private fun BackupRows() {
+@@ -1577,7 +1896,7 @@ private fun BackupRows() {
      var busy by remember { mutableStateOf(false) }
      var backups by remember { mutableStateOf(emptyList<app.tiviate.data.backup.BackupFile>()) }
      var confirm by remember { mutableStateOf<android.net.Uri?>(null) }
@@ -9082,7 +9082,7 @@ index 56d31d3..86960a8 100644
      LaunchedEffect(Unit) { backups = app.tiviate.data.backup.BackupFiles.list(context) }
  
      fun restore(uri: android.net.Uri) {
-@@ -1592,6 +1792,15 @@ private fun BackupRows() {
+@@ -1592,6 +1911,15 @@ private fun BackupRows() {
  
      Heading(t("Backup"))
      Caption(t("Backups include your playlist logins — keep the file private."))
