@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.CircleShape
 import app.tiviate.ui.components.InfoChip
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.Edit
@@ -127,12 +128,9 @@ private enum class Section(val tag: String, val english: String, val icon: Image
     APPEARANCE("section_appearance", "Appearance", Icons.Rounded.Palette),
     PLAYER("section_player", "Playback", Icons.Rounded.PlayCircle),
     VPN("section_vpn", "VPN", Icons.Rounded.VpnKey),
-    REMOTE("section_remote", "Remote control", Icons.Rounded.SettingsRemote),
     RECORDING("section_recording", "Recording", Icons.Rounded.FiberManualRecord),
-    PARENTAL("section_parental", "Parental control", Icons.Rounded.Lock),
-    PROFILES("section_profiles", "Profiles", Icons.Rounded.People),
-    API_KEYS("section_api_keys", "API keys", Icons.Rounded.Key),
-    OTHER("section_other", "Other", Icons.Rounded.MoreHoriz),
+    // Vivate: fewer sections; the merged ones are tabs inside General and Profiles & lock.
+    PARENTAL("section_parental", "Profiles & lock", Icons.Rounded.Lock),
     ABOUT("section_about", "About", Icons.Rounded.Info);
 
     /** Looked up each time, so a language change shows at once. */
@@ -230,21 +228,55 @@ private fun SectionList(selectedSection: Section?, first: FocusRequester, modifi
 @Composable
 private fun SectionContent(section: Section) {
             when (section) {
-                Section.GENERAL -> GeneralSection()
+                Section.GENERAL -> SubTabs(
+                    "general",
+                    listOf<Pair<String, @Composable () -> Unit>>(
+                        "General" to { GeneralSection() },
+                        "Remote control" to { RemoteSection() },
+                        "API keys" to { ApiKeysSection() },
+                        "Other" to { OtherSection() },
+                    ),
+                )
                 Section.PLAYLISTS -> PlaylistsSection()
                 Section.GUIDE -> GuideAndSportsSection()
                 Section.APPEARANCE -> AppearanceSection()
                 Section.PLAYER -> PlayerSection()
                 Section.VPN -> VpnSection()
-                Section.REMOTE -> RemoteSection()
                 Section.RECORDING -> RecordingSection()
-                Section.PARENTAL -> ParentalSection()
-                Section.PROFILES -> ProfilesSection()
-                Section.API_KEYS -> ApiKeysSection()
-                Section.OTHER -> OtherSection()
+                Section.PARENTAL -> SubTabs(
+                    "parental",
+                    listOf<Pair<String, @Composable () -> Unit>>(
+                        "Parental control" to { ParentalSection() },
+                        "Profiles" to { ProfilesSection() },
+                    ),
+                )
                 Section.ABOUT -> AboutSection()
             }
 }
+/** Vivate: a row of tabs over merged settings sections; only the chosen one is shown, so each page stays short. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun SubTabs(id: String, tabs: List<Pair<String, @Composable () -> Unit>>) {
+    var chosen by rememberSaveable(id) { mutableStateOf(0) }
+    Column(Modifier.fillMaxSize()) {
+        FlowRow(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            tabs.forEachIndexed { i, (label, _) ->
+                val selected = chosen == i
+                FocusSurface(
+                    onClick = { chosen = i },
+                    modifier = Modifier.testTag("${id}_tab_${label.lowercase().replace(' ', '_')}"),
+                    container = if (selected) Tokens.Selected else Tokens.Surface,
+                    shape = Tokens.SmallShape,
+                    scale = 1f,
+                ) {
+                    Text(t(label), modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp), style = TextStyle(color = if (selected) Tokens.Cyan else Tokens.Text, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold))
+                }
+            }
+        }
+        Box(Modifier.weight(1f).fillMaxWidth()) { tabs[chosen.coerceIn(0, tabs.size - 1)].second() }
+    }
+}
+
 @Composable
 private fun GuideAndSportsSection() {
     var sports by remember { mutableStateOf(false) }

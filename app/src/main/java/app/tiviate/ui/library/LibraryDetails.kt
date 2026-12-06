@@ -112,6 +112,7 @@ fun MovieDetailsScreen(playlistId: Long, streamId: Long) {
         credits = credits(d.director, d.cast),
         cast = tmdb?.cast.orEmpty(),
         onPerson = { nav.push(Screen.Person(playlistId, it)) },
+        focusKey = (resumeAt != null) to (details != null),
         actions = { first ->
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (resumeAt != null) {
@@ -359,10 +360,12 @@ private fun DetailsLayout(
     badges: List<Pair<String, String>> = emptyList(),
     cast: List<TmdbCast> = emptyList(),
     onPerson: (Long) -> Unit = {},
+    // Vivate: when the first button changes (details or the resume point arrive), it takes the focus again.
+    focusKey: Any? = null,
 ) {
     val first = remember { FocusRequester() }
     // Again once the episodes arrive: they take the first focus.
-    LaunchedEffect(title, below == null) { if (below == null) focusSoon(first) }
+    LaunchedEffect(title, below == null, focusKey) { if (below == null) focusSoon(first) }
     BoxWithConstraints(Modifier.fillMaxSize().testTag("library_details")) {
         val narrow = maxWidth < 600.dp
         // The first focus goes to the episodes when there are some, otherwise to the first button.
