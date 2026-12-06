@@ -98,6 +98,8 @@ jobs:
         with:
           path: release-assets
           merge-multiple: true
+      - name: Flatten nested Windows installer path
+        run: find release-assets -mindepth 2 -type f -exec cp {} release-assets/ \\
       - name: Publish GitHub pre-release
         uses: softprops/action-gh-release@v2
         with:
@@ -107,10 +109,10 @@ jobs:
           make_latest: false
           overwrite_files: true
           files: |
-            release-assets/windows-x64/Tiviate-Desktop-Setup-x64.exe
-            release-assets/windows-x64/Tiviate-Desktop-Portable-x64.zip
-            release-assets/linux-flatpak-x86_64/Tiviate-Desktop-x86_64.flatpak
-            release-assets/macos-dmg/tiviate-desktop.dmg
+            release-assets/Tiviate-Desktop-Setup-x64.exe
+            release-assets/Tiviate-Desktop-Portable-x64.zip
+            release-assets/Tiviate-Desktop-x86_64.flatpak
+            release-assets/tiviate-desktop.dmg
           body: |
             Experimental desktop preview. Not feature-equivalent to Android.
 
