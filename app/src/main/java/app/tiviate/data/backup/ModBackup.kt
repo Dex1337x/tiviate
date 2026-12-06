@@ -31,6 +31,8 @@ object ModBackup {
             p.region = v.optString("region", PiaVpn.AUTO).ifBlank { PiaVpn.AUTO }
             p.autoConnect = v.optBoolean("auto")
             p.forgetToken()
+            // Vivate: a new setup may ask for the VPN permission again (see AppRoot).
+            context.getSharedPreferences("vivate_prompts", Context.MODE_PRIVATE).edit().remove("vpn_permission_refused").apply()
         }
         mod.optJSONObject("addons")?.let { app.tiviate.data.addons.Addons.import(context, it) }
         mod.optJSONObject("players")?.let { pl ->

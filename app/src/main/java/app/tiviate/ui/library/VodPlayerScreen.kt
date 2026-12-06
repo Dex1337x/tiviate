@@ -129,7 +129,8 @@ fun VodPlayerScreen(item: VodPlay) {
         while (true) { delay(10_000); save() }
     } }
     DisposableEffect(item) {
-        onDispose { save(); graph.player.stopVod() }
+        // Vivate: leaving the player also ends a P2P film's download (it went on in the background before).
+        onDispose { save(); graph.player.stopVod(); app.tiviate.player.TorrentStream.stop() }
     }
     LaunchedEffect(ended) { onMain {
         if (!ended) return@onMain

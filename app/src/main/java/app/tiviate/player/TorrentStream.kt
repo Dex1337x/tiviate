@@ -48,7 +48,9 @@ object TorrentStream {
     suspend fun open(context: Context, infoHash: String, fileIdx: Int?, trackers: List<String>): String = withContext(Dispatchers.IO) {
         stop()
         val s = session()
-        val cache = File(context.cacheDir, "p2p").apply { deleteRecursively(); mkdirs() }
+        // Vivate: a folder of its own per film. The stop() just above deletes the last one a moment later; with one
+        // shared folder that deleted the new film's download too, so every P2P film after the first failed.
+        val cache = File(context.cacheDir, "p2p/${infoHash.take(16)}-${System.currentTimeMillis()}").apply { mkdirs() }
         dir = cache
         val magnet = "magnet:?xt=urn:btih:$infoHash" + (trackers + TRACKERS).distinct().joinToString("") { "&tr=" + java.net.URLEncoder.encode(it, "UTF-8") }
         val data = s.fetchMagnet(magnet, 45, cache) ?: error("No one is sharing this source right now")
