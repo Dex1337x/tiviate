@@ -64,14 +64,32 @@ fun AddonBrowse(series: Boolean, modifier: Modifier = Modifier) {
     var firstLoad by remember(type) { mutableStateOf(mem.titles != null) }
     LaunchedEffect(chosen, query) {
         if (firstLoad) { firstLoad = false; return@LaunchedEffect } // coming back: keep what was there
-        titles = null
         page = 0
-        kotlinx.coroutines.delay(if (query.isBlank()) 0 else 450)
-        titles = if (query.isNotBlank()) {
-            Addons.installed.flatMap { a -> a.catalogs.filter { it.type == type && it.searchable }.map { a to it } }
-                .let { pairs -> kotlinx.coroutines.coroutineScope { pairs.map { (a, c) -> async { Addons.catalog(graph.http, a, c, search = query.trim()) } }.flatMap { it.await() } } }
-                .distinctBy { it.id }
-        } else chosen?.let { (a, c) -> Addons.catalog(graph.http, a, c) }.orEmpty()
+        if (query.isBlank()) {
+            titles = null
+            titles = runCatching { chosen?.let { (a, c) -> Addons.catalog(graph.http, a, c) }.orEmpty() }.getOrDefault(emptyList())
+            return@LaunchedEffect
+        }
+        // Vivate: search every addon at once; each one's results show as it answers (best matches first), and a
+        // slow or broken addon (8 s at most) never holds up or wipes out the others. What was found for the last
+        // letters stays on screen until new results come.
+        kotlinx.coroutines.delay(450)
+        val q = query.trim()
+        val fuzzy = app.tiviate.data.FuzzyTitle.Query(q)
+        val pairs = Addons.installed.flatMap { a -> a.catalogs.filter { it.type == type && it.searchable }.map { a to it } }
+        if (pairs.isEmpty()) { titles = emptyList(); return@LaunchedEffect }
+        var found = emptyList<Addons.Meta>()
+        var answered = 0
+        kotlinx.coroutines.coroutineScope {
+            pairs.forEach { (a, c) ->
+                launch {
+                    val more = runCatching { kotlinx.coroutines.withTimeoutOrNull(8_000) { Addons.catalog(graph.http, a, c, search = q) } }.getOrNull().orEmpty()
+                    answered++
+                    found = (found + more).distinctBy { it.id }.sortedByDescending { app.tiviate.data.FuzzyTitle.score(fuzzy, it.name) }
+                    if (found.isNotEmpty() || answered == pairs.size) titles = found
+                }
+            }
+        }
     }
 
     Column(modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
