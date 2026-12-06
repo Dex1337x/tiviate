@@ -253,26 +253,48 @@ private fun SectionContent(section: Section) {
                 Section.ABOUT -> AboutSection()
             }
 }
+/**
+ * Vivate: tabs that always fit on one line. Each tab gets an equal share of the width and its label shrinks
+ * (down to half size) until it fits, so big phone fonts or long translations never wrap or cut the bar off.
+ */
+@Composable
+private fun TabBar(labels: List<String>, selected: Int, tagPrefix: String, keys: List<String>, onPick: (Int) -> Unit) {
+    val phone = app.tiviate.ui.LocalFormFactor.current != app.tiviate.ui.FormFactor.TV
+    Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(if (phone) 4.dp else 8.dp)) {
+        labels.forEachIndexed { i, label ->
+            val on = i == selected
+            FocusSurface(
+                onClick = { onPick(i) },
+                modifier = Modifier.weight(1f).testTag("${tagPrefix}_${keys[i].lowercase().replace(' ', '_')}"),
+                container = if (on) Tokens.Selected else Tokens.Surface,
+                shape = Tokens.SmallShape,
+                scale = 1f,
+            ) {
+                FitText(label, Modifier.fillMaxWidth().padding(horizontal = if (phone) 4.dp else 12.dp, vertical = 10.dp),
+                    TextStyle(color = if (on) Tokens.Cyan else Tokens.Text, fontSize = Tokens.BodySize, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium, textAlign = androidx.compose.ui.text.style.TextAlign.Center))
+            }
+        }
+    }
+}
+
+/** One line of text that shrinks itself until it fits its width (never below half its size). */
+@Composable
+private fun FitText(text: String, modifier: Modifier, style: TextStyle) {
+    var scale by remember(text) { mutableStateOf(1f) }
+    Text(
+        text, modifier = modifier, maxLines = 1, softWrap = false,
+        style = style.copy(fontSize = style.fontSize * scale),
+        onTextLayout = { if (it.didOverflowWidth && scale > 0.5f) scale = (scale * 0.9f).coerceAtLeast(0.5f) },
+    )
+}
+
 /** Vivate: a row of tabs over merged settings sections; only the chosen one is shown, so each page stays short. */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun SubTabs(id: String, tabs: List<Pair<String, @Composable () -> Unit>>) {
     var chosen by rememberSaveable(id) { mutableStateOf(0) }
     Column(Modifier.fillMaxSize()) {
-        FlowRow(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            tabs.forEachIndexed { i, (label, _) ->
-                val selected = chosen == i
-                FocusSurface(
-                    onClick = { chosen = i },
-                    modifier = Modifier.testTag("${id}_tab_${label.lowercase().replace(' ', '_')}"),
-                    container = if (selected) Tokens.Selected else Tokens.Surface,
-                    shape = Tokens.SmallShape,
-                    scale = 1f,
-                ) {
-                    Text(t(label), modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp), style = TextStyle(color = if (selected) Tokens.Cyan else Tokens.Text, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold))
-                }
-            }
-        }
+        TabBar(tabs.map { t(it.first) }, chosen, "${id}_tab", tabs.map { it.first }) { chosen = it }
         Box(Modifier.weight(1f).fillMaxWidth()) { tabs[chosen.coerceIn(0, tabs.size - 1)].second() }
     }
 }
@@ -281,20 +303,7 @@ private fun SubTabs(id: String, tabs: List<Pair<String, @Composable () -> Unit>>
 private fun GuideAndSportsSection() {
     var sports by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(t("TV guide") to false, t("Sports") to true).forEach { (label, isSports) ->
-                val selected = sports == isSports
-                FocusSurface(
-                    onClick = { sports = isSports },
-                    modifier = Modifier.weight(1f).testTag(if (isSports) "guide_settings_sports" else "guide_settings_epg"),
-                    container = if (selected) Tokens.Selected else Tokens.Surface,
-                    shape = Tokens.SmallShape,
-                    scale = 1f,
-                ) {
-                    Text(label, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp), style = TextStyle(color = if (selected) Tokens.Cyan else Tokens.Text, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold))
-                }
-            }
-        }
+        TabBar(listOf(t("TV guide"), t("Sports")), if (sports) 1 else 0, "guide_settings", listOf("epg", "sports")) { sports = it == 1 }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (sports) SportsSection() else GuideSection()
         }
@@ -1218,20 +1227,7 @@ private fun PlayerSection() {
     var group by remember { mutableStateOf("Player") }
     SectionColumn {
         Heading(t("Playback"))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            groups.forEach { item ->
-                val selected = group == item
-                FocusSurface(
-                    onClick = { group = item },
-                    modifier = Modifier.testTag("playback_group_${item.lowercase().replace(' ', '_')}"),
-                    container = if (selected) Tokens.Selected else Tokens.Surface,
-                    shape = Tokens.SmallShape,
-                    scale = 1f,
-                ) {
-                    Text(t(item), modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp), style = TextStyle(color = if (selected) Tokens.Cyan else Tokens.Text, fontSize = Tokens.BodySize, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium))
-                }
-            }
-        }
+        TabBar(groups.map { t(it) }, groups.indexOf(group), "playback_group", groups) { group = groups[it] }
         Heading(t(group))
         when (group) {
             "Player" -> {
