@@ -48,6 +48,29 @@ jobs:
             desktop/installer/output/Tiviate-Desktop-Setup-x64.exe
             Tiviate-Desktop-Portable-x64.zip
 
+  macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          host: mac
+          target: desktop
+          arch: clang_64
+          modules: qtmultimedia
+          cache: true
+      - name: Configure
+        run: cmake -S desktop -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR"
+      - name: Build
+        run: cmake --build build --config Release
+      - name: Bundle Qt and create DMG
+        run: macdeployqt build/tiviate-desktop.app -dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-dmg
+          path: build/tiviate-desktop.dmg
+
   linux-flatpak:
     runs-on: ubuntu-24.04
     steps:
@@ -68,7 +91,7 @@ jobs:
           path: Tiviate-Desktop-x86_64.flatpak
 
   publish-preview:
-    needs: [windows, linux-flatpak]
+    needs: [windows, macos, linux-flatpak]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -86,6 +109,7 @@ jobs:
             release-assets/windows-x64/Tiviate-Desktop-Setup-x64.exe
             release-assets/windows-x64/Tiviate-Desktop-Portable-x64.zip
             release-assets/linux-flatpak-x86_64/Tiviate-Desktop-x86_64.flatpak
+            release-assets/macos-dmg/tiviate-desktop.dmg
           body: |
             Experimental desktop preview. Not feature-equivalent to Android.
 
@@ -93,6 +117,7 @@ jobs:
             - Windows x64 installer
             - Windows x64 portable ZIP
             - Linux x86_64 Flatpak bundle
+            - macOS DMG for macOS 12+
             - M3U/M3U8 import, channel list, basic stream playback
 
             Current preview uses Qt Multimedia as a temporary playback baseline. Embedded libVLC, full Tiviate features, Android-compatible backup/restore, and Windows 7/8.1 validation remain outstanding. Please test with non-sensitive sample playlists and report issues on the repository.
