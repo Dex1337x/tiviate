@@ -94,11 +94,22 @@ jobs:
             echo "::warning::No signing secrets: signed with a throwaway key, so each update needs the old app uninstalled first."
           fi
 
-      - name: Build the APK (optimised release build)
+      - name: Run Android unit tests
         run: |
           chmod +x gradlew
+          ./gradlew --no-daemon --stacktrace :core:test :app:testDebugUnitTest
+
+      - name: Upload unit test reports
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: android-unit-test-reports
+          path: app/build/test-results/testDebugUnitTest/*.xml
+          if-no-files-found: warn
+
+      - name: Build the APK (optimised release build)
+        run: |
           # a rising version (0.7.7.<run number>) and update checks against this fork
-          ./gradlew --no-daemon :core:test :app:testDebugUnitTest
           ./gradlew --no-daemon :app:assembleRelease -PmodBuild=${{ github.run_number }} -PupdateRepo=${{ github.repository }}
 
       - name: Upload the APK
