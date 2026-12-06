@@ -1991,9 +1991,25 @@ internal fun restoreBackup(graph: app.tiviate.AppGraph, activity: android.app.Ac
 
 /** A backup's data, settings and channels; then the guides and films in the background. */
 internal suspend fun restoreJson(graph: app.tiviate.AppGraph, json: String) {
-    graph.player.stop()
-    app.tiviate.data.backup.Backup(graph.db, graph.settings, BuildConfig.VERSION_NAME, graph.appContext).restore(json) { id -> graph.playlists.syncChannels(id) }
-    graph.playlists.loadGuidesAndLibraries()
+    // Vivate: a progress screen while it runs (loading every playlist again can take a minute).
+    val progress = app.tiviate.ui.RestoreProgress.state
+    val total = runCatching { org.json.JSONObject(json).getJSONObject("tables").optJSONArray("playlist")?.length() ?: 0 }.getOrDefault(0)
+    var done = 0
+    progress.value = t("Restoring your setup") to 0.05f
+    try {
+        graph.player.stop()
+        app.tiviate.data.backup.Backup(graph.db, graph.settings, BuildConfig.VERSION_NAME, graph.appContext).restore(json) { id ->
+            done++
+            progress.value = tf("Loading playlist %s of %s", "$done", "$total") to (0.05f + 0.75f * (done - 1) / total.coerceAtLeast(1))
+            graph.playlists.syncChannels(id)
+        }
+        progress.value = t("Loading TV guides and films") to 0.85f
+        graph.playlists.loadGuidesAndLibraries()
+        progress.value = t("Done, starting Vivate") to 1f
+    } finally {
+        kotlinx.coroutines.delay(400)
+        progress.value = null
+    }
 }
 
 /** A backup file opened from a file manager: restore it, or not. */

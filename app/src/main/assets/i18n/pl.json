@@ -1054,5 +1054,11 @@
 "Fill in your playlists and the rest there, then press Send to the box.": "Wpisz tam playlisty i resztę, potem naciśnij Send to the box.",
 "This box is managed from the web panel.": "To urządzenie jest zarządzane przez panel WWW.",
 "Other players are turned off on this box": "Inne odtwarzacze są wyłączone na tym urządzeniu",
-"Restore a backup from your phone": "Przywróć kopię zapasową z telefonu"
+"Restore a backup from your phone": "Przywróć kopię zapasową z telefonu",
+"Restoring your setup": "Przywracanie konfiguracji",
+"Loading playlist %s of %s": "Wczytywanie playlisty %s z %s",
+"Loading TV guides and films": "Wczytywanie przewodnika i filmów",
+"Done, starting Vivate": "Gotowe, uruchamianie Vivate",
+"Restoring backup": "Przywracanie kopii zapasowej",
+"Keep Vivate open. It restarts when it's done.": "Nie zamykaj Vivate. Uruchomi się ponownie po zakończeniu."
 }

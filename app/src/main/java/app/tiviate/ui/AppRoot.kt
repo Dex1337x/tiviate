@@ -1,5 +1,10 @@
 package app.tiviate.ui
 
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.runtime.setValue
@@ -138,6 +143,7 @@ fun AppRoot() {
         }
     }
     RemoteSetupPrompt()
+    RestoreProgressScreen()
     // Vivate: remember the section in use, for "Start in: where I left off".
     LaunchedEffect(nav.current) {
         when (nav.current) {
@@ -495,4 +501,32 @@ private fun RemoteSetupPrompt() {
         tag = "remote_setup_prompt",
         onDismiss = { scope.launch { app.tiviate.data.RemoteSetup.answer(context, graph.http, current, false) } },
     )
+}
+
+/** Vivate: how far a backup restore has got (text, 0..1); null when none runs. */
+object RestoreProgress { val state = kotlinx.coroutines.flow.MutableStateFlow<Pair<String, Float>?>(null) }
+
+@Composable
+private fun RestoreProgressScreen() {
+    val p by RestoreProgress.state.collectAsState()
+    val (text, fraction) = p ?: return
+    val shown by androidx.compose.animation.core.animateFloatAsState(fraction, label = "restore")
+    androidx.compose.foundation.layout.Box(
+        androidx.compose.ui.Modifier.fillMaxSize().background(Tokens.Background.copy(alpha = 0.94f))
+            .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
+            .focusable(),
+        contentAlignment = androidx.compose.ui.Alignment.Center,
+    ) {
+        androidx.compose.foundation.layout.Column(
+            androidx.compose.ui.Modifier.width(420.dp),
+            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp),
+        ) {
+            androidx.tv.material3.Text(t("Restoring backup"), style = androidx.compose.ui.text.TextStyle(color = Tokens.Cyan, fontSize = Tokens.HeadingSize, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold))
+            androidx.tv.material3.Text(text, style = androidx.compose.ui.text.TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize))
+            androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxWidth().height(8.dp).background(Tokens.Raised, Tokens.PillShape)) {
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxWidth(shown.coerceIn(0f, 1f)).fillMaxHeight().background(Tokens.Cyan, Tokens.PillShape))
+            }
+            androidx.tv.material3.Text(t("Keep Vivate open. It restarts when it's done."), style = androidx.compose.ui.text.TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize))
+        }
+    }
 }
