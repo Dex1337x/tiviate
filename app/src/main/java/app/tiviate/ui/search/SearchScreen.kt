@@ -194,25 +194,17 @@ fun SearchScreen(sports: Boolean = false) {
             archive = matches.flatMap { it.archive }.distinctBy { it.channel.playlistId to it.programme.id },
         )
         val q = text.trim()
-        fun foldTitle(value: String): String {
-            val marks = setOf(
-                java.lang.Character.NON_SPACING_MARK.toInt(),
-                java.lang.Character.COMBINING_SPACING_MARK.toInt(),
-                java.lang.Character.ENCLOSING_MARK.toInt(),
-            )
-            return java.text.Normalizer.normalize(value, java.text.Normalizer.Form.NFD)
-                .filterNot { java.lang.Character.getType(it) in marks }
-                .lowercase(java.util.Locale.ROOT)
+        // Vivate: forgiving, ranked title search (accents, provider prefixes and small typos don't matter).
+        val query = app.tiviate.data.FuzzyTitle.Query(q)
+        titles = if (q.length < 2 || !searchSettings.searchLibrary || kids) emptyList() else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            searchIds.flatMap { libraryId ->
+                graph.db.vod().movieSearchTitles(libraryId).map { Triple(app.tiviate.data.FuzzyTitle.score(query, it.name), it.name, Screen.MovieDetails(libraryId, it.id) as Screen) to t("Movies") } +
+                    graph.db.vod().seriesSearchTitles(libraryId).map { Triple(app.tiviate.data.FuzzyTitle.score(query, it.name), it.name, Screen.SeriesDetails(libraryId, it.id) as Screen) to t("Series") }
+            }.filter { it.first.first > 0 }
+                .sortedByDescending { it.first.first }
+                .take(50)
+                .map { (m, kind) -> Triple(m.second, kind, m.third) }
         }
-        val needle = foldTitle(q)
-        titles = if (q.length < 2 || !searchSettings.searchLibrary || kids) emptyList() else searchIds.flatMap { libraryId ->
-            graph.db.vod().movieSearchTitles(libraryId).asSequence()
-                .filter { foldTitle(it.name).contains(needle) }.take(25)
-                .map { Triple(it.name, t("Movies"), Screen.MovieDetails(libraryId, it.id) as Screen) }.toList() +
-            graph.db.vod().seriesSearchTitles(libraryId).asSequence()
-                .filter { foldTitle(it.name).contains(needle) }.take(25)
-                .map { Triple(it.name, t("Series"), Screen.SeriesDetails(libraryId, it.id)) }.toList()
-        }.take(50)
     }
 
     // Fullscreen is the player at the root: Sports often sits over the guide, where Back led to the guide (owner, on his TV).
