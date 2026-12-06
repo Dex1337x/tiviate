@@ -116,6 +116,7 @@ import app.tiviate.ui.player.focusSoon
 import app.tiviate.ui.theme.Tokens
 import java.text.DateFormat
 import java.util.Date
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import app.tiviate.ui.t
 import app.tiviate.ui.tf
@@ -2029,7 +2030,7 @@ internal suspend fun restoreJson(graph: app.tiviate.AppGraph, json: String) {
     // Vivate: runs in the app's own scope, so "Continue" (start using Vivate while the playlists load) can restart the
     // screen without cutting the restore short.
     app.tiviate.ui.RestoreProgress.skipped = false
-    with(kotlinx.coroutines.CoroutineScope(graph.appScope.coroutineContext)) { kotlinx.coroutines.async { restoreJsonNow(graph, json) } }.await()
+    kotlinx.coroutines.CoroutineScope(graph.appScope.coroutineContext).async { restoreJsonNow(graph, json) }.await()
 }
 
 private suspend fun restoreJsonNow(graph: app.tiviate.AppGraph, json: String) {
