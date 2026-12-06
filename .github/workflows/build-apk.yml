@@ -65,6 +65,56 @@ jobs:
               delta += len(new) - len(old)
           path.write_text("\n".join(lines) + "\n")
           PY
+          python3 - <<'PY'
+          from pathlib import Path
+
+          def replace_once(path, old, new):
+              file = Path(path)
+              text = file.read_text()
+              count = text.count(old)
+              if count != 1:
+                  raise SystemExit(f"{path}: expected one source match, found {count}: {old[:100]!r}")
+              file.write_text(text.replace(old, new, 1))
+
+          vod = "app/src/main/java/app/tiviate/data/db/VodEntities.kt"
+          replace_once(vod,
+              "/**\n * Where the viewer stopped in a film or an episode",
+              "data class LibrarySearchTitle(val id: Long, val name: String)\n\n/**\n * Where the viewer stopped in a film or an episode")
+          replace_once(vod,
+              "    @Query(\"SELECT * FROM series WHERE playlistId = :playlistId AND NOT $SERIES_GROUP_HIDDEN AND name LIKE '%' || :query || '%' ORDER BY sortIndex LIMIT :limit\")\n    suspend fun findSeries(playlistId: Long, query: String, limit: Int = 20): List<SeriesEntity>",
+              "    @Query(\"SELECT * FROM series WHERE playlistId = :playlistId AND NOT $SERIES_GROUP_HIDDEN AND name LIKE '%' || :query || '%' ORDER BY sortIndex LIMIT :limit\")\n    suspend fun findSeries(playlistId: Long, query: String, limit: Int = 20): List<SeriesEntity>\n\n    @Query(\"SELECT streamId AS id, name FROM movie WHERE playlistId = :playlistId AND NOT $MOVIE_GROUP_HIDDEN ORDER BY sortIndex LIMIT :limit\")\n    suspend fun movieSearchTitles(playlistId: Long, limit: Int = 20000): List<LibrarySearchTitle>\n\n    @Query(\"SELECT seriesId AS id, name FROM series WHERE playlistId = :playlistId AND NOT $SERIES_GROUP_HIDDEN ORDER BY sortIndex LIMIT :limit\")\n    suspend fun seriesSearchTitles(playlistId: Long, limit: Int = 20000): List<LibrarySearchTitle>")
+          search = "app/src/main/java/app/tiviate/ui/search/SearchScreen.kt"
+          replace_once(search,
+              """        titles = if (q.length < 2 || !searchSettings.searchLibrary || kids) emptyList() else {
+                      graph.db.vod().findMovies(pid, q).map { Triple(it.name, t("Movies"), Screen.MovieDetails(pid, it.streamId) as Screen) } +
+                          graph.db.vod().findSeries(pid, q).map { Triple(it.name, t("Series"), Screen.SeriesDetails(pid, it.seriesId)) }
+                  }""",
+              """        fun foldTitle(value: String): String {
+                      val marks = setOf(
+                          java.lang.Character.NON_SPACING_MARK.toInt(),
+                          java.lang.Character.COMBINING_SPACING_MARK.toInt(),
+                          java.lang.Character.ENCLOSING_MARK.toInt(),
+                      )
+                      return java.text.Normalizer.normalize(value, java.text.Normalizer.Form.NFD)
+                          .filterNot { java.lang.Character.getType(it) in marks }
+                          .lowercase(java.util.Locale.ROOT)
+                  }
+                  val needle = foldTitle(q)
+                  titles = if (q.length < 2 || !searchSettings.searchLibrary || kids) emptyList() else searchIds.flatMap { libraryId ->
+                      graph.db.vod().movieSearchTitles(libraryId).asSequence()
+                          .filter { foldTitle(it.name).contains(needle) }.take(25)
+                          .map { Triple(it.name, t("Movies"), Screen.MovieDetails(libraryId, it.id) as Screen) }.toList() +
+                      graph.db.vod().seriesSearchTitles(libraryId).asSequence()
+                          .filter { foldTitle(it.name).contains(needle) }.take(25)
+                          .map { Triple(it.name, t("Series"), Screen.SeriesDetails(libraryId, it.id)) }.toList()
+                  }.take(50)""")
+          welcome = "app/src/main/java/app/tiviate/ui/welcome/WelcomeScreen.kt"
+          replace_once(welcome, "cards(Modifier.fillMaxWidth().height(96.dp))", "cards(Modifier.fillMaxWidth().height(76.dp))")
+          replace_once(welcome, "Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp))", "Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp))")
+          replace_once(welcome, "Modifier.padding(20.dp)", "Modifier.padding(14.dp)")
+          replace_once(welcome, "Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {", "Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {")
+          replace_once(welcome, 't("Restore a backup")', 't("Import configuration")')
+          PY
           git --no-pager diff --stat
 
       - uses: actions/setup-java@v5
