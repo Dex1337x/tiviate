@@ -86,51 +86,57 @@ fun AddonBrowse(series: Boolean, modifier: Modifier = Modifier) {
         val recent by remember(type) { graph.db.vod().recentProgress(-2L, "addon:$type:%") }.collectAsState(emptyList())
         val going = recent.filter { !it.finished && it.positionMs > 60_000 }
             .distinctBy { if (type == "series") it.itemKey.removePrefix("addon:$type:").substringBefore(':') else it.itemKey }
-        if (going.isNotEmpty() && query.isBlank()) {
-            Text(t("Continue watching"), style = TextStyle(color = Tokens.Cyan, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(going, key = { it.itemKey }) { p ->
-                    val raw = p.itemKey.removePrefix("addon:$type:")
-                    // Episodes are "<show id>:<season>:<episode>"; the show opens on its page.
-                    val id = if (type == "series" && raw.count { it == ':' } >= 2) raw.substringBeforeLast(':').substringBeforeLast(':') else raw
-                    FocusSurface(
-                        onClick = { nav.push(Screen.AddonDetails(type, id, p.title.substringBefore(" · "), p.poster)) },
-                        modifier = Modifier.width(150.dp), container = Tokens.Surface, shape = Tokens.SmallShape,
-                    ) {
-                        Column {
-                            Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).background(Tokens.Raised)) { RemoteImage(p.poster, Modifier.fillMaxSize()) }
-                            Box(Modifier.fillMaxWidth().height(3.dp).background(Tokens.Raised)) {
-                                Box(Modifier.fillMaxHeight().fillMaxWidth((p.positionMs.toFloat() / p.durationMs.coerceAtLeast(1)).coerceIn(0f, 1f)).background(Tokens.Cyan))
+        // Vivate: the rows above scroll away with the titles (they used to push the grid off a TV screen).
+        val header: @androidx.compose.runtime.Composable () -> Unit = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (going.isNotEmpty() && query.isBlank()) {
+                    Text(t("Continue watching"), style = TextStyle(color = Tokens.Cyan, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        items(going, key = { it.itemKey }) { p ->
+                            val raw = p.itemKey.removePrefix("addon:$type:")
+                            // Episodes are "<show id>:<season>:<episode>"; the show opens on its page.
+                            val id = if (type == "series" && raw.count { it == ':' } >= 2) raw.substringBeforeLast(':').substringBeforeLast(':') else raw
+                            FocusSurface(
+                                onClick = { nav.push(Screen.AddonDetails(type, id, p.title.substringBefore(" · "), p.poster)) },
+                                modifier = Modifier.width(150.dp), container = Tokens.Surface, shape = Tokens.SmallShape,
+                            ) {
+                                Column {
+                                    Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).background(Tokens.Raised)) { RemoteImage(p.poster, Modifier.fillMaxSize()) }
+                                    Box(Modifier.fillMaxWidth().height(3.dp).background(Tokens.Raised)) {
+                                        Box(Modifier.fillMaxHeight().fillMaxWidth((p.positionMs.toFloat() / p.durationMs.coerceAtLeast(1)).coerceIn(0f, 1f)).background(Tokens.Cyan))
+                                    }
+                                    Text(p.title, Modifier.padding(8.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Tokens.Text, fontSize = Tokens.CaptionSize))
+                                }
                             }
-                            Text(p.title, Modifier.padding(8.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Tokens.Text, fontSize = Tokens.CaptionSize))
+                        }
+                    }
+                }
+                TvTextField(t("Search"), query, { query = it }, Modifier.fillMaxWidth(), tag = "addon_search", hint = t("Type a title…"), keyboardType = androidx.compose.ui.text.input.KeyboardType.Text, clearable = true)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(catalogs, key = { (a, c) -> a.manifestUrl + c.type + c.id }) { pair ->
+                        val (a, c) = pair
+                        val selected = pair == chosen && query.isBlank()
+                        FocusSurface(
+                            onClick = { chosen = pair; query = "" },
+                            container = if (selected) Tokens.Selected else Tokens.Surface,
+                            shape = Tokens.PillShape, scale = 1f,
+                        ) {
+                            Text("${c.name} · ${a.name}", Modifier.padding(horizontal = 14.dp, vertical = 9.dp), maxLines = 1,
+                                style = TextStyle(color = if (selected) Tokens.Cyan else Tokens.Text, fontSize = Tokens.CaptionSize, fontWeight = FontWeight.SemiBold))
                         }
                     }
                 }
             }
         }
-        TvTextField(t("Search"), query, { query = it }, Modifier.fillMaxWidth(), tag = "addon_search", hint = t("Type a title…"), keyboardType = androidx.compose.ui.text.input.KeyboardType.Text, clearable = true)
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(catalogs, key = { (a, c) -> a.manifestUrl + c.type + c.id }) { pair ->
-                val (a, c) = pair
-                val selected = pair == chosen && query.isBlank()
-                FocusSurface(
-                    onClick = { chosen = pair; query = "" },
-                    container = if (selected) Tokens.Selected else Tokens.Surface,
-                    shape = Tokens.PillShape, scale = 1f,
-                ) {
-                    Text("${c.name} · ${a.name}", Modifier.padding(horizontal = 14.dp, vertical = 9.dp), maxLines = 1,
-                        style = TextStyle(color = if (selected) Tokens.Cyan else Tokens.Text, fontSize = Tokens.CaptionSize, fontWeight = FontWeight.SemiBold))
-                }
-            }
-        }
         val list = titles
         when {
-            list == null -> Text(t("Loading…"), style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.BodySize))
-            list.isEmpty() -> Text(t("Nothing found"), style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.BodySize))
+            list == null -> { header(); Text(t("Loading…"), style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.BodySize)) }
+            list.isEmpty() -> { header(); Text(t("Nothing found"), style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.BodySize)) }
             else -> LazyVerticalGrid(
                 GridCells.Adaptive(130.dp), Modifier.fillMaxSize().testTag("addon_grid"), state = gridState,
                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                item(key = "header", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) { header() }
                 items(list, key = { it.id }) { m ->
                     FocusSurface(
                         onClick = { nav.push(Screen.AddonDetails(m.type, m.id, m.name, m.poster)) },
