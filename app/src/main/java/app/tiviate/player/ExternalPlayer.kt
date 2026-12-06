@@ -11,6 +11,11 @@ object ExternalPlayer {
     @Volatile var handedOff = false
 
     fun open(context: Context, url: String, title: String): Boolean {
+        // Vivate: on a box set up with its links hidden, the link is never handed to another app.
+        if (app.tiviate.data.RemoteSetup.prefs(context).hideSources) {
+            android.widget.Toast.makeText(context, app.tiviate.ui.t("Other players are turned off on this box"), android.widget.Toast.LENGTH_SHORT).show()
+            return true
+        }
         val intent = Intent(Intent.ACTION_VIEW)
             .setDataAndType(Uri.parse(url), "video/*")
             .putExtra("title", title)

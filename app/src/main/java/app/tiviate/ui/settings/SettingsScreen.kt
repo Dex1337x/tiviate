@@ -1506,8 +1506,11 @@ private fun VpnSection() {
     SectionColumn {
         Heading("VPN (Private Internet Access)")
         Caption("Only Vivate's traffic goes through PIA; the rest of this box stays on its normal connection.")
-        TvTextField("PIA username", user, { user = it }, tag = "vpn_user", hint = "p1234567", keyboardType = androidx.compose.ui.text.input.KeyboardType.Text)
-        TvTextField("PIA password", pass, { pass = it }, tag = "vpn_pass", password = true)
+        // Vivate: a box set up with its logins hidden keeps the PIA login out of sight too.
+        if (!app.tiviate.data.RemoteSetup.prefs(androidx.compose.ui.platform.LocalContext.current).hideSources) {
+            TvTextField("PIA username", user, { user = it }, tag = "vpn_user", hint = "p1234567", keyboardType = androidx.compose.ui.text.input.KeyboardType.Text)
+            TvTextField("PIA password", pass, { pass = it }, tag = "vpn_pass", password = true)
+        }
         val regionName = if (region == app.tiviate.vpn.PiaVpn.AUTO) "Auto (fastest)" else regions.firstOrNull { it.id == region }?.name ?: region
         val regionFlag = regions.firstOrNull { it.id == region }?.let { app.tiviate.vpn.PiaVpn.flag(it.country) + " " }.orEmpty()
         ValueRow("Server", regionFlag + regionName, "vpn_region") {

@@ -322,7 +322,7 @@ function render(goTo) {
 
   // Locks: what the box's own viewer can't see or change (applied with the next send).
   $("tab-locks").innerHTML = `<p class="hint">For a box you set up for someone else. These take effect when you send.</p>
-    <label><input type="checkbox" id="lk-hideSources" ${locks.hideSources ? "checked" : ""}> Hide playlist and guide links and logins on the box (no Edit button)</label>
+    <label><input type="checkbox" id="lk-hideSources" ${locks.hideSources ? "checked" : ""}> Hide links and logins on the box: no Edit button, no guide links, no VPN login, no opening channels in other players</label>
     <label><input type="checkbox" id="lk-hideBackup" ${locks.hideBackup ? "checked" : ""}> Hide backup and export on the box (logins would be in the file)</label>
     <label><input type="checkbox" id="lk-lockPanel" ${locks.lockPanel ? "checked" : ""}> Lock the web panel setting so it can't be turned off or given a new code on the box</label>`;
 
