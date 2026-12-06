@@ -58,6 +58,7 @@ footer{color:var(--dim);font-size:12px;text-align:center;padding:20px}
 
 <section class="card hidden" id="editor">
   <h2 id="edTitle">Setup</h2>
+  <label style="margin:0 0 10px"><input type="checkbox" id="hideSecrets"> Hide links and logins on this page</label>
   <div class="tabs" id="tabs"></div>
   <div id="tab-playlists"></div>
   <div id="tab-guides" class="hidden"></div>
@@ -205,6 +206,7 @@ const TABS = [["playlists", "Playlists"], ["guides", "Guides"], ["addons", "Addo
 let tab = "playlists";
 function showTab(id) {
   if (tab === "raw" && id !== "raw") { try { setup = JSON.parse($("raw").value); render(id); return; } catch { alert("The raw setup isn't valid JSON."); return; } }
+  if (id === "raw" && hideSecrets) { alert("Raw shows every link and login. Untick Hide links and logins to open it."); return; }
   if (id === "raw") { collect(); $("raw").value = JSON.stringify(setup, null, 1); }
   tab = id;
   TABS.forEach(([t]) => $("tab-" + t).classList.toggle("hidden", t !== id));
@@ -214,7 +216,12 @@ $("tabs").innerHTML = TABS.map(([id, n]) => `<button data-t="${id}">${n}</button
 $("tabs").onclick = e => { if (e.target.dataset.t) { collect(); showTab(e.target.dataset.t); } };
 
 const esc = s => String(s ?? "").replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
-const field = (lbl, k, v, type = "text") => `<div><label>${lbl}</label><input data-k="${k}" type="${type}" value="${esc(v)}"></div>`;
+// Links and logins can be hidden on this page (someone looking at the screen); they stay editable.
+const SECRET = ["xtreamServer", "xtreamUser", "xtreamPass", "url", "epgUrl", "userAgent", "user", "pass"];
+let hideSecrets = localStorage.getItem("vivateHide") !== "0";
+$("hideSecrets").checked = hideSecrets;
+$("hideSecrets").onchange = () => { collect(); hideSecrets = $("hideSecrets").checked; localStorage.setItem("vivateHide", hideSecrets ? "1" : "0"); render(); };
+const field = (lbl, k, v, type = "text") => `<div><label>${lbl}</label><input data-k="${k}" type="${hideSecrets && SECRET.includes(k) ? "password" : type === "password" ? "text" : type}" value="${esc(v)}" autocomplete="off"></div>`;
 const check = (lbl, k, v) => `<label><input type="checkbox" data-k="${k}" ${v ? "checked" : ""}> ${lbl}</label>`;
 const T = () => setup.tables;
 
@@ -266,7 +273,7 @@ function render(goTo) {
     <div class="item"><div class="top"><b style="flex:1">${esc(a.manifest?.name || a.url)}</b>
       <button data-mv="-1" data-i="${i}">Up</button><button data-mv="1" data-i="${i}">Down</button>
       <button class="danger" data-del="addons" data-i="${i}">Remove</button></div>
-      <div class="hint" style="word-break:break-all">${esc(a.url)}</div></div>`).join("")
+      <div class="hint" style="word-break:break-all">${hideSecrets ? "Link hidden" : esc(a.url)}</div></div>`).join("")
     + `<label>Add an addon (manifest link, stremio:// works too)</label><div class="row" style="margin-top:0"><input id="addonUrl" placeholder="https://.../manifest.json"><button id="addAddon">Add</button></div><span id="addonMsg" class="hint"></span>`
     + `<div>${check("Allow P2P (torrent) sources", "p2p", ad.p2p).replace('data-k="p2p"', 'id="p2p"')}</div>`;
   $("addAddon").onclick = async () => {
