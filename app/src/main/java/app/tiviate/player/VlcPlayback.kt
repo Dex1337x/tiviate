@@ -27,6 +27,11 @@ class VlcPlayback(context: Context, private val events: Events) {
     private val libVlc = LibVLC(
         context.applicationContext,
         arrayListOf(
+            // Vivate: films often carry 5.1 sound that this box's AudioTrack takes but never plays (0 frames out).
+            // OpenSL ES plays stereo, so VLC mixes 5.1/7.1 down itself and the sound comes through.
+            // Settings → Playback → Player → VLC sound output switches back (takes effect when Vivate restarts).
+            *(if (context.getSharedPreferences("player_engine_memory", Context.MODE_PRIVATE).getBoolean("vlc_stereo_out", true))
+                arrayOf("--aout=opensles", "--audio-resampler=soxr") else arrayOf()),
             "--http-reconnect",
             "--network-caching=1500",
             "--live-caching=1500",

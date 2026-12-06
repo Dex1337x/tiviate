@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.*
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -80,6 +81,32 @@ fun AddonBrowse(series: Boolean, modifier: Modifier = Modifier) {
                 style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.BodySize),
             )
             return@Column
+        }
+        // Continue watching: films and episodes started from addons, newest first (unfinished ones).
+        val recent by remember(type) { graph.db.vod().recentProgress(-2L, "addon:$type:%") }.collectAsState(emptyList())
+        val going = recent.filter { !it.finished && it.positionMs > 60_000 }
+            .distinctBy { if (type == "series") it.itemKey.removePrefix("addon:$type:").substringBefore(':') else it.itemKey }
+        if (going.isNotEmpty() && query.isBlank()) {
+            Text(t("Continue watching"), style = TextStyle(color = Tokens.Cyan, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(going, key = { it.itemKey }) { p ->
+                    val raw = p.itemKey.removePrefix("addon:$type:")
+                    // Episodes are "<show id>:<season>:<episode>"; the show opens on its page.
+                    val id = if (type == "series" && raw.count { it == ':' } >= 2) raw.substringBeforeLast(':').substringBeforeLast(':') else raw
+                    FocusSurface(
+                        onClick = { nav.push(Screen.AddonDetails(type, id, p.title.substringBefore(" · "), p.poster)) },
+                        modifier = Modifier.width(150.dp), container = Tokens.Surface, shape = Tokens.SmallShape,
+                    ) {
+                        Column {
+                            Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).background(Tokens.Raised)) { RemoteImage(p.poster, Modifier.fillMaxSize()) }
+                            Box(Modifier.fillMaxWidth().height(3.dp).background(Tokens.Raised)) {
+                                Box(Modifier.fillMaxHeight().fillMaxWidth((p.positionMs.toFloat() / p.durationMs.coerceAtLeast(1)).coerceIn(0f, 1f)).background(Tokens.Cyan))
+                            }
+                            Text(p.title, Modifier.padding(8.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Tokens.Text, fontSize = Tokens.CaptionSize))
+                        }
+                    }
+                }
+            }
         }
         TvTextField(t("Search"), query, { query = it }, Modifier.fillMaxWidth(), tag = "addon_search", hint = t("Type a title…"), keyboardType = androidx.compose.ui.text.input.KeyboardType.Text, clearable = true)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -156,7 +183,16 @@ fun AddonDetailsScreen(type: String, id: String, name: String, poster: String?) 
     LaunchedEffect(streamId) {
         streams = null
         val sid = streamId ?: return@LaunchedEffect
-        streams = Addons.streams(graph.http, type, sid).filter { Addons.p2p || !it.p2p }
+        // Sources show as each addon answers; "Asking your addons…" stays until the first answer.
+        var all = emptyList<Addons.Stream>()
+        var answered = 0
+        val expected = Addons.installed.count { it.handles("stream", type, sid) }
+        if (expected == 0) { streams = emptyList(); return@LaunchedEffect }
+        Addons.streamsAsTheyCome(graph.http, type, sid).collect { batch ->
+            answered++
+            all = all + batch.filter { Addons.p2p || !it.p2p }
+            if (all.isNotEmpty() || answered == expected) streams = all
+        }
     }
 
     fun play(s: Addons.Stream) {
@@ -240,7 +276,12 @@ private fun SourceList(streams: List<Addons.Stream>?, status: String?, onPlay: (
                 if (Addons.p2p) t("No sources found") else t("No sources found. P2P sources are off: Settings → Addons."),
                 style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize),
             )
-            else -> streams.forEach { s ->
+            // Best picture first (4K, then 1080p, 720p…), direct links before P2P at the same quality.
+            else -> streams.sortedByDescending { s ->
+                val t = s.title.lowercase()
+                val q = when { "2160" in t || "4k" in t || "uhd" in t -> 4; "1080" in t -> 3; "720" in t -> 2; "480" in t || "sd" in t -> 1; else -> 0 }
+                q * 2 + if (s.p2p) 0 else 1
+            }.forEach { s ->
                 FocusSurface(onClick = { onPlay(s) }, modifier = Modifier.fillMaxWidth(), container = Tokens.Surface, shape = Tokens.SmallShape, scale = 1f) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text((if (s.p2p) "P2P · " else "") + s.addon, style = TextStyle(color = Tokens.Cyan, fontSize = Tokens.CaptionSize, fontWeight = FontWeight.SemiBold))

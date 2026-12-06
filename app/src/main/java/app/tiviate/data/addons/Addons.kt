@@ -9,6 +9,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
@@ -211,6 +212,19 @@ object Addons {
             if (m != null) return@withContext m
         }
         fallback
+    }
+
+    /** Sources as each addon answers (fastest first on screen), rather than waiting for the slowest. */
+    fun streamsAsTheyCome(http: OkHttpClient, type: String, id: String) = kotlinx.coroutines.flow.channelFlow {
+        installed.filter { it.handles("stream", type, id) }.forEach { a ->
+            launch(Dispatchers.IO) {
+                val list = runCatching {
+                    val arr = getJson(http, "${a.base}/stream/$type/${enc(id)}.json").optJSONArray("streams") ?: JSONArray()
+                    (0 until arr.length()).mapNotNull { i -> stream(a.name, arr.getJSONObject(i)) }
+                }.getOrDefault(emptyList())
+                send(list)
+            }
+        }
     }
 
     /** Sources from every addon that serves streams for this title, asked all at once. */

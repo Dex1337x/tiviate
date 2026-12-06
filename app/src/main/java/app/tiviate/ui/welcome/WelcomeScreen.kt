@@ -85,6 +85,13 @@ fun WelcomeScreen() {
             latest?.let { f ->
                 app.tiviate.ui.components.ActionButton(t("Restore") + ": " + f.name.removePrefix("tiviate-backup-").removeSuffix(".json"), { graph.restoreRequest.value = f.uri }, tag = "welcome_restore_latest")
             }
+            // Vivate: no IPTV: Movies & Series from Stremio-style addons is home; Settings opens to add addons.
+            app.tiviate.ui.components.ActionButton(t("Use addons only (no IPTV)"), {
+                app.tiviate.data.StartMode.setAddonsOnly(context, true)
+                app.tiviate.data.StartMode.setMode(context, "library")
+                nav.replaceAll(app.tiviate.ui.Screen.Library)
+                nav.push(app.tiviate.ui.Screen.Settings)
+            }, tag = "welcome_addons_only")
             app.tiviate.ui.components.ActionButton(t("Import configuration"), {
                 runCatching { pick.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }.onFailure { note = t("This device can't pick a file.") }
             }, tag = "welcome_restore")

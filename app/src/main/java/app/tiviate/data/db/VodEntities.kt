@@ -207,6 +207,8 @@ interface VodDao {
     // --- Watch progress
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveProgress(p: WatchProgressEntity)
     @Query("SELECT * FROM watch_progress WHERE playlistId = :playlistId AND itemKey = :itemKey") suspend fun progress(playlistId: Long, itemKey: String): WatchProgressEntity?
+    /** Vivate: the newest progress rows of a playlist (addons use -2), for Continue watching. */
+    @Query("SELECT * FROM watch_progress WHERE playlistId = :playlistId AND itemKey LIKE :prefix ORDER BY updatedAt DESC LIMIT 30") fun recentProgress(playlistId: Long, prefix: String): Flow<List<WatchProgressEntity>>
     @Query("SELECT * FROM watch_progress WHERE playlistId = :playlistId AND itemKey IN (:keys)") fun progressFor(playlistId: Long, keys: List<String>): Flow<List<WatchProgressEntity>>
 
     /**

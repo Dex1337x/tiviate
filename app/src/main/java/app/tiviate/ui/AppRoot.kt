@@ -69,7 +69,11 @@ fun AppRoot() {
         val opening = graph.openChannel.value != null // started from a channel on the TV home screen
         val playlists = graph.db.playlists().all()
         if (playlists.isEmpty()) {
-            nav.replaceAll(Screen.Welcome)
+            // Vivate: set up with addons only (no IPTV): Movies & Series is home.
+            if (app.tiviate.data.StartMode.addonsOnly(context) || app.tiviate.data.addons.Addons.installed.isNotEmpty()) {
+                val screens = app.tiviate.data.StartMode.screensAtStart(context, hasPlaylist = false)
+                nav.replaceAll(screens.first()); screens.drop(1).forEach(nav::push)
+            } else nav.replaceAll(Screen.Welcome)
             return@LaunchedEffect
         }
         val settings = graph.settings.settings.first()
@@ -84,6 +88,8 @@ fun AppRoot() {
             if (!settings.guideScreen) app.tiviate.ui.phone.PhoneHomeView.current = app.tiviate.ui.phone.PhoneView.CHANNELS
             if (settings.startFullscreen) (context as? android.app.Activity)?.let { app.tiviate.ui.phone.Rotation.fullscreen(it, on = true) }
         }
+        // Vivate: "Start in" (Settings → Addons): Movies & Series, or where the viewer left off.
+        if (!opening) app.tiviate.data.StartMode.screensAtStart(context, hasPlaylist = true).forEach(nav::push)
         if (graph.playlists.needsStartSync(settings.playlistUpdate, settings.updateOnStart)) {
             // A playlist that never loaded goes now; a routine refresh waits until the viewer has settled in.
             SyncScheduler.syncNow(context, atStart = true, delaySec = if (playlists.any { it.lastSyncAt == null }) 0 else 45)
@@ -125,6 +131,18 @@ fun AppRoot() {
     // Vivate: notifications show the VPN's state. On first start (and later starts while they're still off) Vivate
     // asks for them, unless the viewer chose "Don't ask again".
     VpnNotificationPrompt()
+    // Vivate: remember the section in use, for "Start in: where I left off".
+    LaunchedEffect(nav.current) {
+        when (nav.current) {
+            Screen.Library -> { app.tiviate.data.StartMode.noteSection(context, "library"); app.tiviate.data.StartMode.noteTitle(context, null) }
+            is Screen.AddonDetails -> (nav.current as Screen.AddonDetails).let { d ->
+                app.tiviate.data.StartMode.noteSection(context, "library")
+                app.tiviate.data.StartMode.noteTitle(context, app.tiviate.data.StartMode.Title(d.type, d.id, d.name, d.poster))
+            }
+            Screen.Player, Screen.Guide -> { app.tiviate.data.StartMode.noteSection(context, "live"); app.tiviate.data.StartMode.noteTitle(context, null) }
+            else -> Unit
+        }
+    }
     // Vivate: the installed addons (Settings → Addons).
     remember { app.tiviate.data.addons.Addons.load(context); 0 }
     // Tiviate Mod: channel line-ups laid over the playlist, again after each change and each sync.

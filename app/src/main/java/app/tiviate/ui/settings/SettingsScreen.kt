@@ -834,6 +834,14 @@ private fun AddonsSection() {
                 ActionButton(t("Remove"), { addons.remove(context, a.manifestUrl) }, danger = true, tag = "addon_remove_$i")
             }
         }
+        // Vivate: where the app opens, for those who use it mostly (or only) for addons.
+        var startMode by remember { mutableStateOf(app.tiviate.data.StartMode.mode(context)) }
+        val modes = listOf("live" to t("Live TV"), "library" to t("Movies & Series"), "last" to t("Where I left off"))
+        ValueRow(t("Start Vivate in"), modes.firstOrNull { it.first == startMode }?.second ?: t("Live TV"), "setting_start_mode") {
+            startMode = modes[(modes.indexOfFirst { it.first == startMode } + 1) % modes.size].first
+            app.tiviate.data.StartMode.setMode(context, startMode)
+        }
+        Caption(t("Where I left off opens the section you used last, and the film or show that was open."))
         ToggleRow(t("P2P sources (torrents)"), addons.p2p, { addons.setP2p(context, !addons.p2p) }, tag = "addon_p2p")
         Caption(t("Plays torrent sources while they download, sharing pieces with other people as torrents do. Off by default; what you watch this way is your responsibility."))
     }
@@ -1308,6 +1316,11 @@ private fun PlayerSection() {
                     ToggleRow(name, on, { enginePrefs.edit().putBoolean("vlc_hw_$kind", !on).apply(); kindTick++ }, tag = "setting_vlc_hw_$kind")
                 }
                 Caption(t("Off uses software decoding: slower, but it fixes some pictures and sound the box's own decoder gets wrong."))
+                run {
+                    val stereo = remember(kindTick) { enginePrefs.getBoolean("vlc_stereo_out", true) }
+                    ToggleRow(t("VLC: mix surround sound down to stereo"), stereo, { enginePrefs.edit().putBoolean("vlc_stereo_out", !stereo).apply(); kindTick++ }, tag = "setting_vlc_stereo")
+                    Caption(t("Fixes films with no sound in VLC (5.1 sound the box doesn't play). Takes effect the next time Vivate starts."))
+                }
                 ActionButton(t("Forget the player each channel and title fell back to"), { kinds.forgetRemembered(enginePrefs) }, tag = "setting_forget_players")
                 var enabledPlayers by remember { mutableStateOf(app.tiviate.data.PlayerChoice.entries.filter { enginePrefs.getBoolean("engine_enabled_${it.name}", true) }.toSet()) }
                 app.tiviate.data.PlayerChoice.entries.forEach { choice ->
