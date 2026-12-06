@@ -33,8 +33,8 @@ class AppIconsTest {
 
     @Test
     fun choosingTheIconShownCancelsAPendingChange() {
-        AppIcons.choose(context, AppIcons.all.last())
-        AppIcons.choose(context, AppIcons.all.first())
+        AppIcons.choose(context, AppIcons.all.first()) // classic becomes pending
+        AppIcons.choose(context, AppIcons.all.last()) // choosing the current dark icon cancels it
         assertNull(AppIcons.pending(context))
         AppIcons.applyPending(context)
         assertEquals(listOf("app.tiviate.icon.Dark"), launcherEntries())
