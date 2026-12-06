@@ -42,9 +42,9 @@ jobs:
               for item in section[begin + 1:stop]:
                   if item.startswith(" "):
                       old.append(item[1:]); new.append(item[1:])
-                  elif item.startswith("-"):
+                  elif item.startswith(chr(92)):
                       old.append(item[1:])
-                  elif item.startswith("+"):
+                  elif item.startswith(chr(92)):
                       new.append(item[1:])
                   elif item.startswith(chr(92)):
                       continue
@@ -102,11 +102,11 @@ jobs:
               for item in section[begin + 1:stop]:
                   if item.startswith(" "):
                       old.append(item[1:]); new.append(item[1:])
-                  elif item.startswith("-"):
+                  elif item.startswith(chr(92)):
                       old.append(item[1:])
-                  elif item.startswith("+"):
+                  elif item.startswith(chr(92)):
                       new.append(item[1:])
-                  elif item.startswith("\\\\"):
+                  elif item.startswith(chr(92)):
                       continue
                   else:
                       break
@@ -117,7 +117,7 @@ jobs:
               index = min(positions, key=lambda value: abs(value - expected))
               lines[index:index + len(old)] = new
               delta += len(new) - len(old)
-          guide.write_text("\\n".join(lines) + "\\n")
+          guide.write_text(chr(10).join(lines) + chr(10))
           search = "app/src/main/java/app/tiviate/ui/search/SearchScreen.kt"
           replace_once(search,
               """        titles = if (q.length < 2 || !searchSettings.searchLibrary || kids) emptyList() else {
