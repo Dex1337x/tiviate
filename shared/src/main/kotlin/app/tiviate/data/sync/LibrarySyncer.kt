@@ -6,7 +6,7 @@ import app.tiviate.core.xtream.XtreamCredentials
 import app.tiviate.core.xtream.XtreamJson
 import app.tiviate.core.xtream.XtreamUrls
 import app.tiviate.core.xtream.XtreamVodJson
-import app.tiviate.data.LibraryRepository
+import app.tiviate.data.libraryCreds
 import app.tiviate.data.db.MovieEntity
 import app.tiviate.data.db.PlaylistEntity
 import app.tiviate.data.db.SeriesEntity
@@ -42,7 +42,7 @@ class LibrarySyncer(
      */
     suspend fun sync(playlistId: Long): Int = withContext(Dispatchers.IO) {
         val p = db.playlists().get(playlistId) ?: return@withContext 0
-        val creds = LibraryRepository.libraryCreds(p) ?: run {
+        val creds = libraryCreds(p) ?: run {
             // An M3U link edited away from a panel's: what the old one loaded can't be played any more.
             db.vod().deleteMovies(p.id)
             db.vod().deleteSeries(p.id)

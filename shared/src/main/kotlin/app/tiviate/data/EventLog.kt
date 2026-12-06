@@ -18,7 +18,7 @@ class EventLog(private val dir: File, private val maxBytes: Long = 300_000L) {
             val file = File(dir, FILE)
             // Past the limit, the older half goes (whole lines only).
             if (file.length() > maxBytes / 2) file.writeText(file.readText().takeLast((maxBytes / 4).toInt()).substringAfter('\n'))
-            file.appendText("${STAMP.get()!!.format(Date())} $area: ${Logs.clean(message).replace('\n', ' ')}\n")
+            file.appendText("${STAMP.get()!!.format(Date())} $area: ${LogText.clean(message).replace('\n', ' ')}\n")
         }
     }
 
@@ -26,6 +26,8 @@ class EventLog(private val dir: File, private val maxBytes: Long = 300_000L) {
     fun text(): String = File(dir, FILE).takeIf { it.exists() }?.readText().orEmpty()
 
     companion object {
+        /** Where events are also printed (Android: logcat). */
+        @Volatile var echo: (String) -> Unit = { println(it) }
         private const val FILE = "events.log"
         private val STAMP = ThreadLocal.withInitial { SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US) }
 
@@ -35,7 +37,7 @@ class EventLog(private val dir: File, private val maxBytes: Long = 300_000L) {
 
         /** Writes down what happened, in the app's diary and the system log. */
         fun note(area: String, message: String) {
-            android.util.Log.i("Vivate", "$area: $message")
+            echo("$area: $message")
             current?.add(area, message)
         }
 

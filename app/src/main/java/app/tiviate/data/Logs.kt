@@ -16,10 +16,7 @@ object Logs {
     private val SECRET = Regex("""(?i)\b(user(?:name)?|pass(?:word)?|mac|token|key)=([^&\s"'<>]+)""")
 
     /** Links keep only their scheme and server (paths and queries can hold a login); `password=…`-style values are masked. */
-    fun clean(text: String): String = text
-        .replace(USER_INFO, "$1")
-        .replace(LINK, "$1/…")
-        .replace(SECRET, "$1=•••")
+    fun clean(text: String): String = LogText.clean(text)
 
     private const val CRASH = "last-crash.txt"
 

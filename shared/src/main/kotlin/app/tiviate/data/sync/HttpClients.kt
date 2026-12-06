@@ -1,7 +1,5 @@
 package app.tiviate.data.sync
 
-import android.os.Build
-import app.tiviate.BuildConfig
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import java.net.Inet4Address
@@ -13,8 +11,8 @@ import okhttp3.Response
 
 object HttpClients {
 
-    val defaultUserAgent: String =
-        "Vivate/${BuildConfig.VERSION_NAME} (Linux; Android ${Build.VERSION.RELEASE}) ExoPlayerLib/1.11.1"
+    /** Set by each app at start (Android: its version and Android's); the PC's says Vivate. */
+    @Volatile var defaultUserAgent: String = "Vivate (Linux) ExoPlayerLib/1.11.1"
 
     /**
      * One shared client (one connection pool) for playlists, guides, logos and streams.

@@ -17,6 +17,8 @@ class TiviateApp : Application(), SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
+        app.tiviate.data.sync.HttpClients.defaultUserAgent =
+            "Vivate/${BuildConfig.VERSION_NAME} (Linux; Android ${android.os.Build.VERSION.RELEASE}) ExoPlayerLib/1.11.1"
         app.tiviate.data.Logs.keepCrashes(this)
         app.tiviate.data.EventLog.init(this)
         graph = AppGraph(this)
