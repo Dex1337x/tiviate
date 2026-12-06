@@ -30,7 +30,7 @@ jobs:
           section = patch[start:end]
           h = next(i for i, line in enumerate(section) if line.startswith("@@ -1099,97 +1170,133 @@"))
           stop = next((i for i in range(h + 1, len(section)) if section[i].startswith("@@ ")), len(section))
-          match = re.match(r"@@ -(\\d+)(?:,(\\d+))? \\+(\\d+)(?:,(\\d+))? @@", section[h])
+          match = re.match(r"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", section[h])
           if not match:
               raise SystemExit("Cannot parse rejected PlayerSection hunk")
           old, new = [], []
@@ -54,7 +54,7 @@ jobs:
               raise SystemExit(f"Expected one original PlayerSection, found {len(positions)}")
           i = positions[0]
           lines[i:i + len(old)] = new
-          path.write_text("\\n".join(lines) + "\\n")
+          path.write_text("\n".join(lines) + "\n")
           rejects = list(Path(".").rglob("*.rej"))
           unexpected = [str(x) for x in rejects if x.name != "SettingsScreen.kt.rej"]
           if unexpected:
