@@ -19,6 +19,7 @@
 #include <QFrame>
 #include <QFont>
 #include <QScrollBar>
+#include <QSettings>
 
 namespace {
 const char *STYLE = R"(
@@ -110,7 +111,9 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     auto *titleRow = new QHBoxLayout;
     auto *title = new QLabel("TV Guide",content); title->setObjectName("sectionTitle");
     auto *search = new QLineEdit(content); search->setPlaceholderText("Search channels…"); search->setMaximumWidth(280);
-    titleRow->addWidget(title); titleRow->addStretch(); titleRow->addWidget(search);
+    favoriteButton_ = new QPushButton("☆ Favorite", content);
+    favoriteButton_->setToolTip("Add or remove the selected channel from Favorites");
+    titleRow->addWidget(title); titleRow->addStretch(); titleRow->addWidget(search); titleRow->addWidget(favoriteButton_);
     contentLayout->addLayout(titleRow);
 
     auto *split = new QSplitter(Qt::Vertical,content);
@@ -160,16 +163,14 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     player_->setVideoOutput(video_);
 
     connect(import,&QPushButton::clicked,this,&MainWindow::importPlaylist);
-    connect(guide_,&QTableWidget::cellDoubleClicked,this,[this](int row,int){playSelected(row);});
-    connect(guide_,&QTableWidget::itemSelectionChanged,this,[this]{const int row=guide_->currentRow(); if(row>=0) nowTitle_->setText(channels_.value(row).name);});
-    connect(search,&QLineEdit::textChanged,this,[this](const QString &text){
-        for(int row=0;row<guide_->rowCount();++row) {
-            const bool match=guide_->item(row,0)->text().contains(text,Qt::CaseInsensitive) ||
-                guide_->item(row,0)->data(Qt::UserRole).toString().contains(text,Qt::CaseInsensitive);
-            guide_->setRowHidden(row,!match);
-        }
-    });
+    connect(guide_,&QTableWidget::cellClicked,this,[this](int row,int){playSelected(row);});
+    connect(guide_,&QTableWidget::itemSelectionChanged,this,[this]{const int row=guide_->currentRow(); if(row>=0) nowTitle_->setText(channels_.value(row).name); updateFavoriteButton();});
+    connect(favoriteButton_,&QPushButton::clicked,this,&MainWindow::toggleFavorite);
+    connect(search,&QLineEdit::textChanged,this,[this](const QString &text){searchQuery_=text; applyFilters();});
     connect(groups_,&QListWidget::currentRowChanged,this,[this](int row){filterGroup(row);});
+    QSettings settings("Tiviate","TiviateDesktop");
+    favoriteUrls_=settings.value("favorites").toStringList();
+    recentUrls_=settings.value("recent").toStringList();
     connect(player_,&QMediaPlayer::errorOccurred,this,[this](QMediaPlayer::Error,const QString &message){status_->setText("Playback error: "+message);});
     connect(player_,&QMediaPlayer::mediaStatusChanged,this,[this](QMediaPlayer::MediaStatus state){
         if(state==QMediaPlayer::LoadedMedia || state==QMediaPlayer::BufferedMedia) status_->setText("Stream loaded.");
@@ -207,18 +208,47 @@ void MainWindow::importPlaylist() {
     }
     status_->setText(QString("Loaded %1 channels from %2").arg(channels_.size()).arg(playlistName_));
     nowTitle_->setText("Choose a channel");
+    applyFilters();
 }
-void MainWindow::filterGroup(int row) {
-    const QString group=row>=3 ? groups_->item(row)->text() : QString();
+void MainWindow::filterGroup(int) { applyFilters(); }
+void MainWindow::applyFilters() {
+    const int selectedGroup=groups_->currentRow();
+    const QString group=selectedGroup>=3 && groups_->item(selectedGroup) ? groups_->item(selectedGroup)->text() : QString();
     for(int i=0;i<guide_->rowCount();++i){
+        const Channel &channel=channels_.at(i);
+        const QString name=guide_->item(i,0)->text();
         const QString channelGroup=guide_->item(i,0)->data(Qt::UserRole).toString();
-        guide_->setRowHidden(i,row>=3 && channelGroup!=group);
+        bool groupMatch=true;
+        if(selectedGroup==1) groupMatch=favoriteUrls_.contains(channel.url);
+        else if(selectedGroup==2) groupMatch=recentUrls_.contains(channel.url);
+        else if(selectedGroup>=3) groupMatch=channelGroup==group;
+        const bool searchMatch=searchQuery_.isEmpty() || name.contains(searchQuery_,Qt::CaseInsensitive) || channelGroup.contains(searchQuery_,Qt::CaseInsensitive);
+        guide_->setRowHidden(i,!(groupMatch && searchMatch));
     }
+}
+void MainWindow::toggleFavorite() {
+    const int row=guide_->currentRow();
+    if(row<0 || row>=channels_.size()) return;
+    const QString url=channels_.at(row).url;
+    if(favoriteUrls_.contains(url)) favoriteUrls_.removeAll(url); else favoriteUrls_.append(url);
+    QSettings("Tiviate","TiviateDesktop").setValue("favorites",favoriteUrls_);
+    updateFavoriteButton();
+    applyFilters();
+}
+void MainWindow::updateFavoriteButton() {
+    if(!favoriteButton_) return;
+    const int row=guide_->currentRow();
+    const bool saved=row>=0 && row<channels_.size() && favoriteUrls_.contains(channels_.at(row).url);
+    favoriteButton_->setText(saved ? "★ Favorited" : "☆ Favorite");
 }
 void MainWindow::playSelected(int row) {
     if(row<0 || row>=channels_.size()) return;
     const auto &channel=channels_.at(row);
     player_->setSource(QUrl(channel.url)); player_->play();
+    recentUrls_.removeAll(channel.url);
+    recentUrls_.prepend(channel.url);
+    while(recentUrls_.size()>50) recentUrls_.removeLast();
+    QSettings("Tiviate","TiviateDesktop").setValue("recent",recentUrls_);
     nowTitle_->setText(channel.name);
     status_->setText("Opening: "+channel.name);
 }
