@@ -140,7 +140,7 @@ fun GroupChips(entries: List<GroupEntry>, selected: Category, onPick: (Category)
 
 /** A chip; the selected one is filled. */
 @Composable
-private fun Pill(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun Pill(label: String, selected: Boolean, modifier: Modifier = Modifier, fit: Boolean = false, onClick: () -> Unit) {
     FocusSurface(
         onClick = onClick,
         modifier = modifier.height(48.dp).then(if (selected) Modifier else Modifier.border(1.dp, Tokens.Raised, Tokens.PillShape)), // 48 dp: the touch-target minimum
@@ -148,10 +148,13 @@ private fun Pill(label: String, selected: Boolean, modifier: Modifier = Modifier
         shape = Tokens.PillShape,
         scale = 1f,
     ) {
+        // Vivate: [fit]: the label shrinks to fit its share of the row (big phone fonts), instead of being cut off.
+        var scale by remember(label) { mutableStateOf(1f) }
         Text(
-            label, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.align(Alignment.Center).padding(horizontal = 16.dp),
-            style = TextStyle(color = if (selected) Tokens.Background else Tokens.Text, fontSize = Tokens.CaptionSize, fontWeight = FontWeight.SemiBold),
+            label, maxLines = 1, overflow = if (fit) TextOverflow.Clip else TextOverflow.Ellipsis, softWrap = !fit,
+            modifier = Modifier.align(Alignment.Center).padding(horizontal = if (fit) 8.dp else 16.dp),
+            style = TextStyle(color = if (selected) Tokens.Background else Tokens.Text, fontSize = Tokens.CaptionSize * scale, fontWeight = FontWeight.SemiBold),
+            onTextLayout = { if (fit && it.didOverflowWidth && scale > 0.5f) scale = (scale * 0.9f).coerceAtLeast(0.5f) },
         )
     }
 }
@@ -165,7 +168,7 @@ fun ViewChips(selected: PhoneView, guide: Boolean = true, trailing: (@Composable
             Triple(PhoneView.PROGRAMMES, t("This channel"), "phone_view_programmes"),
             Triple(PhoneView.GUIDE, t("TV guide"), "phone_view_guide").takeIf { guide || selected == PhoneView.GUIDE },
         ).filterNotNull()) {
-            Pill(label, view == selected, Modifier.testTag(tag)) { if (view == PhoneView.PROGRAMMES) PhoneHomeView.showProgrammes(null) else PhoneHomeView.current = view }
+            Pill(label, view == selected, Modifier.weight(1f).testTag(tag), fit = true) { if (view == PhoneView.PROGRAMMES) PhoneHomeView.showProgrammes(null) else PhoneHomeView.current = view }
         }
         trailing?.invoke(this)
     }

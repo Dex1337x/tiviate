@@ -196,14 +196,11 @@ fun PhoneHome() {
         ViewChips(view, guide = settings.guideScreen, trailing = if (switchable.size < 2) null else ({
             FocusSurface(
                 onClick = { pickPlaylist = true },
-                modifier = Modifier.weight(1f, fill = false).height(48.dp).testTag("phone_playlist_button"),
+                modifier = Modifier.size(48.dp).testTag("phone_playlist_button"),
                 container = Tokens.Surface, shape = Tokens.PillShape, scale = 1f,
             ) {
-                Row(Modifier.fillMaxHeight().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Icon(Icons.Rounded.PlaylistPlay, contentDescription = t("Change playlist"), tint = Tokens.Cyan, modifier = Modifier.size(20.dp))
-                    Text(playlist?.name ?: t("Playlist"), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = TextStyle(color = Tokens.Text, fontSize = Tokens.CaptionSize, fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f, fill = false))
-                    Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, tint = Tokens.TextSecondary, modifier = Modifier.size(20.dp))
-                }
+                // Vivate: just the icon, so the row fits on any phone; the picker shows the playlist names.
+                Icon(Icons.Rounded.PlaylistPlay, contentDescription = t("Change playlist"), tint = Tokens.Cyan, modifier = Modifier.align(Alignment.Center).size(24.dp))
             }
         }))
         if (view == PhoneView.GUIDE) {
