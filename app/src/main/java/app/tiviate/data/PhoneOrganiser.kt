@@ -140,6 +140,17 @@ class PhoneOrganiser(
             else { inBackground { app.tiviate.vpn.PiaVpn.connect(ctx, client) }; """{"ok":true}""" }
         }
         "vpnDisconnect" -> done { inBackground { app.tiviate.vpn.PiaVpn.disconnect() } }
+        // Vivate: addons from the phone (Settings → Addons on the TV).
+        "addonAdd" -> {
+            val ctx = vpnContext
+            val client = http
+            if (ctx == null || client == null) ERROR
+            else app.tiviate.data.addons.Addons.install(ctx, client, f["link"].orEmpty()).let { err ->
+                if (err == null) """{"ok":true}""" else JSONObject().put("ok", false).put("message", err).toString()
+            }
+        }
+        "addonRemove" -> done { vpnContext?.let { app.tiviate.data.addons.Addons.remove(it, need(f, "url")) } }
+        "addonP2p" -> done { vpnContext?.let { app.tiviate.data.addons.Addons.setP2p(it, f["on"] == "1") } }
         else -> ERROR
     }
 
@@ -158,6 +169,10 @@ class PhoneOrganiser(
                 }
             })
         }
+        out.put("addons", JSONArray().apply {
+            app.tiviate.data.addons.Addons.installed.forEach { a -> put(JSONObject().put("url", a.manifestUrl).put("name", a.name).put("catalogs", a.catalogs.size)) }
+        })
+        out.put("p2p", app.tiviate.data.addons.Addons.p2p)
         vpnContext?.let { ctx ->
             val p = app.tiviate.vpn.PiaVpn.prefs(ctx)
             val st = app.tiviate.vpn.PiaVpn.status.value

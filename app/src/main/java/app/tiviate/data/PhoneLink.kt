@@ -297,6 +297,10 @@ select{padding:9px;border-radius:9px;border:1px solid #2a3a52;background:#121c2e
 <h2>${h(t("TV guides"))}</h2><p>${h(t("Turn guides on or off and put them in order: when two guides have the same channel, the higher one wins."))}</p>
 <div id="guides"></div>
 <input id="guide" type="url" placeholder="https://…/guide.xml.gz" style="width:100%"> <button id="addGuide">${h(t("Add"))}</button> <button id="updateGuide">${h(t("Update guide now"))}</button>
+<h2>Addons</h2><p>Paste an addon's link (manifest.json or stremio://). Its movies and series appear in Movies &amp; Series on the TV.</p>
+<div id="addons"></div>
+<input id="addonLink" type="url" placeholder="https://…/manifest.json" style="width:100%"> <button id="addAddon" class="main">Add addon</button>
+<label class="row"><input id="p2p" type="checkbox"> <span class="name">P2P sources (torrents)</span></label>
 <h2>VPN (PIA)</h2><p>Only Vivate's traffic goes through PIA.</p>
 <div id="vpnState" class="count"></div>
 <input id="vpnUser" placeholder="PIA username" autocomplete="off" style="width:100%;margin:6px 0">
@@ -350,6 +354,7 @@ async function showChannels(group, box) {
 async function panel() {
   const s = await api('status');
   showVpn(s);
+  showAddons(s);
   const acc = $('account'); acc.textContent = '';
   if (s.account) {
     const exp = s.account.expires ? new Date(s.account.expires).toLocaleDateString() : '-';
@@ -458,6 +463,16 @@ function showVpn(s) {
     sel.append(g);
   });
 }
+function showAddons(s) {
+  const box = $('addons'); box.textContent = '';
+  (s.addons || []).forEach(a => {
+    const row = document.createElement('div'); row.className = 'row';
+    const name = document.createElement('span'); name.className = 'name'; name.textContent = a.name + (a.catalogs ? ' · ' + a.catalogs + ' catalogs' : '');
+    row.append(name, button('Remove', async () => { await api('addonRemove', { url: a.url }); say('Addon removed.'); panel(); }));
+    box.append(row);
+  });
+  $('p2p').checked = !!s.p2p;
+}
 async function vpnSave() {
   await api('vpnSave', { user: $('vpnUser').value.trim(), pass: $('vpnPass').value, region: $('vpnRegion').value, auto: $('vpnAuto').checked ? '1' : '0' });
   $('vpnPass').value = '';
@@ -478,6 +493,14 @@ $('addGuide').onclick = async () => {
   if (r.ok) { $('guide').value = ''; panel(); }
 };
 $('vpnSave').onclick = async () => { await vpnSave(); say('VPN settings saved.'); panel(); };
+$('addAddon').onclick = async () => {
+  const link = $('addonLink').value.trim(); if (!link) return;
+  say('Adding…');
+  const r = await api('addonAdd', { link });
+  say(r.ok ? 'Addon added on the TV.' : (r.message || 'Couldn\'t add that addon.'));
+  if (r.ok) { $('addonLink').value = ''; panel(); }
+};
+$('p2p').onchange = async () => { await api('addonP2p', { on: $('p2p').checked ? '1' : '0' }); say($('p2p').checked ? 'P2P sources on.' : 'P2P sources off.'); };
 $('vpnConnect').onclick = async () => {
   await vpnSave();
   const r = await api('vpnConnect');
