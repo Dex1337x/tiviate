@@ -77,6 +77,8 @@ jobs:
           if-no-files-found: error
 
       - name: Publish the APK (fixed link + update for the app)
+        # Paused while the PC port is in progress: pushes only build and test. "Run workflow" still publishes.
+        if: github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |

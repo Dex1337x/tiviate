@@ -85,6 +85,8 @@ jobs:
           if-no-files-found: error
 
   publish:
+    # Paused for now: only "Run workflow" publishes.
+    if: github.event_name == 'workflow_dispatch'
     needs: [windows, linux]
     runs-on: ubuntu-latest
     steps:
