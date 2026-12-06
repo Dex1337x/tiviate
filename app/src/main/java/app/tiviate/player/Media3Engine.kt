@@ -662,7 +662,8 @@ class Media3Engine(
             }
         }
             .setEnableDecoderFallback(true)
-            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+            // Vivate: "Software audio decoding" puts FFmpeg first for all sound (fixes silent AC3/E-AC3/DTS on some boxes).
+            .setExtensionRendererMode(if (s.preferSoftwareAudio) DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER else DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
         val preset = s.bufferPreset
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(preset.minMs, preset.maxMs, preset.startMs, preset.restartMs)

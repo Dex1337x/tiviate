@@ -1300,6 +1300,8 @@ private fun PlayerSection() {
                     }
                 }
                 Caption(t("If a film or series has no sound or stutters, try the other player here. Addon sources and all 4K titles start on Media3, which uses the box's own 4K, HDR and Dolby decoders."))
+                ToggleRow(t("Software audio decoding (Media3)"), settings.preferSoftwareAudio, { update { it.copy(preferSoftwareAudio = !it.preferSoftwareAudio) } }, tag = "setting_software_audio_films")
+                Caption(t("Decodes the sound in the app instead of the box: try it when films or addon sources play with no sound. VLC always decodes sound itself."))
                 Heading(t("VLC decoding"))
                 listOf(kinds.LIVE to t("Hardware decoding: live TV"), kinds.VOD to t("Hardware decoding: films and series"), kinds.ADDON to t("Hardware decoding: addon sources")).forEach { (kind, name) ->
                     val on = remember(kindTick) { enginePrefs.getBoolean("vlc_hw_$kind", true) }

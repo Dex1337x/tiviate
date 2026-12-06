@@ -132,6 +132,8 @@
 "Remote control": "Pilot",
 "Profiles & lock": "Profile i blokada",
 "Change playlist": "Zmień playlistę",
+"Software audio decoding (Media3)": "Programowe dekodowanie dźwięku (Media3)",
+"Decodes the sound in the app instead of the box: try it when films or addon sources play with no sound. VLC always decodes sound itself.": "Dekoduje dźwięk w aplikacji zamiast w urządzeniu: spróbuj, gdy filmy lub źródła z dodatków nie mają dźwięku. VLC zawsze dekoduje dźwięk sam.",
 "Picture": "Obraz",
 "Zoom %d%%": "Powiększenie %d%%",
 "Same as live TV": "Jak telewizja na żywo",
