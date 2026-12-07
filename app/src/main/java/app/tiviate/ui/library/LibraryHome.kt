@@ -138,14 +138,6 @@ fun LibraryScreen() {
     val shown = source?.takeIf { k -> choices.any { it.first == k } }
         ?: choices.firstOrNull { it.first == "p:$activeId" }?.first ?: choices.firstOrNull()?.first
     var picking by remember { mutableStateOf(false) }
-    if (picking) {
-        app.tiviate.ui.player.ChoiceDialog(
-            t("Where films and series come from"),
-            choices.map { (k, label, _) -> app.tiviate.ui.player.Choice(label, k == shown) { source = k; picking = false } },
-            tag = "library_source_picker",
-            onDismiss = { picking = false },
-        )
-    }
     // The Source button, beside Movies and Series; none with a single source.
     val sourceButton: (@Composable (Modifier) -> Unit)? = if (choices.size <= 1) null else (@Composable { modifier: Modifier ->
         val cur = choices.firstOrNull { it.first == shown } ?: choices.first()
@@ -158,8 +150,22 @@ fun LibraryScreen() {
             }
         }
     })
-    if (shown == ADDONS) AddonLibraryScreen(sourceButton)
-    else PlaylistLibraryScreen(shown?.removePrefix("p:")?.toLongOrNull(), sourceButton)
+    Box(Modifier.fillMaxSize()) {
+        if (shown == ADDONS) AddonLibraryScreen(sourceButton)
+        else PlaylistLibraryScreen(shown?.removePrefix("p:")?.toLongOrNull(), sourceButton)
+        // The list of sources is a layer in this screen: it comes after the content so it is drawn on top of it
+        // (placed first, the posters covered it and Source seemed to do nothing).
+        if (picking) {
+            // Back closes the list on the TV too (a phone's sheet handles its own).
+            androidx.activity.compose.BackHandler { picking = false }
+            app.tiviate.ui.player.ChoiceDialog(
+                t("Where films and series come from"),
+                choices.map { (k, label, _) -> app.tiviate.ui.player.Choice(label, k == shown) { source = k; picking = false } },
+                tag = "library_source_picker",
+                onDismiss = { picking = false },
+            )
+        }
+    }
 }
 
 private const val ADDONS = "addons"
