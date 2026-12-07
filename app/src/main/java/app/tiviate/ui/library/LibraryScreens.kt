@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
@@ -127,6 +128,8 @@ fun LibraryAllScreen(series: Boolean, category: String?, all: Boolean, newestFir
 @Composable
 internal fun LibraryGrid(
     pid: Long, series: Boolean, all: Boolean, category: String?, search: String, sort: Int, genre: String? = null, modifier: Modifier = Modifier,
+    /** Vivate: films and series together (a search), the [series] kind first. */
+    both: Boolean = false,
 ) {
     val graph = LocalGraph.current
     val nav = LocalNavigator.current
@@ -148,7 +151,8 @@ internal fun LibraryGrid(
     }
     fun focusOn(item: Any?) = { focused: Boolean -> if (focused) highlighted = item else if (highlighted == item) highlighted = null }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if ((if (series) shows.itemCount else movies.itemCount) == 0) {
+        val nothing = if (both) shows.itemCount + movies.itemCount == 0 else (if (series) shows.itemCount else movies.itemCount) == 0
+        if (nothing) {
             val empty = if (search.isNotEmpty()) t("No titles match this search.") else t("Nothing here yet. Movies and series load after the channels; check again in a minute.")
             Text(empty, style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.BodySize))
         }
@@ -160,17 +164,29 @@ internal fun LibraryGrid(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                if (series) {
-                    items(shows.itemCount, key = shows.itemKey { "s${it.seriesId}" }) { i ->
-                        val s = shows[i]
-                        PosterCard(s?.name.orEmpty(), s?.cover, "library_item_$i", focusOn(s), newTag = s?.seriesId?.takeIf { it in newEpisodes }?.let { "library_new_$it" }) {
-                            s?.let { nav.push(Screen.SeriesDetails(pid, it.seriesId)) }
-                        }
+                // Vivate: a search shows both kinds, each under its own heading; tags count on across both.
+                fun heading(key: String, label: String) = item(key = key, span = { GridItemSpan(maxLineSpan) }) {
+                    Text(label, modifier = Modifier.padding(top = 4.dp), style = TextStyle(color = Tokens.Cyan, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold))
+                }
+                fun showItems(offset: Int) = items(shows.itemCount, key = shows.itemKey { "s${it.seriesId}" }) { i ->
+                    val s = shows[i]
+                    PosterCard(s?.name.orEmpty(), s?.cover, "library_item_${offset + i}", focusOn(s), newTag = s?.seriesId?.takeIf { it in newEpisodes }?.let { "library_new_$it" }) {
+                        s?.let { nav.push(Screen.SeriesDetails(pid, it.seriesId)) }
                     }
-                } else {
-                    items(movies.itemCount, key = movies.itemKey { "m${it.streamId}" }) { i ->
-                        val m = movies[i]
-                        PosterCard(m?.name.orEmpty(), m?.poster, "library_item_$i", focusOn(m)) { m?.let { nav.push(Screen.MovieDetails(pid, it.streamId)) } }
+                }
+                fun movieItems(offset: Int) = items(movies.itemCount, key = movies.itemKey { "m${it.streamId}" }) { i ->
+                    val m = movies[i]
+                    PosterCard(m?.name.orEmpty(), m?.poster, "library_item_${offset + i}", focusOn(m)) { m?.let { nav.push(Screen.MovieDetails(pid, it.streamId)) } }
+                }
+                when {
+                    !both -> if (series) showItems(0) else movieItems(0)
+                    series -> {
+                        if (shows.itemCount > 0) { heading("h_series", t("Series")); showItems(0) }
+                        if (movies.itemCount > 0) { heading("h_movies", t("Movies")); movieItems(shows.itemCount) }
+                    }
+                    else -> {
+                        if (movies.itemCount > 0) { heading("h_movies", t("Movies")); movieItems(0) }
+                        if (shows.itemCount > 0) { heading("h_series", t("Series")); showItems(movies.itemCount) }
                     }
                 }
             }

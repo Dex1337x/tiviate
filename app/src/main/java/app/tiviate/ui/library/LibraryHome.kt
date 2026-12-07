@@ -2,8 +2,8 @@ package app.tiviate.ui.library
 
 import androidx.compose.foundation.horizontalScroll
 import kotlinx.coroutines.flow.flatMapLatest
-import androidx.compose.material.icons.rounded.Movie
-import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.foundation.layout.size
@@ -112,8 +112,9 @@ import kotlinx.coroutines.launch
  * Typing a search shows the matching posters instead.
  */
 /**
- * Vivate: Movies & Series with a source switch on top when addons are installed: the playlist's own films and
- * series, or Movies / Series from the addons.
+ * Vivate: Movies & Series. One Source button (shown when there is more than one) lists where titles come from: each
+ * playlist with films or series, and the addons. Movies and Series beside it switch the kind for whichever source is
+ * picked, and the search looks through both.
  */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 @Composable
@@ -129,26 +130,14 @@ fun LibraryScreen() {
             else kotlinx.coroutines.flow.combine(on.map { pl -> graph.library.count(pl.id).map { n -> pl to n } }) { arr -> arr.filter { it.second > 0 }.map { it.first } }
         }
     }.collectAsStateWithLifecycle(emptyList())
-    // "p:<playlist id>" = that playlist's films and series; "am" / "as" = addon movies / series.
+    // "p:<playlist id>" = that playlist's films and series; "addons" = the installed addons' catalogs.
     val choices = withFilms.map { Triple("p:${it.id}", it.name, androidx.compose.material.icons.Icons.Rounded.PlaylistPlay) } +
-        (if (addons.isEmpty()) emptyList() else listOf(
-            Triple("am", t("Movies · Addons"), androidx.compose.material.icons.Icons.Rounded.Movie),
-            Triple("as", t("Series · Addons"), androidx.compose.material.icons.Icons.Rounded.Tv),
-        ))
-    // Kept while the app runs: Back from a title or the player lands on the same source.
+        (if (addons.isEmpty()) emptyList() else listOf(Triple(ADDONS, t("Addons"), androidx.compose.material.icons.Icons.Rounded.Extension)))
+    // Kept while the app runs: Back from a title or the player lands on the same source and kind.
     var source by AddonMemory::sourceKey
     val shown = source?.takeIf { k -> choices.any { it.first == k } }
         ?: choices.firstOrNull { it.first == "p:$activeId" }?.first ?: choices.firstOrNull()?.first
-    if (choices.size <= 1) {
-        when {
-            shown == "am" || shown == "as" -> AddonBrowse(series = shown == "as", Modifier.padding(horizontal = Tokens.SafeMargin, vertical = 12.dp))
-            else -> PlaylistLibraryScreen(shown?.removePrefix("p:")?.toLongOrNull())
-        }
-        return
-    }
     var picking by remember { mutableStateOf(false) }
-    // Back on addon Series goes to addon Movies first, then leaves.
-    androidx.activity.compose.BackHandler(enabled = shown == "as") { source = "am" }
     if (picking) {
         app.tiviate.ui.player.ChoiceDialog(
             t("Where films and series come from"),
@@ -157,41 +146,49 @@ fun LibraryScreen() {
             onDismiss = { picking = false },
         )
     }
-    Column(Modifier.fillMaxSize().background(Tokens.Background)) {
-        // Vivate: the source picker: one button with the current source; OK lists them all. The quick chips beside it
-        // switch with one press.
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = Tokens.SafeMargin).padding(top = 16.dp).horizontalScroll(androidx.compose.foundation.rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val cur = choices.firstOrNull { it.first == shown } ?: choices.first()
-            FocusSurface(onClick = { picking = true }, container = Tokens.Raised, shape = Tokens.PillShape, scale = 1f, modifier = Modifier.testTag("library_source")) {
-                Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    androidx.tv.material3.Icon(cur.third, contentDescription = null, tint = Tokens.Cyan, modifier = Modifier.size(20.dp))
-                    Text(t("Source") + ": " + cur.second, style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold))
-                    androidx.tv.material3.Icon(androidx.compose.material.icons.Icons.Rounded.ArrowDropDown, contentDescription = null, tint = Tokens.TextSecondary, modifier = Modifier.size(22.dp))
-                }
-            }
-            choices.filter { it.first != shown }.forEach { (k, label, icon) ->
-                FocusSurface(onClick = { source = k }, container = Tokens.Surface, shape = Tokens.PillShape, scale = 1f, modifier = Modifier.testTag("library_source_$k")) {
-                    Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        androidx.tv.material3.Icon(icon, contentDescription = null, tint = Tokens.TextSecondary, modifier = Modifier.size(18.dp))
-                        Text(label, style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize, fontWeight = FontWeight.Medium))
-                    }
-                }
+    // The Source button, beside Movies and Series; none with a single source.
+    val sourceButton: (@Composable (Modifier) -> Unit)? = if (choices.size <= 1) null else (@Composable { modifier: Modifier ->
+        val cur = choices.firstOrNull { it.first == shown } ?: choices.first()
+        FocusSurface(onClick = { picking = true }, container = Tokens.Raised, shape = Tokens.PillShape, scale = 1.04f, modifier = modifier.testTag("library_source")) {
+            Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                androidx.tv.material3.Icon(cur.third, contentDescription = null, tint = Tokens.Cyan, modifier = Modifier.size(18.dp))
+                Text(t("Source") + ": " + cur.second, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 220.dp),
+                    style = TextStyle(color = Tokens.Text, fontSize = Tokens.CaptionSize, fontWeight = FontWeight.SemiBold))
+                androidx.tv.material3.Icon(androidx.compose.material.icons.Icons.Rounded.ArrowDropDown, contentDescription = null, tint = Tokens.TextSecondary, modifier = Modifier.size(20.dp))
             }
         }
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            when (shown) {
-                "am", "as" -> AddonBrowse(series = shown == "as", Modifier.padding(horizontal = Tokens.SafeMargin, vertical = 12.dp))
-                else -> PlaylistLibraryScreen(shown?.removePrefix("p:")?.toLongOrNull())
+    })
+    if (shown == ADDONS) AddonLibraryScreen(sourceButton)
+    else PlaylistLibraryScreen(shown?.removePrefix("p:")?.toLongOrNull(), sourceButton)
+}
+
+private const val ADDONS = "addons"
+
+/** Vivate: the addons as a source: Source, Movies and Series on top, then that kind's catalogs. */
+@Composable
+private fun AddonLibraryScreen(sourceButton: (@Composable (Modifier) -> Unit)?) {
+    val phone = LocalFormFactor.current == FormFactor.PHONE
+    var seriesTab by AddonMemory::seriesTab
+    // Back on Series goes to Movies first, then leaves.
+    androidx.activity.compose.BackHandler(enabled = seriesTab) { seriesTab = false }
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focusSoon(first) }
+    Column(Modifier.fillMaxSize().background(Tokens.Background).testTag("library_screen")) {
+        Column(Modifier.weight(1f).padding(horizontal = Tokens.SafeMargin).padding(top = Tokens.SafeMargin), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (!phone && sourceButton == null) Text(t("Movies & Series"), modifier = Modifier.padding(end = 12.dp), style = TextStyle(color = Tokens.Text, fontSize = Tokens.HeadingSize, fontWeight = FontWeight.SemiBold))
+                sourceButton?.invoke(Modifier)
+                Chip(t("Movies"), !seriesTab, "library_tab_movies", Modifier.focusRequester(first)) { seriesTab = false }
+                Chip(t("Series"), seriesTab, "library_tab_series") { seriesTab = true }
             }
+            AddonBrowse(series = seriesTab, Modifier.weight(1f))
         }
+        if (phone) PhoneBottomBar(PhoneTab.LIBRARY)
     }
 }
 
 @Composable
-private fun PlaylistLibraryScreen(playlistId: Long? = null) {
+private fun PlaylistLibraryScreen(playlistId: Long? = null, sourceButton: (@Composable (Modifier) -> Unit)? = null) {
     val graph = LocalGraph.current
     val tv = LocalFormFactor.current == FormFactor.TV
     val phone = !tv && LocalFormFactor.current == FormFactor.PHONE
@@ -236,21 +233,26 @@ private fun PlaylistLibraryScreen(playlistId: Long? = null) {
         Column(Modifier.fillMaxSize()) {
             Column(Modifier.weight(1f).padding(horizontal = Tokens.SafeMargin).padding(top = Tokens.SafeMargin), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (!phone) Text(t("Movies & Series"), modifier = Modifier.padding(end = 12.dp), style = TextStyle(color = Tokens.Text, fontSize = Tokens.HeadingSize, fontWeight = FontWeight.SemiBold))
+                    // Vivate: with the Source button there, the heading makes way so the search box keeps its room.
+                    if (!phone && sourceButton == null) Text(t("Movies & Series"), modifier = Modifier.padding(end = 12.dp), style = TextStyle(color = Tokens.Text, fontSize = Tokens.HeadingSize, fontWeight = FontWeight.SemiBold))
                     // Left on the first tab led nowhere (a viewer's email): it opens the groups and the menu too.
                     val leftOpens = if (tv) Modifier.onPreviewKeyEvent { e ->
                         (e.type == KeyEventType.KeyDown && e.key == Key.DirectionLeft).also { if (it) openDrawer(fromTabs = true) }
                     } else Modifier
-                    Chip(t("Movies"), !seriesTab, "library_tab_movies", Modifier.focusRequester(first).then(leftOpens)) { seriesTab = false }
+                    // Vivate: where the titles come from, then the kind (the same two buttons for every source). Left
+                    // from Movies reaches Source; Left from the first of them opens the groups.
+                    sourceButton?.invoke(leftOpens)
+                    Chip(t("Movies"), !seriesTab, "library_tab_movies", Modifier.focusRequester(first).then(if (sourceButton == null) leftOpens else Modifier)) { seriesTab = false }
                     Chip(t("Series"), seriesTab, "library_tab_series") { seriesTab = true }
                     if (!phone) {
-                        Box(Modifier.weight(1f))
-                        Box(Modifier.width(320.dp)) { SearchField(query) { query = it } }
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                            Box(Modifier.widthIn(max = 320.dp)) { SearchField(query) { query = it } }
+                        }
                     }
                 }
                 if (phone) SearchField(query) { query = it }
                 if (search.isNotEmpty()) {
-                    LibraryGrid(pid, seriesTab, all = true, category = null, search = search, sort = VodSort.PROVIDER, modifier = Modifier.weight(1f))
+                    LibraryGrid(pid, seriesTab, all = true, category = null, search = search, sort = VodSort.PROVIDER, modifier = Modifier.weight(1f), both = true)
                 } else {
                     HomeRows(
                         pid, seriesTab, onHeroImage = { heroImage = it }, modifier = Modifier.weight(1f), rowsFocus = rowsFocus,

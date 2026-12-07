@@ -71,6 +71,8 @@ fun AddPlaylistScreen(type: PlaylistType, editId: Long? = null) {
     var preferHls by remember { mutableStateOf(false) }
     var showBrowser by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    // Vivate: Save shows that it is working, and never fails without saying why (a viewer's "Save does nothing").
+    var saving by remember { mutableStateOf(false) }
     val firstField = remember { FocusRequester() }
     val saveButton = remember { FocusRequester() }
     // Down from the last field always lands on "Add playlist" (never on Cancel).
@@ -102,17 +104,31 @@ fun AddPlaylistScreen(type: PlaylistType, editId: Long? = null) {
     }
 
     fun save() {
+        if (saving) return
         error = validate(type, url, server, username, password, fileUri)
+        app.tiviate.data.EventLog.note("Playlist", "save pressed (${if (editId != null) "edit $editId" else "new"}, $type): ${error ?: "details ok"}")
         if (error != null) return
+        saving = true
         scope.launch {
             val repo = graph.playlists
             if (editId != null) {
-                when (type) {
-                    PlaylistType.M3U_URL -> repo.updateM3uUrl(editId, name, url, epgUrl, userAgent)
-                    PlaylistType.M3U_FILE -> repo.updateM3uFile(editId, name, fileUri!!, epgUrl)
-                    PlaylistType.XTREAM -> repo.updateXtream(editId, name, XtreamCredentials(server, username, password), preferHls, userAgent)
-                    PlaylistType.STALKER -> repo.updateStalker(editId, name, url, StalkerUrls.mac(username)!!, userAgent)
+                try {
+                    when (type) {
+                        PlaylistType.M3U_URL -> repo.updateM3uUrl(editId, name, url, epgUrl, userAgent)
+                        PlaylistType.M3U_FILE -> repo.updateM3uFile(editId, name, fileUri!!, epgUrl)
+                        PlaylistType.XTREAM -> repo.updateXtream(editId, name, XtreamCredentials(server, username, password), preferHls, userAgent)
+                        PlaylistType.STALKER -> repo.updateStalker(editId, name, url, StalkerUrls.mac(username)!!, userAgent)
+                    }
+                } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    app.tiviate.data.EventLog.note("Playlist", "edit $editId not saved: ${e.message ?: e.javaClass.simpleName}")
+                    error = t("Couldn't save the changes: ") + (e.message ?: e.javaClass.simpleName)
+                    saving = false
+                    return@launch
                 }
+                app.tiviate.data.EventLog.note("Playlist", "edit $editId saved, reloading")
+                saving = false
                 nav.push(Screen.Syncing(editId, isEdit = true)) // reload with the new details
                 return@launch
             }
@@ -268,7 +284,7 @@ fun AddPlaylistScreen(type: PlaylistType, editId: Long? = null) {
             }
             error?.let { Text(it, style = TextStyle(color = Tokens.Danger, fontSize = Tokens.BodySize)) }
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                ActionButton(if (editId != null) t("Save changes") else t("Add playlist"), onClick = ::save, modifier = Modifier.focusRequester(saveButton), primary = true, tag = "save_playlist")
+                ActionButton(if (saving) t("Saving…") else if (editId != null) t("Save changes") else t("Add playlist"), onClick = ::save, modifier = Modifier.focusRequester(saveButton), primary = true, tag = "save_playlist")
                 ActionButton(t("Cancel"), onClick = { nav.back() })
             }
     }

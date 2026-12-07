@@ -76,7 +76,8 @@ fun AddonBrowse(series: Boolean, modifier: Modifier = Modifier) {
         kotlinx.coroutines.delay(450)
         val q = query.trim()
         val fuzzy = app.tiviate.data.FuzzyTitle.Query(q)
-        val pairs = Addons.installed.flatMap { a -> a.catalogs.filter { it.type == type && it.searchable }.map { a to it } }
+        // Vivate: a search looks through films and series alike (this tab's kind first when scores tie).
+        val pairs = Addons.installed.flatMap { a -> a.catalogs.filter { (it.type == "movie" || it.type == "series") && it.searchable }.map { a to it } }
         if (pairs.isEmpty()) { titles = emptyList(); return@LaunchedEffect }
         var found = emptyList<Addons.Meta>()
         var answered = 0
@@ -85,7 +86,8 @@ fun AddonBrowse(series: Boolean, modifier: Modifier = Modifier) {
                 launch {
                     val more = runCatching { kotlinx.coroutines.withTimeoutOrNull(8_000) { Addons.catalog(graph.http, a, c, search = q) } }.getOrNull().orEmpty()
                     answered++
-                    found = (found + more).distinctBy { it.id }.sortedByDescending { app.tiviate.data.FuzzyTitle.score(fuzzy, it.name) }
+                    found = (found + more).distinctBy { it.type + ":" + it.id }
+                        .sortedWith(compareByDescending<Addons.Meta> { app.tiviate.data.FuzzyTitle.score(fuzzy, it.name) }.thenBy { if (it.type == type) 0 else 1 })
                     if (found.isNotEmpty() || answered == pairs.size) titles = found
                 }
             }
@@ -177,7 +179,7 @@ fun AddonBrowse(series: Boolean, modifier: Modifier = Modifier) {
                 if (list == null || list.isEmpty()) item(key = "state", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
                     Text(if (list == null) t("Loading…") else t("Nothing found"), style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.BodySize))
                 }
-                if (list != null) items(list, key = { it.id }) { m ->
+                if (list != null) items(list, key = { it.type + ":" + it.id }) { m ->
                     FocusSurface(
                         onClick = { nav.push(Screen.AddonDetails(m.type, m.id, m.name, m.poster)) },
                         modifier = if (m == list.first()) Modifier.focusRequester(first) else Modifier,
@@ -188,6 +190,11 @@ fun AddonBrowse(series: Boolean, modifier: Modifier = Modifier) {
                                 RemoteImage(m.poster, Modifier.fillMaxSize())
                             }
                             Text(m.name, Modifier.padding(8.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Tokens.Text, fontSize = Tokens.CaptionSize))
+                            // Search results mix both kinds: say which one each is.
+                            if (query.isNotBlank()) Text(
+                                if (m.type == "series") t("Series") else t("Film"), Modifier.padding(start = 8.dp, bottom = 8.dp),
+                                style = TextStyle(color = Tokens.Cyan, fontSize = Tokens.CaptionSize, fontWeight = FontWeight.Medium),
+                            )
                         }
                     }
                 }

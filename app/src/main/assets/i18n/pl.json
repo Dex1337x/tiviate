@@ -1073,5 +1073,7 @@
 "Backup password (optional)": "Hasło kopii zapasowej (opcjonalne)",
 "This backup has a password": "Ta kopia zapasowa ma hasło",
 "Wrong password. Try again.": "Złe hasło. Spróbuj ponownie.",
-"Restore cancelled": "Przywracanie anulowane"
+"Restore cancelled": "Przywracanie anulowane",
+"Saving…": "Zapisywanie…",
+"Couldn't save the changes: ": "Nie udało się zapisać zmian: "
 }
