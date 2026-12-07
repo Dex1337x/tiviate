@@ -49,7 +49,9 @@ class VlcPlayback(context: Context, private val events: Events) {
     init {
         mp.setEventListener { e ->
             when (e.type) {
-                MediaPlayer.Event.Playing -> events.onPlaying()
+                MediaPlayer.Event.Playing -> { events.onPlaying(); reportSize() }
+                // Vivate: the picture's size is known once VLC shows it (and again if the stream changes it).
+                MediaPlayer.Event.Vout, MediaPlayer.Event.ESSelected -> reportSize()
                 MediaPlayer.Event.Buffering -> events.onBuffering(e.buffering < 100f)
                 MediaPlayer.Event.Paused, MediaPlayer.Event.Stopped -> if (started) events.onPausedOrStopped()
                 MediaPlayer.Event.EndReached -> if (started) events.onEnded()
@@ -58,13 +60,66 @@ class VlcPlayback(context: Context, private val events: Events) {
         }
     }
 
-    private val videoLayout = IVLCVout.OnNewVideoLayoutListener { _, width, height, visibleWidth, visibleHeight, sarNum, sarDen ->
-        val w = if (visibleWidth > 0) visibleWidth else width
-        val h = if (visibleHeight > 0) visibleHeight else height
-        if (w > 0 && h > 0) {
-            // Anamorphic SD (576i 16:9) states a pixel shape: the picture's real width follows it.
-            val shown = if (sarNum > 0 && sarDen > 0 && sarNum != sarDen) Math.round(w.toDouble() * sarNum / sarDen).toInt() else w
-            events.onVideoSize(shown, h)
+    /**
+     * Only VLC's "android-display" output calls this, and it isn't used here (it needs a subtitles surface too):
+     * VLC draws with OpenGL, so the picture's size comes from [reportSize]. Kept in case a box uses it anyway.
+     */
+    private val videoLayout = IVLCVout.OnNewVideoLayoutListener { _, width, height, visibleWidth, visibleHeight, _, _ ->
+        // The pixel shape it reports can be the forced one from [fillWindow]; the stream's own comes from the track.
+        if ((if (visibleWidth > 0) visibleWidth else width) > 0 && (if (visibleHeight > 0) visibleHeight else height) > 0) reportSize()
+    }
+
+    private var reportedW = 0
+    private var reportedH = 0
+
+    /** Vivate: asked each second until this stream's picture size is known (some streams say it late). */
+    fun refreshSizeIfUnknown() { if (reportedW == 0 && mp.isPlaying) reportSize() }
+
+    /**
+     * Vivate: the picture's shape, from the stream (anamorphic SD, 576i 16:9, states a pixel shape: the real width
+     * follows it). Vivate places and sizes the picture from this, as with the other players. Streams that don't
+     * say (some HLS) leave it unknown: the picture then fills its place.
+     */
+    private fun reportSize() {
+        val v = runCatching { mp.currentVideoTrack }.getOrNull() ?: return
+        if (v.width <= 0 || v.height <= 0) return
+        val shown = if (v.sarNum > 0 && v.sarDen > 0 && v.sarNum != v.sarDen) Math.round(v.width.toDouble() * v.sarNum / v.sarDen).toInt() else v.width
+        if (shown == reportedW && v.height == reportedH) return
+        reportedW = shown
+        reportedH = v.height
+        events.onVideoSize(shown, v.height)
+    }
+
+    private var windowW = 0
+    private var windowH = 0
+
+    /**
+     * Vivate: true = VLC stretches the picture over its whole window, like the other players, and Vivate shapes it.
+     * VLC otherwise keeps the picture's shape inside the full-screen surface itself, and Vivate then fitted that whole
+     * surface into the picture's place: on a phone held upright the picture was squashed into a thin strip (shaped
+     * twice), and "Fill screen" did nothing. False where VLC's own fitting is already right (full screen, the TV
+     * guide): its subtitles then keep their shape.
+     */
+    var fillWindow = true
+        set(value) {
+            if (field == value) return
+            field = value
+            applyShape()
+        }
+
+    private fun setWindow(width: Int, height: Int) {
+        if (width <= 0 || height <= 0) return
+        mp.vlcVout.setWindowSize(width, height)
+        if (width == windowW && height == windowH) return
+        windowW = width
+        windowH = height
+        applyShape()
+    }
+
+    private fun applyShape() {
+        runCatching {
+            if (fillWindow && windowW > 0 && windowH > 0) mp.setAspectRatio("$windowW:$windowH") else mp.setAspectRatio(null)
+            mp.setScale(0f)
         }
     }
 
@@ -76,10 +131,8 @@ class VlcPlayback(context: Context, private val events: Events) {
         val vout = mp.vlcVout
         vout.setVideoView(view)
         vout.attachViews(videoLayout)
-        if (view.width > 0 && view.height > 0) vout.setWindowSize(view.width, view.height)
-        val l = android.view.View.OnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
-            if (v.width > 0 && v.height > 0) mp.vlcVout.setWindowSize(v.width, v.height)
-        }
+        setWindow(view.width, view.height)
+        val l = android.view.View.OnLayoutChangeListener { v, _, _, _, _, _, _, _, _ -> setWindow(v.width, v.height) }
         view.addOnLayoutChangeListener(l)
         layoutListener = l
     }
@@ -95,6 +148,8 @@ class VlcPlayback(context: Context, private val events: Events) {
     /** Plays [url] from [startAtMs] (0 = the start, or the live edge). */
     fun play(url: String, userAgent: String, headers: Map<String, String>, startAtMs: Long, hardware: Boolean = true) {
         started = true
+        reportedW = 0
+        reportedH = 0
         val uri = when {
             url.startsWith("/") -> Uri.fromFile(java.io.File(url))
             url.startsWith("file:") -> Uri.fromFile(java.io.File(java.net.URI(url))) // Rewind live TV's own list

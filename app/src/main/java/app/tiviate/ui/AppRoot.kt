@@ -156,7 +156,6 @@ fun AppRoot() {
         }
     }
     RemoteSetupPrompt()
-    RestoreProgressScreen()
     PasswordPrompt()
     // Vivate: remember the section in use, for "Start in: where I left off".
     LaunchedEffect(nav.current) {
@@ -319,7 +318,9 @@ fun AppRoot() {
                     graph.appScope.launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { app.tiviate.data.Reports.send(appContext, graph.http, "crash", "") } }
                 }
             }
-            val dialogOpen = app.tiviate.ui.components.UpdatePrompt.release != null || pinRequest != null || settingsLocked || reminderDue != null || askProfile || crashOffer || restoreUri != null
+            // Vivate: a restore in progress also keeps the keys and the focus away from the screen behind it.
+            val restoring by RestoreProgress.state.collectAsState()
+            val dialogOpen = app.tiviate.ui.components.UpdatePrompt.release != null || pinRequest != null || settingsLocked || reminderDue != null || askProfile || crashOffer || restoreUri != null || restoring != null
             // The dialog kept the focus away from the screen; when it closes, hand the focus back
             // (otherwise nothing is focused and the first key press is lost).
             val screensFocus = remember { androidx.compose.ui.focus.FocusRequester() }
@@ -438,6 +439,9 @@ fun AppRoot() {
                     }, onDismiss = { graph.reminderDue.value = null })
                 }
             }
+            // Vivate: drawn last, over every screen. It used to sit under them, so a restore started on the welcome
+            // screen (backup sent from the phone) showed nothing until Vivate restarted by itself minutes later.
+            RestoreProgressScreen()
         }
     }
 }
@@ -559,6 +563,8 @@ private fun RestoreProgressScreen() {
     val p by RestoreProgress.state.collectAsState()
     val (text, fraction) = p ?: return
     val shown by androidx.compose.animation.core.animateFloatAsState(fraction, label = "restore")
+    // Vivate: Back doesn't close Vivate halfway through a restore ("Continue" is the way out).
+    androidx.activity.compose.BackHandler {}
     androidx.compose.foundation.layout.Box(
         androidx.compose.ui.Modifier.fillMaxSize().background(Tokens.Background.copy(alpha = 0.94f))
             .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }

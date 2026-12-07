@@ -1773,6 +1773,9 @@ private fun AppearanceSection() {
         ToggleRow(t("TV guide over the full-screen video"), settings.guideOverlay, { update { it.copy(guideOverlay = !it.guideOverlay) } }, tag = "setting_guide_overlay")
         if (!settings.guideOverlay) ToggleRow(t("Smaller video preview in the TV guide"), settings.guideSmallPreview, { update { it.copy(guideSmallPreview = !it.guideSmallPreview) } }, tag = "setting_guide_small_preview")
         ToggleRow(t("Channel list with a small video window"), settings.listPreview, { update { it.copy(listPreview = !it.listPreview) } }, tag = "setting_list_preview")
+        // Vivate: some boxes show only part of the channel in a small window (the scaled picture is cut instead).
+        ToggleRow(t("Small video windows: resize the picture"), settings.previewRealSize, { update { it.copy(previewRealSize = !it.previewRealSize) } }, tag = "setting_preview_real_size")
+        Caption(t("Turn on if the guide's small window shows only part of the channel. The picture is resized once it stops moving, which a few boxes handle less smoothly."))
         ToggleRow(t("Stay on the channel list after switching"), settings.stayOnList, { update { it.copy(stayOnList = !it.stayOnList) } }, tag = "setting_stay_on_list")
         ToggleRow(t("Favorites first in search"), settings.searchFavoritesFirst, { update { it.copy(searchFavoritesFirst = !it.searchFavoritesFirst) } }, tag = "setting_search_favorites_first")
         ToggleRow(t("Remember recent searches"), settings.searchHistoryOn, {
@@ -2048,7 +2051,9 @@ internal fun restoreBackup(graph: app.tiviate.AppGraph, activity: android.app.Ac
 internal suspend fun restoreJson(graph: app.tiviate.AppGraph, json0: String) {
     // Vivate: a password-locked backup asks for its password first (wrong or cancelled: nothing changes).
     var json = json0
-    while (app.tiviate.data.backup.BackupCrypto.isLocked(json)) {
+    // Vivate: a big backup is read off the screen's thread, so the progress shows at once instead of a frozen screen.
+    suspend fun locked(j: String) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { app.tiviate.data.backup.BackupCrypto.isLocked(j) }
+    while (locked(json)) {
         val password = app.tiviate.ui.PasswordRequest.ask() ?: throw IllegalStateException(t("Restore cancelled"))
         json = runCatching { app.tiviate.data.backup.BackupCrypto.unlock(json0, password) }.getOrElse {
             app.tiviate.ui.PasswordRequest.wrong = true
@@ -2069,10 +2074,13 @@ private suspend fun restoreJsonNow(graph: app.tiviate.AppGraph, json: String) {
             get() = app.tiviate.ui.RestoreProgress.state.value
             set(v) { if (!app.tiviate.ui.RestoreProgress.skipped || v == null) app.tiviate.ui.RestoreProgress.state.value = v }
     }
-    val total = runCatching { org.json.JSONObject(json).getJSONObject("tables").optJSONArray("playlist")?.length() ?: 0 }.getOrDefault(0)
-    var done = 0
     progress.value = t("Restoring your setup") to 0.02f
+    var total = 0
+    var done = 0
     try {
+        total = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            runCatching { org.json.JSONObject(json).getJSONObject("tables").optJSONArray("playlist")?.length() ?: 0 }.getOrDefault(0)
+        }
         graph.player.stop()
         app.tiviate.data.backup.Backup(graph.db, graph.settings, BuildConfig.VERSION_NAME, graph.appContext).restore(json) { id ->
             done++

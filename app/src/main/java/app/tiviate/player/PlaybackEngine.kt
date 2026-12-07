@@ -38,6 +38,8 @@ data class PlaybackState(
     val retrying: Int = 0,
     /** Short status shown under the spinner while recovering (e.g. provider busy). */
     val notice: String? = null,
+    /** Vivate: VLC plays, which can keep the picture's shape inside its window itself (see [VideoLayerView.playerFits]). */
+    val playerLetterboxes: Boolean = false,
 )
 
 /** Where playback is in a stream that can be moved through (films, or live with a rewind window). */

@@ -1,6 +1,8 @@
 package app.tiviate.ui.player
 
 import androidx.compose.ui.layout.onSizeChanged
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 import kotlin.math.abs
 import app.tiviate.ui.theme.ThemeState
@@ -86,6 +88,10 @@ fun VideoSlot(mode: DisplayMode, zoomPercent: Int, modifier: Modifier = Modifier
 fun VideoHost(engine: PlaybackEngine) {
     val spec = LocalVideoLayout.current.spec ?: return
     val playback by engine.state.collectAsStateWithLifecycle()
+    val graph = LocalGraph.current
+    val realSizeWhenSmall by remember(graph) {
+        graph.settings.settings.map { it.previewRealSize }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(false)
     // Guide preview ⇄ fullscreen: the picture glides between the two places (moved and scaled, never resized).
     val box = remember { Animatable(spec.bounds, Rect.VectorConverter) }
     LaunchedEffect(spec.bounds) {
@@ -112,6 +118,8 @@ fun VideoHost(engine: PlaybackEngine) {
             engine, if (small) app.tiviate.data.DisplayMode.FIT else spec.mode, if (small) 100 else spec.zoomPercent, playback.videoWidth, playback.videoHeight, b,
             Modifier.fillMaxSize(),
             blackOnSwitch = spec.blackOnSwitch,
+            realSizeWhenSmall = realSizeWhenSmall,
+            letterboxes = playback.playerLetterboxes,
         )
     }
 }

@@ -106,6 +106,10 @@ class Media3Engine(
     /** Tiviate Mod: which player holds the stream and the surface now. */
     private enum class Out { MEDIA3, VLC, LITE }
     private var out = Out.MEDIA3
+        set(value) {
+            field = value
+            if (_state.value.playerLetterboxes != (value == Out.VLC)) _state.update { it.copy(playerLetterboxes = value == Out.VLC) }
+        }
     private val vlcNow: Boolean get() = out == Out.VLC
     private val liteNow: Boolean get() = out == Out.LITE
     /** Tiviate Lite, Tiviate's own live-TV player, and the links it couldn't play (another player takes those). */
@@ -243,6 +247,7 @@ class Media3Engine(
                 checkLite(l, now)
             } else if (request != null && pausedAtMs == null && vlcNow && v != null) {
                 reconnector.onSample(SystemClock.elapsedRealtime(), v.isPlaying, _state.value.isBuffering, v.positionMs)
+                v.refreshSizeIfUnknown()
             } else if (request != null && pausedAtMs == null) {
                 reconnector.onSample(SystemClock.elapsedRealtime(), p.isPlaying, p.playbackState == Player.STATE_BUFFERING, p.currentPosition)
                 checkFrozen(p)
@@ -284,7 +289,9 @@ class Media3Engine(
         }
 
         override fun onVideoSizeChanged(videoSize: VideoSize) {
-            _state.update { it.copy(videoWidth = videoSize.width, videoHeight = videoSize.height) }
+            // Vivate: anamorphic SD (576i 16:9) states a pixel shape: the picture's real width follows it.
+            val par = videoSize.pixelWidthHeightRatio.takeIf { it > 0f } ?: 1f
+            _state.update { it.copy(videoWidth = Math.round(videoSize.width * par), videoHeight = videoSize.height) }
         }
 
         override fun onTracksChanged(tracks: Tracks) {
@@ -447,6 +454,7 @@ class Media3Engine(
                     .getOrNull()
                 if (v == null) { boundView?.player = player; return }
                 vlc = v
+                v.fillWindow = boundView?.playerFits != true
                 v.setVolume(Math.round(volumeGain * 100))
                 boundView?.let { v.attach(it.surface) }
                 out = Out.VLC
@@ -1098,6 +1106,10 @@ class Media3Engine(
 
     override fun bindView(view: VideoLayerView) {
         boundView = view
+        // Vivate: VLC keeps the picture's shape itself where that already fits (full screen, the TV guide), and fills
+        // its window where it doesn't (a phone held upright), as the video layer works out from where it's shown.
+        view.onPlayerFitsChanged = { fits -> vlc?.fillWindow = !fits }
+        vlc?.fillWindow = !view.playerFits
         when (out) {
             Out.VLC -> vlc?.attach(view.surface)
             Out.LITE -> lite?.setSurfaceHolder(view.surface.holder)

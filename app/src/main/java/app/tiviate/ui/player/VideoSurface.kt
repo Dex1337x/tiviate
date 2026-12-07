@@ -33,15 +33,29 @@ import app.tiviate.player.VideoLayerView
 fun VideoSurface(
     engine: PlaybackEngine, mode: DisplayMode, zoomPercent: Int, videoWidth: Int, videoHeight: Int, box: Rect,
     modifier: Modifier = Modifier, blackOnSwitch: Boolean = false,
+    /** Vivate: "Small video windows: resize the picture" (Settings → Appearance). */
+    realSizeWhenSmall: Boolean = false,
+    /** Vivate: the player (VLC) can keep the picture's shape inside its window itself. */
+    letterboxes: Boolean = false,
 ) {
     var origin by remember { mutableStateOf(Offset.Zero) }
+    var layerSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
     AndroidView(
-        modifier = modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot() },
+        modifier = modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot(); layerSize = it.size },
         factory = { context -> VideoLayerView(context).also { engine.bindView(it) } },
         update = { layer ->
             layer.blackOnSwitch = blackOnSwitch
+            layer.realSizeWhenSmall = realSizeWhenSmall
             if (box.width >= 1f && box.height >= 1f) {
-                val frame = videoFrame(mode, zoomPercent, Math.round(box.width), Math.round(box.height), videoWidth, videoHeight)
+                // Vivate: VLC keeps the picture's shape inside its window itself. Where the place has the window's
+                // shape and shows the picture whole (full screen, the TV guide) that's left to it, so its subtitles
+                // keep their shape; elsewhere (a phone held upright) VLC fills its window and the picture is shaped here.
+                val lw = layerSize.width.toFloat(); val lh = layerSize.height.toFloat()
+                val sameShape = lw > 0f && lh > 0f && kotlin.math.abs(box.width / box.height - lw / lh) < 0.02f * lw / lh
+                val playerFits = letterboxes && mode == DisplayMode.FIT && zoomPercent == 100 && sameShape
+                layer.playerFits = playerFits
+                val frame = if (playerFits) androidx.compose.ui.unit.IntSize(Math.round(box.width), Math.round(box.height))
+                    else videoFrame(mode, zoomPercent, Math.round(box.width), Math.round(box.height), videoWidth, videoHeight)
                 val left = box.left - origin.x + (box.width - frame.width) / 2f
                 val top = box.top - origin.y + (box.height - frame.height) / 2f
                 layer.place(

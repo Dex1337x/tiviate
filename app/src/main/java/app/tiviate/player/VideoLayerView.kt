@@ -35,6 +35,33 @@ class VideoLayerView(context: Context) : FrameLayout(context) {
     private var picture: RectF? = null
     private var box: RectF? = null
 
+    /**
+     * Vivate: "Small video windows: resize the picture". A small picture (the guide preview, the channel list window)
+     * gets the surface's real size and place once it has stopped moving, as on older boxes, instead of the full-size
+     * surface scaled down: some boxes showed only part of the channel there. While it moves it is scaled as usual.
+     */
+    var realSizeWhenSmall = false
+        set(value) {
+            if (field == value) return
+            field = value
+            removeCallbacks(settle)
+            if (value) postDelayed(settle, SETTLE_MS) else apply(real = OLD_ANDROID)
+        }
+    /** The surface has its real size and place now (not scaled). */
+    private var realSized = false
+
+    /**
+     * Vivate: the picture's place has the layer's own shape and is shown whole (Fit, no zoom), so a player that keeps
+     * the picture's shape inside its window (VLC) can do so itself; elsewhere it fills its window and is shaped here.
+     */
+    var playerFits = true
+        set(value) {
+            if (field == value) return
+            field = value
+            onPlayerFitsChanged?.invoke(value)
+        }
+    var onPlayerFitsChanged: ((Boolean) -> Unit)? = null
+
     /** "Black screen while switching": cover the old channel's last picture until the new one shows. */
     var blackOnSwitch = false
         set(value) {
@@ -87,24 +114,32 @@ class VideoLayerView(context: Context) : FrameLayout(context) {
         if (pic == this.picture && bx == this.box) return
         this.picture = pic
         this.box = bx
+        removeCallbacks(settle)
         // Vivate: before Android 10 a SurfaceView's place is updated a frame or more after the screen around it,
         // so moving it with the menus made the small picture wobble (Fire TV Stick). There it moves once the
         // menus have settled.
         if (OLD_ANDROID) {
-            removeCallbacks(settle)
-            postDelayed(settle, 150)
-        } else apply()
+            postDelayed(settle, SETTLE_MS)
+            return
+        }
+        if (realSizeWhenSmall && isSmall(pic)) {
+            // Already its real size (e.g. the picture size arrived): one resize once it settles, never full size
+            // and back in between. Otherwise glide there scaled, then take the real size.
+            if (!realSized) apply(real = false)
+            postDelayed(settle, SETTLE_MS)
+        } else apply(real = false)
     }
 
-    private val settle = Runnable { apply() }
+    private fun isSmall(p: RectF) = width > 0 && p.width() < width * 0.9f
+    private val settle = Runnable { apply(real = OLD_ANDROID || (realSizeWhenSmall && picture?.let(::isSmall) == true)) }
     private val OLD_ANDROID = android.os.Build.VERSION.SDK_INT < 29
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         super.onLayout(changed, left, top, right, bottom)
-        apply()
+        apply(real = OLD_ANDROID || realSized)
     }
 
-    private fun apply() {
+    private fun apply(real: Boolean) {
         val p = picture ?: return
         val b = box ?: return
         val w = width
@@ -112,7 +147,16 @@ class VideoLayerView(context: Context) : FrameLayout(context) {
         if (w <= 0 || h <= 0 || p.width() <= 0f || p.height() <= 0f) return
         var sx = p.width() / w
         var sy = p.height() / h
-        if (OLD_ANDROID) {
+        if (!real) {
+            // Full size again (after a real-size small picture): the surface fills the layer and is scaled.
+            val lp = surface.layoutParams as LayoutParams
+            if (lp.width != LayoutParams.MATCH_PARENT || lp.height != LayoutParams.MATCH_PARENT || lp.leftMargin != 0 || lp.topMargin != 0) {
+                lp.width = LayoutParams.MATCH_PARENT; lp.height = LayoutParams.MATCH_PARENT; lp.leftMargin = 0; lp.topMargin = 0
+                surface.layoutParams = lp
+            }
+        }
+        realSized = real
+        if (real) {
             // Vivate: before Android 10 a scaled SurfaceView is drawn one way by the display hardware and another by
             // the GPU, and the box switches between them whenever anything on screen redraws: the small picture
             // shook by a pixel or two (Fire TV Stick). There the surface is given its real size and place instead.
@@ -138,8 +182,8 @@ class VideoLayerView(context: Context) : FrameLayout(context) {
         val r = min(p.right, b.right)
         val bt = min(p.bottom, b.bottom)
         val clip = Rect(((l - p.left) / sx).roundToInt(), ((t - p.top) / sy).roundToInt(), ((r - p.left) / sx).roundToInt(), ((bt - p.top) / sy).roundToInt())
-        val fullW = if (OLD_ANDROID) p.width().roundToInt() else w
-        val fullH = if (OLD_ANDROID) p.height().roundToInt() else h
+        val fullW = if (real) p.width().roundToInt() else w
+        val fullH = if (real) p.height().roundToInt() else h
         if (clip.left <= 0 && clip.top <= 0 && clip.right >= fullW && clip.bottom >= fullH) {
             if (surface.clipBounds != null) surface.clipBounds = null
         } else if (surface.clipBounds != clip) {
@@ -153,6 +197,8 @@ class VideoLayerView(context: Context) : FrameLayout(context) {
         fit(subtitles, vl, vt, vr, vb)
         fit(shutter, vl, vt, vr, vb)
     }
+
+    private companion object { const val SETTLE_MS = 150L }
 
     private fun fit(v: View, l: Float, t: Float, r: Float, b: Float) {
         val lp = v.layoutParams as LayoutParams

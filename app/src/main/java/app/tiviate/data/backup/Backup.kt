@@ -58,7 +58,8 @@ class Backup(
      * (the real sync); the channel choices are applied once the channels are back.
      */
     suspend fun restore(json: String, reloadPlaylist: suspend (Long) -> Unit) {
-        val root = JSONObject(json)
+        // Vivate: read off the screen's thread (a big backup froze the progress screen).
+        val root = withContext(Dispatchers.Default) { JSONObject(json) }
         require(root.optString("app") in setOf("Vivate", "Tiviate")) { "Not a Vivate backup" }
         require(root.optInt("format") in 1..FORMAT) { "This backup was made by a newer Vivate" }
         val t = root.getJSONObject("tables")

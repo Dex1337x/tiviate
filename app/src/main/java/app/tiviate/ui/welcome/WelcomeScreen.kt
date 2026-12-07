@@ -38,6 +38,7 @@ import app.tiviate.ui.Screen
 import app.tiviate.ui.components.FocusSurface
 import app.tiviate.ui.theme.Tokens
 import app.tiviate.ui.t
+import kotlinx.coroutines.launch
 
 @Composable
 fun WelcomeScreen() {
@@ -76,6 +77,7 @@ fun WelcomeScreen() {
         val graph = app.tiviate.ui.LocalGraph.current
         val context = androidx.compose.ui.platform.LocalContext.current
         var note by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+        var fromPhone by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
         val latest by androidx.compose.runtime.produceState<app.tiviate.data.backup.BackupFile?>(null) {
             value = runCatching { app.tiviate.data.backup.BackupFiles.list(context).firstOrNull() }.getOrNull()
         }
@@ -94,17 +96,40 @@ fun WelcomeScreen() {
                 nav.push(app.tiviate.ui.Screen.Settings)
             }, tag = "welcome_addons_only")
             // Vivate: a backup file from the phone (exported from another box or the web panel), over the QR code.
-            var fromPhone by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-            app.tiviate.ui.components.ActionButton(t("Restore a backup from your phone"), { fromPhone = !fromPhone }, tag = "welcome_phone_backup")
+            app.tiviate.ui.components.ActionButton(t("Restore a backup from your phone"), { fromPhone = !fromPhone; note = null }, tag = "welcome_phone_backup")
             if (fromPhone) {
+                val activity = context as? android.app.Activity
                 app.tiviate.ui.components.PhonePanel(app.tiviate.data.PhoneLink.Form.PLAYLIST, { f ->
-                    val json = f["backup"].orEmpty()
-                    val ok = f["type"] == "backup" && runCatching {
-                        require(org.json.JSONObject(json).optString("app") in setOf("Vivate", "Tiviate"))
-                        app.tiviate.ui.settings.restoreJson(graph, json)
-                    }.isSuccess
-                    if (ok) (context as? android.app.Activity)?.recreate() else note = t("That file isn't a Vivate backup.")
+                    note = null
+                    // A login or link sent here instead of a backup file: say where it goes.
+                    if (f["type"] != "backup") {
+                        note = t("That's a playlist, not a backup. Add it with M3U link or Xtream Codes above.")
+                    } else {
+                        val json = f["backup"].orEmpty()
+                        // Vivate: the restore screen shows at once (it used to sit hidden behind this screen, so nothing
+                        // seemed to happen until Vivate restarted by itself). It runs in the app's own scope, so leaving
+                        // this panel can't stop it before the restart.
+                        app.tiviate.ui.RestoreProgress.state.value = t("Restoring your setup") to 0.02f
+                        graph.appScope.launch {
+                            val error = runCatching {
+                                val app0 = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { org.json.JSONObject(json).optString("app") }
+                                require(app0 in setOf("Vivate", "Tiviate")) { t("That file isn't a Vivate backup.") }
+                                app.tiviate.ui.settings.restoreJson(graph, json)
+                            }.exceptionOrNull()
+                            if (error == null) {
+                                activity?.recreate()
+                            } else {
+                                app.tiviate.ui.RestoreProgress.state.value = null
+                                note = when (error) {
+                                    is IllegalArgumentException -> error.message ?: t("That file isn't a Vivate backup.")
+                                    is org.json.JSONException -> t("That file isn't a Vivate backup.")
+                                    else -> error.message?.let { t("Couldn't restore the backup") + ": " + it } ?: t("Couldn't restore the backup")
+                                }
+                            }
+                        }
+                    }
                 }, Modifier.width(520.dp), startType = "backup")
+                note?.let { Text(it, modifier = Modifier.width(520.dp), style = TextStyle(color = Tokens.Danger, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold)) }
             }
             // Vivate: set the box up from the web panel on a phone or computer (playlists, guides, addons, VPN, settings).
             var remote by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
@@ -134,7 +159,7 @@ fun WelcomeScreen() {
                 runCatching { pick.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }.onFailure { note = t("This device can't pick a file.") }
             }, tag = "welcome_restore")
         }
-        note?.let { Text(it, style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize)) }
+        if (!fromPhone) note?.let { Text(it, style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize)) }
     }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
 }
