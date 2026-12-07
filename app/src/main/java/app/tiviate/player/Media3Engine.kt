@@ -1115,6 +1115,14 @@ class Media3Engine(
             Out.LITE -> lite?.setSurfaceHolder(view.surface.holder)
             Out.MEDIA3 -> view.player = player
         }
+        // Vivate: a new surface after the app was in the background needs the picture put back on it.
+        view.onSurfaceCreated = {
+            when (out) {
+                Out.VLC -> vlc?.reattach(view.surface)
+                Out.LITE -> lite?.setSurfaceHolder(view.surface.holder)
+                Out.MEDIA3 -> player.setVideoSurfaceView(view.surface)
+            }
+        }
     }
 
     private fun options(type: Int): List<TrackOption> {

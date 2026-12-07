@@ -137,6 +137,12 @@ class VlcPlayback(context: Context, private val events: Events) {
         layoutListener = l
     }
 
+    /** Vivate: the surface was destroyed and made again (app back from the background): attach to the new one. */
+    fun reattach(view: SurfaceView) {
+        detach()
+        attach(view)
+    }
+
     fun detach() {
         val view = surface ?: return
         layoutListener?.let { view.removeOnLayoutChangeListener(it) }

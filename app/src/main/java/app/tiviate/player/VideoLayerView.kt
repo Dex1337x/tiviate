@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.RectF
+import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
 import android.widget.FrameLayout
@@ -30,6 +31,21 @@ import kotlin.math.roundToInt
 @OptIn(UnstableApi::class)
 class VideoLayerView(context: Context) : FrameLayout(context) {
     val surface = SurfaceView(context)
+
+    /**
+     * Vivate: called each time the surface is (re)created, e.g. when Tiviate comes back from the background on Google TV.
+     * The player has to be given the new surface again, or the picture stays black until the app restarts.
+     */
+    var onSurfaceCreated: (() -> Unit)? = null
+
+    init {
+        surface.holder.addCallback(object : SurfaceHolder.Callback {
+            override fun surfaceCreated(holder: SurfaceHolder) { onSurfaceCreated?.invoke() }
+            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
+            override fun surfaceDestroyed(holder: SurfaceHolder) {}
+        })
+    }
+
     private val subtitles = SubtitleView(context)
     private val shutter = View(context)
     private var picture: RectF? = null
