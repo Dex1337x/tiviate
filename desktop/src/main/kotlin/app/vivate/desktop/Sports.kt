@@ -38,10 +38,14 @@ object Sports {
         val date = SimpleDateFormat("yyyyMMdd").format(Date())
         leagues.mapNotNull { id ->
             val league = Leagues.byId(id) ?: return@mapNotNull null
-            if (id.startsWith("cricket")) return@mapNotNull null
-            val url = "https://site.api.espn.com/apis/site/v2/sports/$id/scoreboard?dates=$date&limit=300${league.query}"
+            // International cricket comes from ESPN's cricket score panel, as on Android.
+            val panel = id == Leagues.CRICKET_INTL
+            val url = if (panel) "https://site.web.api.espn.com/apis/site/v2/sports/cricket/scorepanel?dates=$date"
+                else "https://site.api.espn.com/apis/site/v2/sports/$id/scoreboard?dates=$date&limit=300${league.query}"
             val games = runCatching {
-                Loader.http.newCall(Request.Builder().url(url).build()).execute().use { r -> if (r.isSuccessful) EspnJson.games(r.body.source(), id, System.currentTimeMillis()) else emptyList() }
+                Loader.http.newCall(Request.Builder().url(url).build()).execute().use { r ->
+                    if (r.isSuccessful) EspnJson.games(r.body.source(), id, System.currentTimeMillis(), if (panel) Leagues.CRICKET_CLASSES else null) else emptyList()
+                }
             }.getOrDefault(emptyList())
             if (games.isEmpty()) null else league.name to games.sortedWith(compareBy({ it.state != GameState.LIVE }, { it.startMs }))
         }.sortedBy { (_, g) -> if (g.any { it.state == GameState.LIVE }) 0 else 1 }

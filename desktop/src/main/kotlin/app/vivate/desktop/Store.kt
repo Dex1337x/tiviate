@@ -78,6 +78,7 @@ data class Config(
     val fontScale: Float = 1f,
     val showClock: Boolean = true,
     val sports: Boolean = false,
+    val p2p: Boolean = false,
     val sportsLeagues: List<String> = emptyList(),
 )
 

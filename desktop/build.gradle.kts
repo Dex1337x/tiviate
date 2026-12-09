@@ -43,6 +43,10 @@ dependencies {
     implementation("uk.co.caprica:vlcj:4.8.3")
     // Game controllers on Windows (XInput); also what vlcj uses.
     implementation("net.java.dev.jna:jna:5.14.0")
+    // P2P (torrent) sources from addons, as on Android; the natives for Windows and Linux.
+    implementation("org.libtorrent4j:libtorrent4j:2.+")
+    implementation("org.libtorrent4j:libtorrent4j-windows:2.+")
+    implementation("org.libtorrent4j:libtorrent4j-linux:2.+")
     // The Android app's database (Room on the PC, with its own SQLite).
     implementation("androidx.room:room-runtime:2.8.5")
     implementation("androidx.room:room-paging:2.8.5")

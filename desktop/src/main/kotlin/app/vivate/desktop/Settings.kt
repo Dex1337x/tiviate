@@ -425,12 +425,13 @@ private fun AddonsTab(app: AppState) {
     Toggle("Live scores and today's games (from ESPN)", c.sports) { app.update { it.copy(sports = !it.sports) } }
     if (c.sports) {
         val picked = c.sportsLeagues.ifEmpty { Leagues.defaults("IE").toList() }
-        Leagues.ALL.filter { !it.id.startsWith("cricket") }.forEach { l ->
+        Leagues.ALL.forEach { l ->
             Toggle(l.name, l.id in picked) { app.update { it.copy(sportsLeagues = if (l.id in picked) picked - l.id else picked + l.id) } }
         }
     }
     Heading("Addons")
-    Caption("Stremio-style addons: their films and series appear under Addons in the menu. Only direct streams play on the PC (no torrents).")
+    Caption("Stremio-style addons: their films and series appear under Addons in the menu.")
+    Toggle("P2P sources (torrents), played while they download", app.config.p2p) { app.update { it.copy(p2p = !it.p2p) } }
     app.config.addons.forEach { a ->
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(Addons.base(a), Modifier.weight(1f), style = TextStyle(color = C.Text, fontSize = 14.sp))

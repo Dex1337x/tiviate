@@ -81,16 +81,22 @@ object Addons {
         }.getOrDefault(emptyList())
     }
 
-    /** The first http(s) stream any addon gives for [type]/[id]. */
-    suspend fun stream(links: List<String>, type: String, id: String): String? = withContext(Dispatchers.IO) {
+    /** The first http(s) stream any addon gives for [type]/[id]; with [p2p], a torrent one too (played as it downloads). */
+    suspend fun stream(links: List<String>, type: String, id: String, p2p: Boolean = false): String? = withContext(Dispatchers.IO) {
+        var torrent: JSONObject? = null
         for (l in links) {
             val url = runCatching {
                 val arr = get("${base(l)}/stream/$type/$id.json").optJSONArray("streams") ?: return@runCatching null
-                (0 until arr.length()).map { arr.getJSONObject(it) }.firstNotNullOfOrNull { s -> s.optString("url").takeIf { it.startsWith("http") } }
+                val all = (0 until arr.length()).map { arr.getJSONObject(it) }
+                if (torrent == null) torrent = all.firstOrNull { it.optString("infoHash").isNotBlank() }
+                all.firstNotNullOfOrNull { s -> s.optString("url").takeIf { it.startsWith("http") } }
             }.getOrNull()
             if (url != null) return@withContext url
         }
-        null
+        val t = torrent?.takeIf { p2p } ?: return@withContext null
+        val sources = t.optJSONArray("sources")
+        val trackers = (0 until (sources?.length() ?: 0)).mapNotNull { sources!!.optString(it).takeIf { s -> s.startsWith("tracker:") }?.removePrefix("tracker:") }
+        TorrentStream.open(java.io.File(Store.dir, "cache"), t.getString("infoHash"), t.optInt("fileIdx", -1).takeIf { it >= 0 }, trackers)
     }
 }
 
@@ -112,7 +118,7 @@ fun AddonsScreen(app: AppState) {
     }
     fun play(type: String, id: String, title: String) = scope.launch {
         app.say("Looking for a stream…")
-        val url = Addons.stream(links, type, id)
+        val url = runCatching { Addons.stream(links, type, id, app.config.p2p) }.getOrElse { app.say(it.message ?: "Couldn't start it"); return@launch }
         if (url == null) app.say("No direct stream for this title") else app.playUrl(title, url, "addon|$type|$id", null)
     }
     if (links.isEmpty()) {
