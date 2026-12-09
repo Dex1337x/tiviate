@@ -59,6 +59,10 @@ data class Config(
     val guideBackToChannel: Boolean = false,
     val controller: Boolean = true,
     val progress: List<VodProgress> = emptyList(),
+    // VPN (WireGuard through the system's WireGuard tools)
+    val vpnProfiles: List<VpnProfile> = emptyList(),
+    val vpnActive: String? = null,
+    val vpnAuto: Boolean = false,
 )
 
 /** The settings file: %APPDATA%\Vivate on Windows, ~/.config/vivate on Linux. */

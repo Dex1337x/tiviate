@@ -68,6 +68,12 @@ fun main() {
         val app = remember { AppState(scope) }
         LaunchedEffect(Unit) { Player.setVolume(app.config.volume); app.reload() }
         // Vivate: game controllers (Xbox / XInput on Windows; Xbox, PlayStation, 8BitDo… on Linux) act as the keyboard.
+        // Vivate: the VPN in use, when "Connect when Vivate starts" is on.
+        LaunchedEffect(Unit) {
+            val c = app.config
+            val p = c.vpnProfiles.firstOrNull { it.id == c.vpnActive } ?: c.vpnProfiles.firstOrNull()
+            if (c.vpnAuto && p != null && !Vpn.isUp()) Vpn.connect(p)
+        }
         LaunchedEffect(app.config.controller) { if (app.config.controller) Gamepads.start() else Gamepads.stop() }
         LaunchedEffect(app.config.accent) { C.Accent = Color(app.config.accent.toInt()) }
         LaunchedEffect(app.fullscreen) { state.placement = if (app.fullscreen) WindowPlacement.Fullscreen else WindowPlacement.Floating }

@@ -42,12 +42,12 @@ fun SettingsWindow(app: AppState) {
         title = "Vivate settings",
     ) {
         var tab by remember { mutableStateOf(if (app.config.sources.isEmpty()) 0 else 0) }
-        val tabs = listOf("Playlists", "Appearance", "Playback", "Channels", "Backup", "About")
+        val tabs = listOf("Playlists", "Appearance", "Playback", "Channels", "VPN", "Backup", "About")
         Row(Modifier.fillMaxSize().background(C.Background)) {
             Column(Modifier.width(200.dp).fillMaxHeight().background(C.Surface).padding(vertical = 16.dp)) {
                 tabs.forEachIndexed { i, label ->
                     RailRow(
-                        when (i) { 0 -> Icons.Rounded.PlaylistPlay; 1 -> Icons.Rounded.Palette; 2 -> Icons.Rounded.PlayCircle; 3 -> Icons.Rounded.LiveTv; 4 -> Icons.Rounded.Backup; else -> Icons.Rounded.Info },
+                        when (i) { 0 -> Icons.Rounded.PlaylistPlay; 1 -> Icons.Rounded.Palette; 2 -> Icons.Rounded.PlayCircle; 3 -> Icons.Rounded.LiveTv; 4 -> Icons.Rounded.VpnKey; 5 -> Icons.Rounded.Backup; else -> Icons.Rounded.Info },
                         label, null, tab == i,
                     ) { tab = i }
                 }
@@ -58,7 +58,8 @@ fun SettingsWindow(app: AppState) {
                     1 -> AppearanceTab(app)
                     2 -> PlaybackTab(app)
                     3 -> ChannelsTab(app)
-                    4 -> BackupRow(app)
+                    4 -> VpnTab(app)
+                    5 -> BackupRow(app)
                     else -> AboutTab()
                 }
             }
@@ -307,4 +308,56 @@ private fun Field(label: String, value: String, secret: Boolean = false, onChang
 fun Button(label: String, primary: Boolean = false, onClick: () -> Unit) {
     Text(label, Modifier.clip(C.small).background(if (primary) C.Accent else C.Raised).clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 10.dp),
         style = TextStyle(color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold))
+}
+
+/** Vivate: saved WireGuard VPNs with a selector, Connect / Disconnect (see [Vpn]). */
+@Composable
+private fun VpnTab(app: AppState) {
+    val c = app.config
+    val scope = rememberCoroutineScope()
+    var status by remember { mutableStateOf("Checking…") }
+    var busy by remember { mutableStateOf(false) }
+    var provider by remember { mutableStateOf(Vpn.providers.first()) }
+    var name by remember { mutableStateOf("") }
+    suspend fun refresh() { status = if (Vpn.isUp()) "Connected" else "Not connected" }
+    LaunchedEffect(Unit) { refresh() }
+    val active = c.vpnProfiles.firstOrNull { it.id == c.vpnActive } ?: c.vpnProfiles.firstOrNull()
+    Heading("VPN")
+    Caption("WireGuard VPNs (Surfshark, Proton VPN, Mullvad, Windscribe, IVPN, AirVPN or any WireGuard server). On a PC the whole computer goes through the VPN while it is on. Uses the official WireGuard app on Windows and wireguard-tools on Linux; connecting asks for the administrator password.")
+    Vpn.missing()?.let { Caption(it) }
+    Text("Status: $status", style = TextStyle(color = if (status == "Connected") C.Accent else C.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold))
+    if (c.vpnProfiles.isNotEmpty()) {
+        Choice("VPN in use", active?.name ?: "") {
+            val ids = c.vpnProfiles.map { it.id }
+            app.update { it.copy(vpnActive = ids.after(active?.id ?: ids.first())) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(if (busy) "Working…" else "Connect", primary = true) {
+                val p = active ?: return@Button
+                if (!busy) { busy = true; scope.launch { status = Vpn.connect(p) ?: "Connected"; busy = false } }
+            }
+            Button("Disconnect") { if (!busy) { busy = true; scope.launch { Vpn.disconnect(); refresh(); busy = false } } }
+            Button("Remove this VPN") {
+                val id = active?.id ?: return@Button
+                app.update { it.copy(vpnProfiles = it.vpnProfiles.filter { p -> p.id != id }, vpnActive = null) }
+            }
+        }
+        Toggle("Connect when Vivate starts", c.vpnAuto) { app.update { it.copy(vpnAuto = !it.vpnAuto) } }
+    }
+    Heading("Add a VPN")
+    Choice("Provider", provider) { provider = Vpn.providers.after(provider) }
+    Field("Name (optional)", name) { name = it }
+    Button("Choose the .conf file…") {
+        val dialog = java.awt.FileDialog(null as java.awt.Frame?, "WireGuard config (.conf)", java.awt.FileDialog.LOAD)
+        dialog.isVisible = true
+        val file = dialog.files.firstOrNull() ?: return@Button
+        val text = runCatching { if (file.length() > 256 * 1024) "" else file.readText() }.getOrDefault("")
+        val err = Vpn.check(text)
+        if (err != null) { status = err; return@Button }
+        val p = VpnProfile("wg" + System.currentTimeMillis().toString(36), name.trim().ifBlank { "$provider · ${file.nameWithoutExtension}" }, provider, text)
+        app.update { it.copy(vpnProfiles = it.vpnProfiles + p, vpnActive = p.id) }
+        name = ""
+        status = "Added ${p.name}. Press Connect."
+    }
+    Caption("Get the .conf on your provider's site (signed in), e.g. Surfshark: VPN → Manual setup → WireGuard; Proton: Downloads → WireGuard configuration; Mullvad: WireGuard configuration.")
 }
