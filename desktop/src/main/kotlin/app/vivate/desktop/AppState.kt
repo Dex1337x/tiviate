@@ -74,6 +74,20 @@ class AppState(private val scope: CoroutineScope) {
         LogoFolder.index(config.logoFolder)
         scope.launch { while (true) { delay(30_000); minute = System.currentTimeMillis() } }
         scope.launch { while (true) { delay(10_000); saveProgress() } }
+        // Reminders: a minute before the programme starts.
+        scope.launch {
+            while (true) {
+                delay(15_000)
+                val now = System.currentTimeMillis()
+                val due = config.reminders.filter { (it.split('|').getOrNull(2)?.toLongOrNull() ?: Long.MAX_VALUE) <= now + 60_000L }
+                if (due.isNotEmpty()) {
+                    update { it.copy(reminders = it.reminders - due.toSet()) }
+                    due.lastOrNull()?.split('|', limit = 4)?.let { (src, key, _, title) ->
+                        if (src == active?.id) channels.firstOrNull { it.key == key }?.let { ch -> reminderDue = ch to title }
+                    }
+                }
+            }
+        }
         scope.launch { Player.state.collect { if (it.error != null && playingVod != null) tryNextArchive() } }
         scope.launch { while (true) { delay(5_000); if (sleepAt in 1..System.currentTimeMillis()) { sleepAt = 0; saveProgress(); Player.stop(); fullscreen = false } } }
     }
@@ -272,6 +286,21 @@ class AppState(private val scope: CoroutineScope) {
         archiveLinks = archiveLinks.drop(1)
         playUrl(title, url)
         return true
+    }
+
+    /** Vivate: a reminder that is due: the channel and the programme's title (Watch / Dismiss). */
+    var reminderDue by mutableStateOf<Pair<Channel, String>?>(null)
+
+    fun remind(c: Channel, p: Programme) {
+        val r = "${active?.id}|${c.key}|${p.start}|${p.title.replace("|", " ")}"
+        update { cfg -> cfg.copy(reminders = if (r in cfg.reminders) cfg.reminders - r else cfg.reminders + r) }
+        say(if (r in config.reminders) "Reminder set: ${p.title}" else "Reminder removed")
+    }
+
+    fun record(c: Channel, p: Programme?) {
+        val start = p?.start ?: System.currentTimeMillis()
+        val end = p?.stop ?: (System.currentTimeMillis() + 3_600_000L)
+        say("Recording to " + Recorder.schedule(c, p?.title ?: c.name, start, end, config))
     }
 
     fun progressOf(key: String) = config.progress.firstOrNull { it.key == key }

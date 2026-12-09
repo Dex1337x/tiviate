@@ -70,6 +70,8 @@ data class Config(
     val pinHash: String? = null,
     val pinSalt: String = "",
     val lockedGroups: List<String> = emptyList(),
+    /** Programme reminders "<sourceId>|<channel key>|<start ms>|<title>". */
+    val reminders: List<String> = emptyList(),
 )
 
 /** The settings file: %APPDATA%\Vivate on Windows, ~/.config/vivate on Linux. */

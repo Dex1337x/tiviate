@@ -100,6 +100,15 @@ fun GuideGrid(app: AppState, modifier: Modifier) {
                                 val w = ((p.stop - from) / 60_000f * pxPerMin).coerceAtLeast(2f)
                                 val onAir = now in p.start until p.stop
                                 val aired = p.stop <= now
+                                // Right-click: reminders, recordings, catch-up.
+                                androidx.compose.foundation.ContextMenuArea(items = {
+                                    listOfNotNull(
+                                        if (aired) androidx.compose.foundation.ContextMenuItem("Play from the archive") { app.playArchive(c, p) } else null,
+                                        if (onAir) androidx.compose.foundation.ContextMenuItem("Watch") { app.play(c) } else null,
+                                        if (!aired && !onAir) androidx.compose.foundation.ContextMenuItem("Remind me") { app.remind(c, p) } else null,
+                                        if (!aired) androidx.compose.foundation.ContextMenuItem(if (onAir) "Record until it ends" else "Record") { app.record(c, p) } else null,
+                                    )
+                                }) {
                                 Box(
                                     Modifier.width(w.dp).fillMaxHeight().padding(end = 2.dp).clip(C.small)
                                         .background(if (onAir) C.Raised else C.Surface)
@@ -107,7 +116,9 @@ fun GuideGrid(app: AppState, modifier: Modifier) {
                                         .clickable { app.selected = i; if (aired) app.playArchive(c, p) else app.play(c) }.padding(horizontal = 8.dp),
                                     contentAlignment = Alignment.CenterStart,
                                 ) {
-                                    Text((if (aired) "⟲ " else "") + p.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(color = if (onAir) C.Text else C.TextSecondary, fontSize = 13.sp, fontWeight = if (onAir) FontWeight.SemiBold else FontWeight.Normal))
+                                    val reminded = app.config.reminders.any { it.startsWith("${app.active?.id}|${c.key}|${p.start}|") }
+                                    Text((if (aired) "⟲ " else if (reminded) "⏰ " else "") + p.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(color = if (onAir) C.Text else C.TextSecondary, fontSize = 13.sp, fontWeight = if (onAir) FontWeight.SemiBold else FontWeight.Normal))
+                                }
                                 }
                                 cursor = p.stop
                             }

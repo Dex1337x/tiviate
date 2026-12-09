@@ -78,7 +78,7 @@ fun main() {
         LaunchedEffect(app.config.accent) { C.Accent = Color(app.config.accent.toInt()) }
         LaunchedEffect(app.fullscreen) { state.placement = if (app.fullscreen) WindowPlacement.Fullscreen else WindowPlacement.Floating }
         Window(
-            onCloseRequest = { app.saveProgress(); Player.release(); exitApplication() },
+            onCloseRequest = { app.saveProgress(); Recorder.stopAll(); Player.release(); exitApplication() },
             state = state,
             title = "Vivate",
             icon = remember { androidx.compose.ui.graphics.painter.BitmapPainter(org.jetbrains.skia.Image.makeFromEncoded(AppState::class.java.getResourceAsStream("/vivate.png")!!.readBytes()).toComposeImageBitmap()) },
@@ -107,6 +107,16 @@ fun main() {
                                 Button("OK", primary = true) { wrong = !app.unlock(pin) }
                                 Button("Cancel") { app.pinFor = null }
                             }
+                        }
+                    }
+                }
+                app.reminderDue?.let { (ch, title) ->
+                    Column(Modifier.align(Alignment.TopEnd).padding(32.dp).width(360.dp).background(C.Surface, C.shape).padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Starting now on ${ch.name}", style = TextStyle(color = C.TextSecondary, fontSize = 14.sp))
+                        Text(title, style = TextStyle(color = C.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Button("Watch", primary = true) { app.reminderDue = null; app.play(ch); app.fullscreen = true }
+                            Button("Dismiss") { app.reminderDue = null }
                         }
                     }
                 }
