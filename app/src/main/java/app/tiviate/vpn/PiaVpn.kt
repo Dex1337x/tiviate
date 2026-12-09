@@ -183,6 +183,13 @@ object PiaVpn {
     /** Vivate: connects the VPN picked in Settings → VPN (PIA, or a saved WireGuard config; see [VpnProfiles]). */
     suspend fun connectActive(context: Context, http: OkHttpClient): Boolean {
         val profile = VpnProfiles.active(context)
+        if (profile.provider != VpnProfiles.Provider.PIA && VpnProfiles.isOvpn(profile.config)) {
+            // OpenVPN runs in the OpenVPN app (whole box); Vivate's own tunnel stays off.
+            val note = withContext(Dispatchers.Main) { VpnProfiles.openInApp(context.applicationContext, profile) }
+            publish(Status(State.OFF, message = note))
+            startPending.value = false
+            return false
+        }
         return if (profile.provider == VpnProfiles.Provider.PIA) connect(context, http) else connectWireGuard(context, profile)
     }
 

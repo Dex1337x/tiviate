@@ -1531,7 +1531,7 @@ private fun VpnSection() {
                 app.tiviate.vpn.VpnProfiles.Provider.entries.filter { it != app.tiviate.vpn.VpnProfiles.Provider.PIA }
                     .map { pv -> app.tiviate.ui.player.Choice(pv.label, false) { addName = ""; addError = null; vpnMenu = "add:" + pv.name } },
                 tag = "vpn_providers", onDismiss = { vpnMenu = "profiles" },
-                message = "Uses a WireGuard file (.conf) from the provider's web site.",
+                message = "Uses a WireGuard (.conf) or OpenVPN (.ovpn) file from the provider's web site.",
             )
             return
         }
@@ -1544,7 +1544,7 @@ private fun VpnSection() {
                 Caption(provider.help)
                 TvTextField("Name (optional)", addName, { addName = it }, tag = "vpn_add_name", hint = provider.label + " · London")
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ActionButton("Choose the .conf file", { pickConf.launch(arrayOf("*/*")) }, primary = true, tag = "vpn_add_file")
+                    ActionButton("Choose the .conf or .ovpn file", { pickConf.launch(arrayOf("*/*")) }, primary = true, tag = "vpn_add_file")
                     ActionButton("Paste from clipboard", {
                         val cm = context.getSystemService(android.content.ClipboardManager::class.java)
                         addFrom(provider, cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString())
@@ -1626,7 +1626,8 @@ private fun VpnSection() {
                 picker = ""
             }
         } else {
-            Caption(active.provider.label + " · WireGuard. The server is the one in its .conf file; for another location, add that location's file too.")
+            Caption(if (app.tiviate.vpn.VpnProfiles.isOvpn(active.config)) "OpenVPN: Connect opens it in the OpenVPN app, which runs the VPN for the whole box. Disconnect there too."
+                else active.provider.label + " · WireGuard. The server is the one in its .conf file; for another location, add that location's file too.")
             if (!hidden) ActionButton("Remove this VPN", {
                 profilesApi.delete(context, active.id)
                 profiles = profilesApi.all(context)
@@ -1638,7 +1639,7 @@ private fun VpnSection() {
             app.tiviate.vpn.PiaVpn.State.ON -> "Connected" + (status.region?.let { " · $it" } ?: "")
             app.tiviate.vpn.PiaVpn.State.CONNECTING -> "Connecting…"
             app.tiviate.vpn.PiaVpn.State.ERROR -> "Not connected: " + (status.message ?: "error")
-            app.tiviate.vpn.PiaVpn.State.OFF -> "Not connected"
+            app.tiviate.vpn.PiaVpn.State.OFF -> status.message ?: "Not connected"
         }
         Text(state, style = TextStyle(color = if (status.state == app.tiviate.vpn.PiaVpn.State.ON) Tokens.Cyan else Tokens.Text, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold), modifier = Modifier.testTag("vpn_status"))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

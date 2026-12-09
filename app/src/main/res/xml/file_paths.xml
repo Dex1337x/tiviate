@@ -3,4 +3,6 @@
 <paths>
     <cache-path name="updates" path="updates/" />
     <cache-path name="logs" path="logs/" />
+    <!-- Vivate: an OpenVPN profile handed to the OpenVPN app. -->
+    <cache-path name="vpn" path="vpn/" />
 </paths>

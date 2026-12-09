@@ -25,6 +25,10 @@ object VpnProfiles {
         IVPN("IVPN", "On ivpn.net (signed in): WireGuard configuration generator. Download the .conf file."),
         AIRVPN("AirVPN", "On airvpn.org (signed in): Client Area → Config Generator → WireGuard. Download the .conf file."),
         OTHER("Other WireGuard", "Any WireGuard server: the .conf file from your provider or your own server."),
+        OPENVPN(
+            "OpenVPN (.ovpn)",
+            "Any provider's OpenVPN file (.ovpn). Connect opens it in the free \"OpenVPN for Android\" or \"OpenVPN Connect\" app, which then runs the VPN for the whole box (not only Vivate).",
+        ),
     }
 
     /** A saved VPN. [config] is the WireGuard .conf text (empty for PIA, whose login is in [PiaVpn.Prefs]). */
@@ -85,7 +89,8 @@ object VpnProfiles {
     /** Whether the VPN in use has what it needs to connect (a PIA login, or a config). */
     fun ready(context: Context): Boolean {
         val p = active(context)
-        return if (p.provider == Provider.PIA) PiaVpn.prefs(context).let { it.user.isNotBlank() && it.pass.isNotBlank() } else p.config.isNotBlank()
+        // OpenVPN isn't started by Vivate at start (it runs in the OpenVPN app, which has its own "connect on boot").
+        return if (p.provider == Provider.PIA) PiaVpn.prefs(context).let { it.user.isNotBlank() && it.pass.isNotBlank() } else p.config.isNotBlank() && !isOvpn(p.config)
     }
 
     /** Why [text] can't be used, or null when it is a usable WireGuard config. */
@@ -93,11 +98,34 @@ object VpnProfiles {
         if (profile.provider == Provider.PIA) return null
         val text = profile.config
         if (text.isBlank()) return "The config is empty."
-        if (text.contains("<ca>") || text.lineSequence().any { it.trim().startsWith("remote ") }) {
-            return "That is an OpenVPN file (.ovpn). Vivate takes WireGuard files (.conf): pick WireGuard on your provider's site."
-        }
+        // OpenVPN: kept as it is and handed to an OpenVPN app on Connect (see [openInApp]).
+        if (isOvpn(text)) return if (text.lineSequence().any { it.trim().startsWith("remote ") }) null else "That OpenVPN file has no server (remote) in it."
         if (!text.contains("[Interface]") || !text.contains("[Peer]")) return "That isn't a WireGuard config (.conf): it needs an [Interface] and a [Peer] part."
         return runCatching { forThisApp(text, packageName); null }.getOrElse { "That config can't be used: ${it.message ?: it.javaClass.simpleName}" }
+    }
+
+    fun isOvpn(text: String) = text.contains("<ca>") || text.lineSequence().any { it.trim().startsWith("remote ") }
+
+    /**
+     * Vivate: an OpenVPN profile goes to the OpenVPN app (OpenVPN for Android or OpenVPN Connect), which imports
+     * it and connects the whole box; without one, its Play Store page opens. Returns what to tell the viewer.
+     */
+    fun openInApp(context: android.content.Context, profile: Profile): String {
+        val dir = java.io.File(context.cacheDir, "vpn").apply { mkdirs() }
+        val safe = profile.name.replace(Regex("[^A-Za-z0-9 ._-]"), "").trim().ifBlank { "vivate" }
+        val file = java.io.File(dir, "$safe.ovpn").apply { writeText(profile.config) }
+        val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".files", file)
+        val view = android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(uri, "application/x-openvpn-profile")
+            .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        for (pkg in listOf("de.blinkt.openvpn", "net.openvpn.openvpn")) {
+            val i = android.content.Intent(view).setPackage(pkg)
+            if (runCatching { context.startActivity(i) }.isSuccess) return "Opened in the OpenVPN app: import it there and connect."
+        }
+        if (runCatching { context.startActivity(view) }.isSuccess) return "Opened in your VPN app: import it there and connect."
+        runCatching {
+            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("market://details?id=de.blinkt.openvpn")).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+        return "Install \"OpenVPN for Android\" (free), then press Connect again."
     }
 
     /**
