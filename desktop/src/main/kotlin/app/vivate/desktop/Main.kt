@@ -90,6 +90,26 @@ fun main() {
             Box(Modifier.fillMaxSize().background(C.Background)) {
                 if (app.fullscreen) FullscreenVideo(app) else Home(app)
                 UpdateBar(Modifier.align(Alignment.TopCenter))
+                // Vivate: a locked group's channel asks for the PIN.
+                app.pinFor?.let { ch ->
+                    var pin by remember(ch) { mutableStateOf("") }
+                    var wrong by remember(ch) { mutableStateOf(false) }
+                    Box(Modifier.fillMaxSize().background(Color(0xCC000000)), contentAlignment = Alignment.Center) {
+                        Column(Modifier.width(380.dp).background(C.Surface, C.shape).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text("${ch.name} is locked. Enter the PIN", style = TextStyle(color = C.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold))
+                            androidx.compose.foundation.text.BasicTextField(pin, { v -> pin = v.filter(Char::isDigit).take(8); wrong = false }, singleLine = true,
+                                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                                textStyle = TextStyle(color = C.Text, fontSize = 24.sp), cursorBrush = androidx.compose.ui.graphics.SolidColor(C.Accent),
+                                modifier = Modifier.fillMaxWidth().background(C.Raised, C.small).padding(12.dp)
+                                    .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key == Key.Enter) { wrong = !app.unlock(pin); true } else if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) { app.pinFor = null; true } else false })
+                            if (wrong) Text("Wrong PIN", style = TextStyle(color = Color(0xFFFF6B6B), fontSize = 14.sp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Button("OK", primary = true) { wrong = !app.unlock(pin) }
+                                Button("Cancel") { app.pinFor = null }
+                            }
+                        }
+                    }
+                }
                 app.toast?.let { (text, at) ->
                     LaunchedEffect(at) { kotlinx.coroutines.delay(2_500); if (app.toast?.second == at) app.toast = null }
                     Text(text, Modifier.align(Alignment.BottomCenter).padding(48.dp).background(C.Surface, C.shape).padding(horizontal = 20.dp, vertical = 10.dp),
@@ -110,7 +130,7 @@ private var moveFocus: ((androidx.compose.ui.focus.FocusDirection) -> Boolean)? 
 
 /** Remote-style keys: arrows move or zap, Enter plays (again: fullscreen), F fullscreen, Esc back, digits pick a number. */
 private fun handleKey(app: AppState, e: KeyEvent): Boolean {
-    if (e.type != KeyEventType.KeyDown || app.showSettings) return false
+    if (e.type != KeyEventType.KeyDown || app.showSettings || app.pinFor != null) return false
     if (typing && e.key != Key.Escape && e.key != Key.DirectionUp && e.key != Key.DirectionDown && e.key != Key.Enter) return false
     val ch = e.utf16CodePoint.toChar()
     val live = app.screen == Screen.LIVE || app.fullscreen

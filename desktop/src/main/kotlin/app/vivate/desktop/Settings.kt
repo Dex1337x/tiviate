@@ -181,6 +181,20 @@ private fun ChannelsTab(app: AppState) {
     Heading("Channels")
     Toggle("Show channel numbers", c.showNumbers) { app.update { it.copy(showNumbers = !it.showNumbers) } }
     Toggle("Number every group from 1", c.numberEachGroup) { app.update { it.copy(numberEachGroup = !it.numberEachGroup) } }
+    Heading("Parental control")
+    var newPin by remember { mutableStateOf("") }
+    Field(if (c.pinHash == null) "New PIN (4 digits or more)" else "Change PIN (4 digits or more)", newPin, secret = true) { newPin = it.filter(Char::isDigit).take(8) }
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Button("Save PIN", primary = true) { if (newPin.length >= 4) { app.setPin(newPin); newPin = "" } }
+        if (c.pinHash != null) Button("Remove PIN") { app.setPin(null); app.update { it.copy(lockedGroups = emptyList()) } }
+    }
+    if (c.pinHash != null) {
+        Caption("Locked groups ask for the PIN before playing (then stay open for 10 minutes).")
+        app.allGroups.forEach { g ->
+            val k = "${app.active?.id}|$g"
+            Toggle("Lock: $g", k in c.lockedGroups) { app.update { it.copy(lockedGroups = if (k in it.lockedGroups) it.lockedGroups - k else it.lockedGroups + k) } }
+        }
+    }
     Text("Groups", style = TextStyle(color = C.Text, fontSize = 15.sp))
     Caption("Click a group to hide or show it in the list.")
     app.allGroups.forEach { g ->

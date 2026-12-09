@@ -66,6 +66,10 @@ data class Config(
     val piaUser: String = "",
     val piaPass: String = "",
     val piaRegion: String = "auto",
+    // Parental control: a PIN (SHA-256 with a salt) and locked groups "<sourceId>|<group>"
+    val pinHash: String? = null,
+    val pinSalt: String = "",
+    val lockedGroups: List<String> = emptyList(),
 )
 
 /** The settings file: %APPDATA%\Vivate on Windows, ~/.config/vivate on Linux. */

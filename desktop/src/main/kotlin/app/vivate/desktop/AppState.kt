@@ -218,7 +218,20 @@ class AppState(private val scope: CoroutineScope) {
         }
     }
 
+    /** Vivate: a channel waiting for the PIN (its group is locked), and when the PIN was last right. */
+    var pinFor by mutableStateOf<Channel?>(null)
+    private var unlockedAt = 0L
+    fun locked(c: Channel) = config.pinHash != null && "${active?.id}|${c.group}" in config.lockedGroups &&
+        System.currentTimeMillis() - unlockedAt > 10 * 60_000L
+    fun pinMatches(pin: String) = config.pinHash != null && hashPin(pin, config.pinSalt) == config.pinHash
+    fun unlock(pin: String): Boolean = pinMatches(pin).also { if (it) { unlockedAt = System.currentTimeMillis(); pinFor?.let { c -> pinFor = null; play(c) } } }
+    fun setPin(pin: String?) {
+        val salt = java.util.UUID.randomUUID().toString()
+        update { it.copy(pinHash = pin?.let { p -> hashPin(p, salt) }, pinSalt = salt) }
+    }
+
     fun play(c: Channel) {
+        if (locked(c)) { pinFor = c; return }
         saveProgress()
         vodPlaying = null
         current = c
@@ -334,3 +347,6 @@ class AppState(private val scope: CoroutineScope) {
         fun fold(s: String): String = java.text.Normalizer.normalize(s.lowercase().replace('ł', 'l'), java.text.Normalizer.Form.NFD).replace(marks, "")
     }
 }
+
+fun hashPin(pin: String, salt: String): String =
+    java.security.MessageDigest.getInstance("SHA-256").digest((salt + ":" + pin).toByteArray()).joinToString("") { "%02x".format(it) }
