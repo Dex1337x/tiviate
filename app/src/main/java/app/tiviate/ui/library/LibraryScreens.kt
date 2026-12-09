@@ -65,6 +65,7 @@ import app.tiviate.ui.t
 import app.tiviate.ui.tf
 import app.tiviate.ui.theme.Tokens
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.map
 
 /**
  * "Show all" of a row: every film or series of a group (or all of them, or the most recently added films), as a
@@ -159,7 +160,7 @@ internal fun LibraryGrid(
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
             LazyVerticalGrid(
                 // Posters stay shorter than the grid, so a highlighted one never needs to scroll itself into view.
-                columns = GridCells.Adaptive(if (phone) 104.dp else 130.dp),
+                columns = GridCells.Adaptive(posterCell(phone)),
                 modifier = Modifier.weight(1f).testTag("library_grid"),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -259,6 +260,15 @@ internal fun Chip(label: String, selected: Boolean, tag: String, modifier: Modif
 }
 
 /** A poster with its title under it; [newTag] marks a series with new episodes. [width] fixes its size in a row. */
+/** Vivate: a poster's width in the grids (Settings → Movies & Series → Poster size); phones a little smaller. */
+@Composable
+internal fun posterCell(phone: Boolean): androidx.compose.ui.unit.Dp {
+    val settings = LocalGraph.current.settings
+    val size by androidx.compose.runtime.remember(settings) { settings.settings.map { it.posterSize } }
+        .collectAsStateWithLifecycle(app.tiviate.data.PosterSize.MEDIUM)
+    return (if (phone) size.widthDp * 4 / 5 else size.widthDp).dp
+}
+
 @Composable
 internal fun PosterCard(
     title: String, poster: String?, tag: String, onFocus: (Boolean) -> Unit = {}, newTag: String? = null, width: Dp? = null, rank: Int? = null,

@@ -635,6 +635,11 @@ private fun RemoteSection() {
             }
         }
         Caption(t("Menu or a long press of OK always opens the options. CH+ and CH− always change channel."))
+        // Vivate: the guide on Left for those who'd rather have it there than the channel list.
+        ValueRow(t("Left / Right while watching"), settings.sideKeys.label, "setting_side_keys") {
+            scope.launch { graph.settings.update { it.copy(sideKeys = app.tiviate.data.SideKeys.entries.after(it.sideKeys)) } }
+        }
+        Caption(t("The Guide button on the remote always opens the TV guide. Off when Left / Right change channel."))
         ToggleRow(t("Swap channel up and down"), settings.invertChannelKeys, {
             scope.launch { graph.settings.update { it.copy(invertChannelKeys = !it.invertChannelKeys) } }
         }, tag = "setting_invert_channel_keys")
@@ -1375,6 +1380,13 @@ private fun PlayerSection() {
                 ToggleRow(t("Play the next episode automatically"), settings.autoNextEpisode, { update { it.copy(autoNextEpisode = !it.autoNextEpisode) } }, tag = "setting_auto_next")
                 ToggleRow(t("Speed button for films and episodes"), settings.filmSpeed, { update { it.copy(filmSpeed = !it.filmSpeed) } }, tag = "setting_film_speed")
                 Caption(t("Play films and episodes from 0.5× to 2×."))
+                // Vivate: how Movies & Series looks and where it opens.
+                ValueRow(t("Poster size in Movies & Series"), settings.posterSize.label, "setting_poster_size") {
+                    update { it.copy(posterSize = app.tiviate.data.PosterSize.entries.after(it.posterSize)) }
+                }
+                ValueRow(t("Movies & Series opens on"), settings.libraryStart.label, "setting_library_start") {
+                    update { it.copy(libraryStart = app.tiviate.data.LibraryStart.entries.after(it.libraryStart)) }
+                }
             }
             "Video" -> {
                 ToggleRow(t("Prefer software video decoder"), settings.preferSoftwareDecoder, { update { it.copy(preferSoftwareDecoder = !it.preferSoftwareDecoder) } }, tag = "setting_software")

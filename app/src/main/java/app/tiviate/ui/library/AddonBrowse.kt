@@ -172,7 +172,7 @@ fun AddonBrowse(series: Boolean, modifier: Modifier = Modifier) {
         // One grid at all times (header included): swapping layouts while typing recreated the search box,
         // which closed the keyboard after every letter.
         LazyVerticalGrid(
-                GridCells.Adaptive(130.dp), Modifier.fillMaxSize().testTag("addon_grid"), state = gridState,
+                GridCells.Adaptive(posterCell(app.tiviate.ui.LocalFormFactor.current == app.tiviate.ui.FormFactor.PHONE)), Modifier.fillMaxSize().testTag("addon_grid"), state = gridState,
                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item(key = "header", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) { header() }

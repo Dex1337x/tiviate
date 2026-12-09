@@ -108,6 +108,28 @@ enum class ScoreSpoilers(override val english: String) : Labelled { OFF("Off"), 
 /** What D-pad Up/Down do while a channel plays fullscreen. */
 enum class UpDownMode { UP_NEXT_DOWN_OPTIONS, ZAP }
 
+/** Vivate: what Left and Right open while watching (some prefer the guide on Left, where the channel list is). */
+enum class SideKeys(override val english: String) : Labelled {
+    LIST_GUIDE("Left: channel list · Right: TV guide"),
+    GUIDE_LIST("Left: TV guide · Right: channel list"),
+    GUIDE_BOTH("Left and Right: TV guide"),
+}
+
+/** Vivate: how big the posters are in Movies & Series (more or fewer to a row). */
+enum class PosterSize(override val english: String, val widthDp: Int) : Labelled {
+    SMALL("Small", 105),
+    MEDIUM("Medium", 130),
+    LARGE("Large", 165),
+}
+
+/** Vivate: the tab Movies & Series opens on. */
+enum class LibraryStart(override val english: String) : Labelled {
+    MOVIES("Movies"),
+    SERIES("Series"),
+    MY_LIBRARY("My Library"),
+    LAST("Where I left it"),
+}
+
 /** When playlists (channels and groups) update; "Update now" always works. The guide has its own interval. */
 enum class PlaylistUpdate(override val english: String, val days: Int) : Labelled {
     ON_START("When Vivate starts", 0),
@@ -198,6 +220,12 @@ data class AppSettings(
     /** Back on the guide asks for a second press before leaving. */
     val confirmExit: Boolean = true,
     val upDownMode: UpDownMode = UpDownMode.ZAP,
+    /** Vivate: what Left and Right open while watching (when they don't change channel). */
+    val sideKeys: SideKeys = SideKeys.LIST_GUIDE,
+    /** Vivate: poster size in Movies & Series. */
+    val posterSize: PosterSize = PosterSize.MEDIUM,
+    /** Vivate: the tab Movies & Series opens on. */
+    val libraryStart: LibraryStart = LibraryStart.LAST,
     /** Left/Right in fullscreen switch to the previous/next channel (instead of groups / TV guide). */
     val leftRightZap: Boolean = false,
     /** Up / CH+ go to the previous channel and Down / CH- to the next (as some remotes and players have it). */
@@ -510,6 +538,9 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
             p[RESUME_ON_PHONE] = next.resumeOnPhone
             p[CONFIRM_EXIT] = next.confirmExit
             p[UP_DOWN] = next.upDownMode.name
+            p[SIDE_KEYS] = next.sideKeys.name
+            p[POSTER_SIZE] = next.posterSize.name
+            p[LIBRARY_START] = next.libraryStart.name
             p[LEFT_RIGHT_ZAP] = next.leftRightZap
             p[INVERT_CHANNEL_KEYS] = next.invertChannelKeys
             p[OK_OPENS_LIST] = next.okOpensChannelList
@@ -680,6 +711,9 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
         resumeOnPhone = p[RESUME_ON_PHONE] ?: false,
         confirmExit = p[CONFIRM_EXIT] ?: true,
         upDownMode = p[UP_DOWN]?.let { runCatching { UpDownMode.valueOf(it) }.getOrNull() } ?: UpDownMode.ZAP,
+        sideKeys = p[SIDE_KEYS]?.let { runCatching { SideKeys.valueOf(it) }.getOrNull() } ?: SideKeys.LIST_GUIDE,
+        posterSize = p[POSTER_SIZE]?.let { runCatching { PosterSize.valueOf(it) }.getOrNull() } ?: PosterSize.MEDIUM,
+        libraryStart = p[LIBRARY_START]?.let { runCatching { LibraryStart.valueOf(it) }.getOrNull() } ?: LibraryStart.LAST,
         leftRightZap = p[LEFT_RIGHT_ZAP] ?: false,
         invertChannelKeys = p[INVERT_CHANNEL_KEYS] ?: false,
         okOpensChannelList = p[OK_OPENS_LIST] ?: false,
@@ -861,6 +895,9 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
         private val RESUME_ON_PHONE = booleanPreferencesKey("resume_on_phone")
         private val CONFIRM_EXIT = booleanPreferencesKey("confirm_exit")
         private val UP_DOWN = stringPreferencesKey("up_down_mode")
+        private val SIDE_KEYS = stringPreferencesKey("side_keys")
+        private val POSTER_SIZE = stringPreferencesKey("poster_size")
+        private val LIBRARY_START = stringPreferencesKey("library_start")
         private val LEFT_RIGHT_ZAP = booleanPreferencesKey("left_right_zap")
         private val INVERT_CHANNEL_KEYS = booleanPreferencesKey("invert_channel_keys")
         private val OK_OPENS_LIST = booleanPreferencesKey("ok_opens_channel_list")

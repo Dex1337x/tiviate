@@ -321,6 +321,8 @@ fun PlayerScreen() {
                     // In the archive Left/Right skip back and ahead (GitHub #53); the channel list and guide are in the options.
                     catchup != null && engine.seekInfo() != null -> { engine.seekBy(-settings.archiveSkipSec * 1_000L); vm.showBanner() }
                     overlay == Overlay.Banner && vm.canPeek -> vm.peek(forward = false)
+                    // Vivate: Left can open the guide instead (Settings → Remote control → Left / Right while watching).
+                    settings.sideKeys != app.tiviate.data.SideKeys.LIST_GUIDE -> openGuide()
                     // The channel list first; Left again opens the categories.
                     else -> openPanel(categories = false)
                 }
@@ -335,6 +337,8 @@ fun PlayerScreen() {
                     !down -> Unit
                     right && catchup != null && engine.seekInfo() != null -> { engine.seekBy(settings.archiveSkipSec * 1_000L); vm.showBanner() }
                     right && overlay == Overlay.Banner && vm.canPeek -> vm.peek(forward = true)
+                    // Vivate: with the guide on Left, Right opens the channel list (the Guide button stays the guide).
+                    right && settings.sideKeys == app.tiviate.data.SideKeys.GUIDE_LIST -> openPanel(categories = false)
                     else -> openGuide()
                 }
                 return true
