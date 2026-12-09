@@ -99,7 +99,8 @@ object Player {
         val (ratio, label) = shapes[shape]
         when (ratio) {
             null -> { mp.video().setAspectRatio(null); mp.video().setScale(0f) }
-            "fill" -> { mp.video().setAspectRatio(null); mp.video().setCropGeometry(null); mp.video().setScale(0f) ; mp.video().setAspectRatio(component!!.width.toString() + ":" + component!!.height.toString()) }
+            // The window's own shape: the picture stretches to fill it.
+            "fill" -> component?.let { c -> if (c.width > 0 && c.height > 0) mp.video().setAspectRatio("${c.width}:${c.height}") }
             else -> mp.video().setAspectRatio(ratio)
         }
         return "Picture: $label"
