@@ -74,6 +74,9 @@ data class Config(
     val reminders: List<String> = emptyList(),
     /** Stremio-style addon links (manifest.json). */
     val addons: List<String> = emptyList(),
+    val theme: String = "NAVY",
+    val fontScale: Float = 1f,
+    val showClock: Boolean = true,
 )
 
 /** The settings file: %APPDATA%\Vivate on Windows, ~/.config/vivate on Linux. */

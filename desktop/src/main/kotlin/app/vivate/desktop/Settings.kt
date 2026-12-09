@@ -130,6 +130,13 @@ private fun AppearanceTab(app: AppState) {
             }
         }
     }
+    Choice("Background", mapOf("NAVY" to "Navy", "BLACK" to "Black (OLED)", "GREY" to "Grey", "PURPLE" to "Purple")[c.theme] ?: "Navy") {
+        app.update { it.copy(theme = listOf("NAVY", "BLACK", "GREY", "PURPLE").after(it.theme)) }
+    }
+    Choice("Text size", mapOf(0.9f to "Small", 1f to "Normal", 1.15f to "Large", 1.3f to "Extra large")[c.fontScale] ?: "Normal") {
+        app.update { it.copy(fontScale = listOf(0.9f, 1f, 1.15f, 1.3f).after(it.fontScale)) }
+    }
+    Toggle("Show the clock", c.showClock) { app.update { it.copy(showClock = !it.showClock) } }
     Choice("Logo shape", mapOf("ROUNDED" to "Rounded", "SQUARE" to "Square", "CIRCLE" to "Circle")[c.logoStyle] ?: "Rounded") {
         app.update { it.copy(logoStyle = listOf("ROUNDED", "SQUARE", "CIRCLE").after(it.logoStyle)) }
     }

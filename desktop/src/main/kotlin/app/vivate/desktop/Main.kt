@@ -47,9 +47,20 @@ import java.util.Date
 
 /** The Android app's dark navy look; the accent follows Settings. */
 object C {
-    val Background = Color(0xFF0B1220)
-    val Surface = Color(0xFF131C2E)
-    val Raised = Color(0xFF1C2840)
+    // Vivate: background themes (Settings → Appearance), as on Android.
+    var Background by mutableStateOf(Color(0xFF0B1220))
+    var Surface by mutableStateOf(Color(0xFF131C2E))
+    var Raised by mutableStateOf(Color(0xFF1C2840))
+    val themes = mapOf(
+        "NAVY" to Triple(0xFF0B1220, 0xFF131C2E, 0xFF1C2840),
+        "BLACK" to Triple(0xFF000000, 0xFF101010, 0xFF1C1C1C),
+        "GREY" to Triple(0xFF15171A, 0xFF202328, 0xFF2C3036),
+        "PURPLE" to Triple(0xFF130E22, 0xFF1D1633, 0xFF2A2046),
+    )
+    fun theme(name: String) {
+        val (b, s, r) = themes[name] ?: themes.getValue("NAVY")
+        Background = Color(b.toInt()); Surface = Color(s.toInt()); Raised = Color(r.toInt())
+    }
     val Text = Color(0xFFEAF2FF)
     val TextSecondary = Color(0xFF8DA2C0)
     var Accent by mutableStateOf(Color(0xFF2F80FF))
@@ -76,6 +87,7 @@ fun main() {
         }
         LaunchedEffect(app.config.controller) { if (app.config.controller) Gamepads.start() else Gamepads.stop() }
         LaunchedEffect(app.config.accent) { C.Accent = Color(app.config.accent.toInt()) }
+        LaunchedEffect(app.config.theme) { C.theme(app.config.theme) }
         LaunchedEffect(app.fullscreen) { state.placement = if (app.fullscreen) WindowPlacement.Fullscreen else WindowPlacement.Floating }
         Window(
             onCloseRequest = { app.saveProgress(); Recorder.stopAll(); MultiView.stopAll(); Player.release(); exitApplication() },
@@ -84,6 +96,9 @@ fun main() {
             icon = remember { androidx.compose.ui.graphics.painter.BitmapPainter(org.jetbrains.skia.Image.makeFromEncoded(AppState::class.java.getResourceAsStream("/vivate.png")!!.readBytes()).toComposeImageBitmap()) },
             onPreviewKeyEvent = { e -> handleKey(app, e) },
         ) {
+          // Vivate: text size (Settings → Appearance) scales every text in the window.
+          val d = androidx.compose.ui.platform.LocalDensity.current
+          CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, app.config.fontScale)) {
             val focus = androidx.compose.ui.platform.LocalFocusManager.current
             moveFocus = { d -> focus.moveFocus(d) }
             if (app.showSettings) SettingsWindow(app)
@@ -130,6 +145,7 @@ fun main() {
                         style = TextStyle(color = C.Text, fontSize = 40.sp, fontWeight = FontWeight.Bold))
                 }
             }
+          }
         }
     }
 }
@@ -322,6 +338,7 @@ private fun TopArea(app: AppState, modifier: Modifier) {
 
 @Composable
 fun Clock(app: AppState) {
+    if (!app.config.showClock) return
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { delay(1_000L * (60 - (System.currentTimeMillis() / 1000) % 60)); now = System.currentTimeMillis() } }
     Text(SimpleDateFormat("EEE d MMM").format(Date(now)) + "  " + clock(app, now), style = TextStyle(color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.Medium))
