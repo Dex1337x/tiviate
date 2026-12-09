@@ -77,6 +77,8 @@ data class Config(
     val theme: String = "NAVY",
     val fontScale: Float = 1f,
     val showClock: Boolean = true,
+    val sports: Boolean = false,
+    val sportsLeagues: List<String> = emptyList(),
 )
 
 /** The settings file: %APPDATA%\Vivate on Windows, ~/.config/vivate on Linux. */

@@ -413,6 +413,15 @@ private fun VpnTab(app: AppState) {
 @Composable
 private fun AddonsTab(app: AppState) {
     var link by remember { mutableStateOf("") }
+    val c = app.config
+    Heading("Sports")
+    Toggle("Live scores and today's games (from ESPN)", c.sports) { app.update { it.copy(sports = !it.sports) } }
+    if (c.sports) {
+        val picked = c.sportsLeagues.ifEmpty { app.tiviate.core.sports.Leagues.defaults("IE").toList() }
+        app.tiviate.core.sports.Leagues.ALL.filter { !it.id.startsWith("cricket") }.forEach { l ->
+            Toggle(l.name, l.id in picked) { app.update { it.copy(sportsLeagues = if (l.id in picked) picked - l.id else picked + l.id) } }
+        }
+    }
     Heading("Addons")
     Caption("Stremio-style addons: their films and series appear under Addons in the menu. Only direct streams play on the PC (no torrents).")
     app.config.addons.forEach { a ->
