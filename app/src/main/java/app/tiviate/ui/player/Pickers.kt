@@ -28,6 +28,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.tv.material3.Text
 import app.tiviate.player.PlaybackEngine
 import app.tiviate.player.PlaybackStats
@@ -63,11 +64,19 @@ fun ChoiceDialog(
     // Focus once the choices are there (multi-view's channels load after the list opens, GitHub #38; an "Empty" row
     // can be there before them), with the ticked row scrolled into the list first: a row far down isn't composed.
     androidx.compose.runtime.DisposableEffect(first) { DialogFocus.set(first); onDispose { DialogFocus.set(null) } }
+    // Vivate: whether a row of this dialog has the focus; until one does, it keeps asking (below).
+    var holds by remember { mutableStateOf(false) }
     LaunchedEffect(choices.size, start) {
         // Nothing to choose: the switch takes the remote, not the screen behind the dialog (Reddit, 5 Dec 2026).
         if (choices.isEmpty()) { if (toggle != null) focusSoon(first); return@LaunchedEffect }
         listState.scrollToItem((start - 2).coerceAtLeast(0))
         focusSoon(first)
+        // A screen behind that grabs the focus a moment later (the guide loading) left nothing focused and the
+        // remote dead ("Vivate closed unexpectedly" stuck on a TV): ask again for a few seconds until a row has it.
+        repeat(60) {
+            kotlinx.coroutines.delay(100)
+            if (!holds) runCatching { first.requestFocus() }
+        }
     }
     val body: @Composable (Modifier) -> Unit = { listModifier ->
             Text(title, style = TextStyle(color = Tokens.Text, fontSize = Tokens.HeadingSize, fontWeight = FontWeight.SemiBold))
@@ -95,13 +104,13 @@ fun ChoiceDialog(
     }
     if (app.tiviate.ui.components.usesBottomSheets()) {
         app.tiviate.ui.components.BottomSheet(onDismiss, tag) {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) { body(Modifier.weight(1f, fill = false)) }
+            Column(Modifier.fillMaxWidth().onFocusChanged { holds = it.hasFocus }, verticalArrangement = Arrangement.spacedBy(10.dp)) { body(Modifier.weight(1f, fill = false)) }
         }
         return
     }
     Box(Modifier.fillMaxSize().background(Tokens.ScrimSoft).testTag(tag), contentAlignment = Alignment.Center) {
         Column(
-            Modifier.width(560.dp).background(Tokens.Surface, Tokens.Shape).padding(24.dp)
+            Modifier.width(560.dp).background(Tokens.Surface, Tokens.Shape).padding(24.dp).onFocusChanged { holds = it.hasFocus }
                 // The arrows stay in the list (Reddit: Left took the focus out, onto the screen behind); OK and Back close it.
                 .focusProperties {
                     onExit = {

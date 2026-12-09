@@ -317,7 +317,8 @@ fun AppRoot() {
                 val id = crash?.hashCode()?.toString()
                 mutableStateOf(id != null && prefs.getString("crash_offered", null) != id).also { if (id != null) prefs.edit().putString("crash_offered", id).apply() }
             }
-            if (crashOffer) androidx.activity.compose.BackHandler { crashOffer = false; app.tiviate.data.Logs.forgetCrash(appContext.filesDir) }
+            // (Back for the crash question is registered with the dialog, after the screens: registered here, the
+            // guide's own Back came later and won, so Back couldn't close it.)
             // "Send crash and problem reports automatically" (Settings → About): no question, the report goes by itself.
             LaunchedEffect(Unit) {
                 if (crashOffer && app.tiviate.data.Reports.available && graph.settings.settings.first().autoCrashReports) {
@@ -415,7 +416,7 @@ fun AppRoot() {
                     onCancel = { graph.player.pinRequest.value = null },
                 )
                 askProfile -> app.tiviate.ui.profiles.ProfilePicker(onDone = { graph.askProfile.value = false })
-                crashOffer -> app.tiviate.ui.player.ChoiceDialog(
+                crashOffer -> { androidx.activity.compose.BackHandler { crashOffer = false; app.tiviate.data.Logs.forgetCrash(appContext.filesDir) }; app.tiviate.ui.player.ChoiceDialog(
                     t("Vivate closed unexpectedly last time"),
                     listOfNotNull(
                         // With the relay running: straight to the developer, now or every time (owner, 4 Dec 2026).
@@ -438,7 +439,7 @@ fun AppRoot() {
                     ),
                     message = t("A report helps fix it. Logins are taken out of it, and you choose where it goes."),
                     tag = "crash_offer", onDismiss = { crashOffer = false; app.tiviate.data.Logs.forgetCrash(appContext.filesDir) },
-                )
+                ) }
                 grownUpsOnly -> app.tiviate.ui.components.PinDialog(t("This is for grown-ups. Enter the PIN"), onPin = ::unlock, onCancel = { nav.back() })
                 settingsLocked -> app.tiviate.ui.components.PinDialog(t("Enter the PIN to open Settings"), onPin = ::unlock, onCancel = { nav.back() })
                 // A restore replaces the settings: with Settings locked, the PIN comes first.
