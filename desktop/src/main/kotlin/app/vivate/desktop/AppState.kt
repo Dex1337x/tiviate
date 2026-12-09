@@ -61,6 +61,7 @@ class AppState(private val scope: CoroutineScope) {
     init {
         LogoFolder.index(config.logoFolder)
         scope.launch { while (true) { delay(30_000); minute = System.currentTimeMillis() } }
+        scope.launch { while (true) { delay(10_000); saveProgress() } }
     }
 
     val active: Source? get() = config.sources.firstOrNull { it.id == config.activeId } ?: config.sources.firstOrNull()
@@ -188,7 +189,25 @@ class AppState(private val scope: CoroutineScope) {
         return if (i < 0) null to list.getOrNull(lo) else list[i] to list.getOrNull(i + 1)
     }
 
+    /** Vivate: the film or episode playing, for Continue watching. */
+    private var vodPlaying: VodProgress? = null
+
+    /** Saves where the film or episode is (every 10 s and when something else starts); near the end counts as watched. */
+    fun saveProgress() {
+        val v = vodPlaying ?: return
+        val (pos, len) = Player.position() ?: return
+        val finished = pos >= len * 95 / 100
+        val baseKey = v.key.substringBefore(":e")
+        update { c ->
+            val rest = c.progress.filter { it.key != v.key }
+            if (finished) c.copy(progress = rest, watched = if (baseKey in c.watched || v.key.contains(":e")) c.watched else c.watched + baseKey)
+            else c.copy(progress = (listOf(v.copy(positionMs = pos, durationMs = len, updatedAt = System.currentTimeMillis())) + rest).take(40))
+        }
+    }
+
     fun play(c: Channel) {
+        saveProgress()
+        vodPlaying = null
         current = c
         playingVod = null
         Player.play(c.url, c.userAgent, c.referrer, config)
@@ -197,11 +216,15 @@ class AppState(private val scope: CoroutineScope) {
         update { it.copy(lastChannel = k, recent = (listOf(k) + it.recent.filter { r -> r != k }).take(30)) }
     }
 
-    fun playUrl(title: String, url: String) {
+    fun playUrl(title: String, url: String, key: String? = null, poster: String? = null, startMs: Long = 0) {
+        saveProgress()
         playingVod = title
-        Player.play(url, null, null, config)
+        vodPlaying = key?.let { VodProgress(it, title, poster, url, startMs, 0, System.currentTimeMillis()) }
+        Player.play(url, null, null, config, startMs)
         fullscreen = true
     }
+
+    fun progressOf(key: String) = config.progress.firstOrNull { it.key == key }
 
     /** Next or previous channel in the list on screen, going round at the ends. */
     fun zap(forward: Boolean) {

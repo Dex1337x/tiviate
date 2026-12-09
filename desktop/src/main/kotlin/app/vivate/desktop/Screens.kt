@@ -147,6 +147,30 @@ fun VodScreen(app: AppState, series: Boolean) {
                 }
             }
         }
+        // Vivate: Continue watching (films and episodes of this kind, newest first).
+        val going = c.progress.filter { it.key.startsWith("${app.active?.id}|${if (series) "s" else "m"}") }
+        if (going.isNotEmpty() && query.isBlank() && !mine) {
+            Text("Continue watching", Modifier.padding(bottom = 8.dp), style = TextStyle(color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold))
+            androidx.compose.foundation.lazy.LazyRow(Modifier.padding(bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(going, key = { it.key }) { p ->
+                    var f by remember(p.key) { mutableStateOf(false) }
+                    Column(
+                        Modifier.width(220.dp).clip(C.small).background(C.Surface).onFocusChanged { f = it.isFocused }
+                            .border(3.dp, if (f) C.Accent else Color.Transparent, C.small)
+                            .clickable { app.playUrl(p.title, p.url, p.key, p.poster, p.positionMs) },
+                    ) {
+                        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(C.Raised)) {
+                            val img = rememberImage(p.poster, 300)
+                            if (img != null) Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        }
+                        Box(Modifier.fillMaxWidth().height(3.dp).background(C.Raised)) {
+                            Box(Modifier.fillMaxHeight().fillMaxWidth((p.positionMs.toFloat() / p.durationMs.coerceAtLeast(1)).coerceIn(0f, 1f)).background(C.Accent))
+                        }
+                        Text(p.title, Modifier.padding(8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(color = C.Text, fontSize = 13.sp))
+                    }
+                }
+            }
+        }
         LazyVerticalGrid(GridCells.Adaptive(150.dp), Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             items(list, key = { (if (it.series) "s" else "m") + it.id }) { v ->
                 val key = app.vodKey(v)
@@ -205,7 +229,19 @@ private fun Details(app: AppState, v: Vod, onBack: () -> Unit) {
                 Text(v.name, style = TextStyle(color = C.Text, fontSize = 28.sp, fontWeight = FontWeight.Bold))
                 Text(listOfNotNull(v.year, v.rating?.let { "★ $it" }, v.group).joinToString("  ·  "), style = TextStyle(color = C.TextSecondary, fontSize = 15.sp))
                 plot?.let { Text(it, maxLines = 6, overflow = TextOverflow.Ellipsis, style = TextStyle(color = C.TextSecondary, fontSize = 15.sp, lineHeight = 21.sp)) }
-                if (!v.series && v.url != null) Button("▶  Play", primary = true) { app.playUrl(v.name, v.url) }
+                if (!v.series && v.url != null) {
+                    val key = app.vodKey(v)
+                    val at = app.progressOf(key)?.positionMs
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (at != null) Button("▶  Resume from ${clockOf(at)}", primary = true) { app.playUrl(v.name, v.url, key, v.poster, at) }
+                        Button(if (at != null) "Play from the start" else "▶  Play", primary = at == null) { app.playUrl(v.name, v.url, key, v.poster, 0) }
+                        Button(if (key in app.config.library) "✓ In My Library" else "+ My Library") { app.toggle({ it.library }, { cfg, l -> cfg.copy(library = l) }, key) }
+                    }
+                }
+                if (v.series) {
+                    val key = app.vodKey(v)
+                    Button(if (key in app.config.library) "✓ In My Library" else "+ My Library") { app.toggle({ it.library }, { cfg, l -> cfg.copy(library = l) }, key) }
+                }
             }
         }
         if (v.series) {
@@ -224,7 +260,10 @@ private fun Details(app: AppState, v: Vod, onBack: () -> Unit) {
                     }
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         items(eps.filter { it.season == season }) { e ->
-                            Row(Modifier.fillMaxWidth().clip(C.small).background(C.Surface).clickable { app.playUrl("${v.name} S${e.season}E${e.number}", e.url) }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.fillMaxWidth().clip(C.small).background(C.Surface).clickable {
+                                val ek = app.vodKey(v) + ":e" + e.season + "x" + e.number
+                                app.playUrl("${v.name} S${e.season}E${e.number}", e.url, ek, e.image ?: v.poster, app.progressOf(ek)?.positionMs ?: 0)
+                            }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text("${e.number}", Modifier.width(40.dp), style = TextStyle(color = C.Accent, fontSize = 16.sp, fontWeight = FontWeight.Bold))
                                 Column(Modifier.weight(1f)) {
                                     Text(e.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold))
@@ -256,4 +295,10 @@ private fun vodMenu(app: AppState, v: Vod, onInfo: () -> Unit): List<androidx.co
             app.toggle({ it.hiddenVod }, { cfg, l -> cfg.copy(hiddenVod = l) }, key)
         },
     )
+}
+
+/** 1:23:45 or 23:45. */
+private fun clockOf(ms: Long): String {
+    val s = ms / 1000
+    return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
 }

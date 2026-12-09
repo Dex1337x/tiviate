@@ -16,6 +16,9 @@ data class Source(
     val userAgent: String = "",
 )
 
+/** Vivate: where a film or episode was stopped (Continue watching); [key] as in My Library, episodes "<key>:e<n>". */
+data class VodProgress(val key: String, val title: String, val poster: String?, val url: String, val positionMs: Long, val durationMs: Long, val updatedAt: Long)
+
 /** Everything the app keeps between runs (the PC's own settings; the Android names where they match). */
 data class Config(
     val sources: List<Source> = emptyList(),
@@ -55,6 +58,7 @@ data class Config(
     val upDown: String = "ZAP",
     val guideBackToChannel: Boolean = false,
     val controller: Boolean = true,
+    val progress: List<VodProgress> = emptyList(),
 )
 
 /** The settings file: %APPDATA%\Vivate on Windows, ~/.config/vivate on Linux. */

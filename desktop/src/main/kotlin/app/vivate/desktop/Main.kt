@@ -72,7 +72,7 @@ fun main() {
         LaunchedEffect(app.config.accent) { C.Accent = Color(app.config.accent.toInt()) }
         LaunchedEffect(app.fullscreen) { state.placement = if (app.fullscreen) WindowPlacement.Fullscreen else WindowPlacement.Floating }
         Window(
-            onCloseRequest = { Player.release(); exitApplication() },
+            onCloseRequest = { app.saveProgress(); Player.release(); exitApplication() },
             state = state,
             title = "Vivate",
             icon = remember { androidx.compose.ui.graphics.painter.BitmapPainter(org.jetbrains.skia.Image.makeFromEncoded(AppState::class.java.getResourceAsStream("/vivate.png")!!.readBytes()).toComposeImageBitmap()) },
@@ -108,6 +108,8 @@ private fun handleKey(app: AppState, e: KeyEvent): Boolean {
     fun toGuide() { app.fullscreen = false; app.guideFromVideo = true; app.screen = Screen.GUIDE }
     fun toList() { app.fullscreen = false; app.screen = Screen.LIVE }
     when {
+        // A film or episode: Left / Right skip back and ahead 10 s.
+        app.fullscreen && app.playingVod != null && (e.key == Key.DirectionLeft || e.key == Key.DirectionRight) -> Player.seekBy(if (e.key == Key.DirectionRight) 10_000 else -10_000)
         app.fullscreen && c.upDown == "GUIDE" && (e.key == Key.DirectionUp || e.key == Key.DirectionDown) -> toGuide()
         app.fullscreen && e.key == Key.DirectionLeft -> if (c.sideKeys == "LIST_GUIDE") toList() else toGuide()
         app.fullscreen && e.key == Key.DirectionRight -> if (c.sideKeys == "GUIDE_LIST") toList() else toGuide()

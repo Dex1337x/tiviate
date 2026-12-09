@@ -43,7 +43,16 @@ object Player {
 
     val available get() = component != null
 
-    fun play(url: String, userAgent: String?, referrer: String?, cfg: Config) {
+    /** Position and length in ms of what plays (films and episodes), null before it is known. */
+    fun position(): Pair<Long, Long>? {
+        val s = component?.mediaPlayer()?.status() ?: return null
+        val len = s.length()
+        return if (len > 0) s.time() to len else null
+    }
+
+    fun seekBy(ms: Long) { component?.mediaPlayer()?.controls()?.skipTime(ms) }
+
+    fun play(url: String, userAgent: String?, referrer: String?, cfg: Config, startMs: Long = 0) {
         val mp = component?.mediaPlayer() ?: return
         _state.value = PlayState(buffering = true)
         val options = buildList {
@@ -54,6 +63,7 @@ object Player {
             add(if (cfg.hardwareDecoding) ":avcodec-hw=any" else ":avcodec-hw=none")
             if (cfg.deinterlace) { add(":deinterlace=-1"); add(":deinterlace-mode=yadif") }
             add(":http-reconnect")
+            if (startMs > 0) add(":start-time=${startMs / 1000}")
         }
         mp.media().play(url, *options.toTypedArray())
     }
