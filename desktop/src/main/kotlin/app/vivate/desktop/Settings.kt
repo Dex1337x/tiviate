@@ -97,6 +97,7 @@ private fun <T> List<T>.after(v: T): T = this[(indexOf(v).coerceAtLeast(0) + 1) 
 @Composable
 private fun PlaylistsTab(app: AppState) {
     Heading("Playlists")
+    PhoneLinkBox(app)
     if (app.config.sources.isEmpty()) Caption("No playlists yet. Add one below, or restore a backup from the phone or TV in Backup.")
     app.config.sources.forEach { s ->
         val active = s.id == app.active?.id
@@ -434,5 +435,56 @@ private fun AddonsTab(app: AppState) {
     Button("Add", primary = true) {
         val l = link.trim()
         if (l.startsWith("http") || l.startsWith("stremio://")) { app.update { it.copy(addons = it.addons + l) }; link = "" }
+    }
+}
+
+/** Vivate: send a playlist, addon or VPN file from the phone (see [PhoneLink]). */
+@Composable
+private fun PhoneLinkBox(app: AppState) {
+    var link by remember { mutableStateOf<PhoneLink?>(null) }
+    var code by remember { mutableStateOf("") }
+    DisposableEffect(Unit) { onDispose { link?.stop() } }
+    LaunchedEffect(link) { while (link != null) { code = link?.code.orEmpty(); kotlinx.coroutines.delay(1_000) } }
+    val l = link
+    if (l == null) {
+        Button("Add from your phone…") {
+            link = PhoneLink { f ->
+                val name = f["name"].orEmpty().trim()
+                when (f["type"]) {
+                    "xtream" -> {
+                        val server = f["server"].orEmpty().trim()
+                        if (server.isBlank() || f["username"].isNullOrBlank() || f["password"].isNullOrBlank()) return@PhoneLink "Server, username and password are all required"
+                        app.addSource(Source(java.util.UUID.randomUUID().toString(), name.ifBlank { server.substringAfter("://").substringBefore(':') }, "xtream", server, f["username"]!!.trim(), f["password"]!!))
+                    }
+                    "m3u" -> {
+                        val url = f["url"].orEmpty().trim()
+                        if (!url.startsWith("http")) return@PhoneLink "Enter a link starting with http:// or https://"
+                        app.addSource(Source(java.util.UUID.randomUUID().toString(), name.ifBlank { url.substringAfter("://").substringBefore('/') }, "m3u", url))
+                    }
+                    "addon" -> {
+                        val a = f["addon"].orEmpty().trim()
+                        if (!a.startsWith("http") && !a.startsWith("stremio://")) return@PhoneLink "Enter the addon's manifest.json link"
+                        app.update { it.copy(addons = it.addons + a) }
+                    }
+                    "wireguard" -> {
+                        val text = f["config"].orEmpty()
+                        Vpn.check(text)?.let { return@PhoneLink it }
+                        val p = VpnProfile("wg" + System.currentTimeMillis().toString(36), name.ifBlank { f["provider"].orEmpty().ifBlank { "WireGuard" } }, f["provider"].orEmpty().ifBlank { "Other WireGuard" }, text)
+                        app.update { it.copy(vpnProfiles = it.vpnProfiles + p, vpnActive = p.id) }
+                    }
+                    else -> return@PhoneLink "Nothing to add"
+                }
+                app.say("Added from your phone")
+                null
+            }.also { if (!it.start()) app.say("Couldn't open the phone link (ports 8765-8775 busy)") }
+        }
+    } else {
+        Column(Modifier.fillMaxWidth().background(C.Surface, C.shape).padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("On your phone (same Wi-Fi) open:", style = TextStyle(color = C.TextSecondary, fontSize = 14.sp))
+            Text(l.address() ?: "This PC isn't on a network", style = TextStyle(color = C.Accent, fontSize = 20.sp, fontWeight = FontWeight.Bold))
+            Text("Code: $code", style = TextStyle(color = C.Text, fontSize = 24.sp, fontWeight = FontWeight.Bold))
+            Caption("Send a playlist login or link, an addon or a WireGuard VPN file. Your firewall may ask to allow Vivate on private networks.")
+            Button("Close") { l.stop(); link = null }
+        }
     }
 }
