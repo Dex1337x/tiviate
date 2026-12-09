@@ -5,6 +5,11 @@ package app.vivate.desktop
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -147,7 +152,14 @@ fun VodScreen(app: AppState, series: Boolean) {
                 val key = app.vodKey(v)
                 var menu by remember(key) { mutableStateOf(false) }
                 androidx.compose.foundation.ContextMenuArea(items = { vodMenu(app, v) { open = v } }) {
-                Column(Modifier.clip(C.small).combinedClickable(onLongClick = { menu = true }) { open = v }) {
+                var focused by remember(key) { mutableStateOf(false) }
+                Column(
+                    Modifier.clip(C.small).onFocusChanged { focused = it.isFocused }
+                        .border(3.dp, if (focused) C.Accent else Color.Transparent, C.small)
+                        // A controller's Y / the keyboard's Menu key: the poster's menu.
+                        .onPreviewKeyEvent { e -> (e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown && e.key == androidx.compose.ui.input.key.Key.Menu).also { if (it) menu = true } }
+                        .combinedClickable(onLongClick = { menu = true }) { open = v },
+                ) {
                     androidx.compose.material3.DropdownMenu(menu, { menu = false }) {
                         vodMenu(app, v) { open = v }.forEach { item ->
                             androidx.compose.material3.DropdownMenuItem({ Text(item.label) }, { menu = false; item.onClick() })

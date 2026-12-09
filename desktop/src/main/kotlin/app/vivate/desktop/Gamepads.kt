@@ -23,7 +23,7 @@ object Gamepads {
 
     private val keyFor = mapOf(
         Pad.UP to KeyEvent.VK_UP, Pad.DOWN to KeyEvent.VK_DOWN, Pad.LEFT to KeyEvent.VK_LEFT, Pad.RIGHT to KeyEvent.VK_RIGHT,
-        Pad.A to KeyEvent.VK_ENTER, Pad.B to KeyEvent.VK_ESCAPE, Pad.X to KeyEvent.VK_I, Pad.Y to KeyEvent.VK_F,
+        Pad.A to KeyEvent.VK_ENTER, Pad.B to KeyEvent.VK_ESCAPE, Pad.X to KeyEvent.VK_CONTEXT_MENU, Pad.Y to KeyEvent.VK_F,
         Pad.LB to KeyEvent.VK_PAGE_DOWN, Pad.RB to KeyEvent.VK_PAGE_UP, Pad.LT to KeyEvent.VK_MINUS, Pad.RT to KeyEvent.VK_EQUALS,
         Pad.BACK to KeyEvent.VK_BACK_SPACE, Pad.START to KeyEvent.VK_SPACE,
     )

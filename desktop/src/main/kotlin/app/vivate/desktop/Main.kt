@@ -78,6 +78,8 @@ fun main() {
             icon = remember { androidx.compose.ui.graphics.painter.BitmapPainter(org.jetbrains.skia.Image.makeFromEncoded(AppState::class.java.getResourceAsStream("/vivate.png")!!.readBytes()).toComposeImageBitmap()) },
             onPreviewKeyEvent = { e -> handleKey(app, e) },
         ) {
+            val focus = androidx.compose.ui.platform.LocalFocusManager.current
+            moveFocus = { d -> focus.moveFocus(d) }
             if (app.showSettings) SettingsWindow(app)
             Box(Modifier.fillMaxSize().background(C.Background)) {
                 if (app.fullscreen) FullscreenVideo(app) else Home(app)
@@ -92,6 +94,8 @@ fun main() {
 }
 
 private var typing = false
+/** Vivate: arrows (and a controller's D-pad) move between posters and menu rows outside Live TV. */
+private var moveFocus: ((androidx.compose.ui.focus.FocusDirection) -> Boolean)? = null
 
 /** Remote-style keys: arrows move or zap, Enter plays (again: fullscreen), F fullscreen, Esc back, digits pick a number. */
 private fun handleKey(app: AppState, e: KeyEvent): Boolean {
@@ -109,6 +113,7 @@ private fun handleKey(app: AppState, e: KeyEvent): Boolean {
         app.fullscreen && e.key == Key.DirectionRight -> if (c.sideKeys == "GUIDE_LIST") toList() else toGuide()
         e.key == Key.DirectionUp && live -> if (app.fullscreen) app.zap(false) else app.move(-1)
         e.key == Key.DirectionDown && live -> if (app.fullscreen) app.zap(true) else app.move(1)
+        !live && !typing && e.key in arrows -> return moveFocus?.invoke(arrows.getValue(e.key)) ?: false
         e.key == Key.Escape && app.screen == Screen.GUIDE && app.guideFromVideo && c.guideBackToChannel -> { app.guideFromVideo = false; app.screen = Screen.LIVE; app.fullscreen = true }
         e.key == Key.PageUp || e.key == Key.ChannelUp -> app.zap(false)
         e.key == Key.PageDown || e.key == Key.ChannelDown -> app.zap(true)
@@ -117,7 +122,7 @@ private fun handleKey(app: AppState, e: KeyEvent): Boolean {
         e.key == Key.Escape -> if (app.fullscreen) app.fullscreen = false else if (typing) app.search = "" else return false
         e.key == Key.Backspace && !typing -> app.previous()
         e.key == Key.Spacebar && !typing -> Player.togglePause()
-        e.key == Key.I && !typing -> app.banner = System.currentTimeMillis()
+        (e.key == Key.I || (e.key == Key.Menu && live)) && !typing -> app.banner = System.currentTimeMillis()
         e.key == Key.M && !typing -> Player.toggleMute()
         ch in '0'..'9' && !typing -> app.digit(ch)
         (ch == '+' || ch == '=') && !typing -> volume(app, +10)
@@ -452,3 +457,8 @@ private fun UpdateBar(modifier: Modifier) {
         }
     }
 }
+
+private val arrows = mapOf(
+    Key.DirectionUp to androidx.compose.ui.focus.FocusDirection.Up, Key.DirectionDown to androidx.compose.ui.focus.FocusDirection.Down,
+    Key.DirectionLeft to androidx.compose.ui.focus.FocusDirection.Left, Key.DirectionRight to androidx.compose.ui.focus.FocusDirection.Right,
+)
