@@ -310,7 +310,14 @@ fun AppRoot() {
             }
             // Tiviate closed with a crash last time: offer to send the report, once (an imd-tv idea, 0.7.4).
             val appContext = androidx.compose.ui.platform.LocalContext.current
-            var crashOffer by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(app.tiviate.data.Logs.lastCrash(appContext.filesDir) != null) }
+            // Vivate: offered once per crash (a dialog that can't be answered mustn't come back at every start).
+            var crashOffer by androidx.compose.runtime.saveable.rememberSaveable {
+                val crash = app.tiviate.data.Logs.lastCrash(appContext.filesDir)
+                val prefs = appContext.getSharedPreferences("vivate_prompts", android.content.Context.MODE_PRIVATE)
+                val id = crash?.hashCode()?.toString()
+                mutableStateOf(id != null && prefs.getString("crash_offered", null) != id).also { if (id != null) prefs.edit().putString("crash_offered", id).apply() }
+            }
+            if (crashOffer) androidx.activity.compose.BackHandler { crashOffer = false; app.tiviate.data.Logs.forgetCrash(appContext.filesDir) }
             // "Send crash and problem reports automatically" (Settings → About): no question, the report goes by itself.
             LaunchedEffect(Unit) {
                 if (crashOffer && app.tiviate.data.Reports.available && graph.settings.settings.first().autoCrashReports) {
@@ -337,7 +344,13 @@ fun AppRoot() {
             Box(
                 Modifier.fillMaxSize().then(if (opaque) Modifier.background(Tokens.Background) else Modifier).graphicsLayer { alpha = fade.value }
                     // While the update dialog is open the screen behind it gets no focus and no keys.
-                    .onPreviewKeyEvent { dialogOpen }
+                    // Vivate: Back is never swallowed (it closes the dialog), and a key that finds the focus behind an
+                    // open dialog sends it to the dialog: the crash offer could be left with the focus on the guide
+                    // behind it, every key lost, and back at every start (a viewer had to reinstall).
+                    .onPreviewKeyEvent { e ->
+                        if (!dialogOpen || e.key == androidx.compose.ui.input.key.Key.Back) false
+                        else { app.tiviate.ui.player.DialogFocus.pull(); true }
+                    }
                     .focusProperties { onEnter = { if (dialogOpen) cancelFocusChange() } }
                     .focusRequester(screensFocus)
                     .focusGroup()

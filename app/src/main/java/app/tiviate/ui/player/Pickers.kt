@@ -36,6 +36,13 @@ import app.tiviate.ui.theme.Tokens
 import kotlinx.coroutines.delay
 import app.tiviate.ui.t
 
+/** Vivate: lets the app pull the focus into the open dialog when a key press finds it behind (see AppRoot). */
+object DialogFocus {
+    @Volatile private var target: FocusRequester? = null
+    fun set(r: FocusRequester?) { target = r }
+    fun pull() { runCatching { target?.requestFocus() } }
+}
+
 data class Choice(val label: String, val selected: Boolean, val onClick: () -> Unit)
 
 /** An on/off row under the choices, e.g. "Use this language for all channels". */
@@ -55,6 +62,7 @@ fun ChoiceDialog(
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     // Focus once the choices are there (multi-view's channels load after the list opens, GitHub #38; an "Empty" row
     // can be there before them), with the ticked row scrolled into the list first: a row far down isn't composed.
+    androidx.compose.runtime.DisposableEffect(first) { DialogFocus.set(first); onDispose { DialogFocus.set(null) } }
     LaunchedEffect(choices.size, start) {
         // Nothing to choose: the switch takes the remote, not the screen behind the dialog (Reddit, 5 Dec 2026).
         if (choices.isEmpty()) { if (toggle != null) focusSoon(first); return@LaunchedEffect }
