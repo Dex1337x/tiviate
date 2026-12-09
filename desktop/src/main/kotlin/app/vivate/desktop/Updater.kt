@@ -12,7 +12,11 @@ import java.io.File
  */
 object Updater {
     private const val REPO = "Dex1337x/tiviate"
-    data class Update(val version: String, val url: String, val name: String)
+    /** [sha256]: GitHub's digest of the file (lower-case hex), when the release has one. */
+    data class Update(val version: String, val url: String, val name: String, val sha256: String? = null)
+
+    /** Only files from this repository's releases are downloaded. */
+    private val RELEASE_PREFIX = "https://github.com/$REPO/releases/download/"
 
     val current: String = System.getProperty("jpackage.app-version") ?: "0"
     private val windows = System.getProperty("os.name").lowercase().contains("win")
@@ -38,7 +42,12 @@ object Updater {
                             rpm -> name.endsWith(".rpm")
                             else -> name.endsWith(".deb")
                         }
-                        if (fits) return@runCatching Update(version, a["browser_download_url"] as String, name)
+                        val url = a["browser_download_url"] as? String ?: continue
+                        // A name with a path in it, or a link elsewhere, is never downloaded.
+                        if (fits && url.startsWith(RELEASE_PREFIX) && name.matches(Regex("[A-Za-z0-9._-]+"))) {
+                            val digest = (a["digest"] as? String)?.takeIf { it.startsWith("sha256:") }?.removePrefix("sha256:")?.lowercase()
+                            return@runCatching Update(version, url, name, digest)
+                        }
                     }
                     return@runCatching null
                 }
@@ -60,7 +69,13 @@ object Updater {
     /** Downloads [u] (reporting 0..100) and starts installing it; returns an error message, or null when it started. */
     suspend fun install(u: Update, progress: (Int) -> Unit): String? = withContext(Dispatchers.IO) {
         runCatching {
-            val file = File(System.getProperty("java.io.tmpdir"), u.name)
+            // A folder only this user can open (a fixed name in the shared temp folder could be swapped by another
+            // user before the installer opens it).
+            check(u.url.startsWith(RELEASE_PREFIX) && u.name.matches(Regex("[A-Za-z0-9._-]+"))) { "Not a Vivate release file" }
+            val dir = java.nio.file.Files.createTempDirectory("vivate-update").toFile()
+            runCatching { dir.setReadable(false, false); dir.setReadable(true, true); dir.setWritable(false, false); dir.setWritable(true, true); dir.setExecutable(false, false); dir.setExecutable(true, true) }
+            val file = File(dir, u.name)
+            val sha = java.security.MessageDigest.getInstance("SHA-256")
             Loader.http.newCall(Request.Builder().url(u.url).header("User-Agent", Loader.UA).build()).execute().use { r ->
                 check(r.isSuccessful) { "Download failed (HTTP ${r.code})" }
                 val total = r.body.contentLength().coerceAtLeast(1)
@@ -72,11 +87,16 @@ object Updater {
                             val n = input.read(buf)
                             if (n < 0) break
                             out.write(buf, 0, n)
+                            sha.update(buf, 0, n)
                             done += n
                             progress((done * 100 / total).toInt())
                         }
                     }
                 }
+            }
+            u.sha256?.let { want ->
+                val got = sha.digest().joinToString("") { "%02x".format(it) }
+                if (got != want) { file.delete(); error("The download doesn't match the release (checksum). Try again later.") }
             }
             if (windows) {
                 ProcessBuilder(file.absolutePath).start()

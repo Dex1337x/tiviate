@@ -21,7 +21,9 @@ import kotlin.concurrent.thread
  * "Easier with your phone": while a screen shows it, the TV serves a small page on the home network. The phone
  * opens it (QR code or address), and with the 4-digit code shown on the TV sends a playlist (login, link or M3U
  * file) or API keys, or (ORGANISE) organises the channels through [onAsk], whose answer goes back as JSON.
- * Only the right code is accepted; after [MAX_WRONG] wrong ones the TV shows a new code.
+ * Only the right code is accepted; after [MAX_WRONG] wrong ones the TV shows a new code and stops listening to codes
+ * for a while that doubles each time (Vivate: a new code alone let a device on the network keep guessing, and a
+ * backup holds every login). Requests sent from another web site (Origin isn't this page) are refused.
  */
 class PhoneLink(
     private val form: Form,
@@ -38,6 +40,11 @@ class PhoneLink(
         private set
     @Volatile private var server: ServerSocket? = null
     private val wrong = AtomicInteger()
+    /** Vivate: codes are refused until then (ms), after [MAX_WRONG] wrong ones; [lockouts] doubles the wait. */
+    @Volatile private var lockedUntil = 0L
+    private val lockouts = AtomicInteger()
+    /** Vivate: at most this many phones talking to the TV at once (each request can carry a big file). */
+    private val slots = java.util.concurrent.Semaphore(MAX_CONNECTIONS)
 
     /** Starts listening (first free port of 8765–8775); false when none is free. */
     fun start(): Boolean {
@@ -48,7 +55,8 @@ class PhoneLink(
         thread(name = "phone-link", isDaemon = true) {
             while (!ss.isClosed) {
                 val socket = runCatching { ss.accept() }.getOrNull() ?: break
-                thread(isDaemon = true) { runCatching { socket.use { handle(it) } } }
+                if (!slots.tryAcquire()) { runCatching { socket.close() }; continue }
+                thread(isDaemon = true) { try { runCatching { socket.use { handle(it) } } } finally { slots.release() } }
             }
         }
         return true
@@ -75,16 +83,29 @@ class PhoneLink(
         val method = request.getOrNull(0).orEmpty()
         val path = request.getOrNull(1).orEmpty().substringBefore('?')
         var length = 0
+        var origin: String? = null
+        var host: String? = null
         while (true) {
             val line = readLine(input) ?: return
             if (line.isEmpty()) break
             val colon = line.indexOf(':')
-            if (colon > 0 && line.substring(0, colon).trim().equals("Content-Length", ignoreCase = true)) length = line.substring(colon + 1).trim().toIntOrNull() ?: 0
+            if (colon <= 0) continue
+            val name = line.substring(0, colon).trim()
+            val value = line.substring(colon + 1).trim()
+            when {
+                name.equals("Content-Length", ignoreCase = true) -> length = value.toIntOrNull() ?: 0
+                name.equals("Origin", ignoreCase = true) -> origin = value
+                name.equals("Host", ignoreCase = true) -> host = value
+            }
         }
+        // Vivate: a page on another site can't post here from the viewer's own browser (its Origin isn't this TV's
+        // page). The phone's page sends its own Origin, or none.
+        if (method == "POST" && origin != null && origin != "http://$host") return respond(out, 403, JSON, """{"ok":false}""")
         when {
             method == "GET" && path == "/" -> respond(out, 200, "text/html; charset=utf-8", when (form) { Form.ORGANISE -> organiserPage(); Form.EXPORT -> exportPage(); else -> page() })
             method == "POST" && (path == "/send" || (path == "/api" && onAsk != null)) -> {
                 if (length !in 0..MAX_BODY) return respond(out, 413, JSON, """{"ok":false}""")
+                if (System.currentTimeMillis() < lockedUntil) return respond(out, 429, JSON, """{"ok":false,"wait":true}""")
                 val body = ByteArray(length)
                 var read = 0
                 while (read < length) {
@@ -94,10 +115,17 @@ class PhoneLink(
                 }
                 val fields = parseForm(String(body, 0, read, Charsets.UTF_8))
                 if (!MessageDigest.isEqual(fields["code"].orEmpty().trim().toByteArray(), code.value.toByteArray())) {
-                    if (wrong.incrementAndGet() >= MAX_WRONG) { wrong.set(0); _code.value = newCode() }
+                    if (wrong.incrementAndGet() >= MAX_WRONG) {
+                        wrong.set(0)
+                        _code.value = newCode()
+                        val n = lockouts.incrementAndGet().coerceAtMost(6)
+                        lockedUntil = System.currentTimeMillis() + (LOCK_MS shl (n - 1)).coerceAtMost(MAX_LOCK_MS)
+                        EventLog.note("Phone link", "$MAX_WRONG wrong codes: new code, codes refused for a while")
+                    }
                     return respond(out, 403, JSON, """{"ok":false}""")
                 }
                 wrong.set(0)
+                lockouts.set(0)
                 if (path == "/api") {
                     val answer = runCatching { onAsk!!.invoke(fields - "code") }.getOrElse { """{"error":"failed"}""" }
                     return respond(out, 200, JSON, answer)
@@ -122,7 +150,7 @@ class PhoneLink(
 
     private fun respond(out: OutputStream, status: Int, type: String, body: String) {
         val bytes = body.toByteArray(Charsets.UTF_8)
-        val reason = when (status) { 200 -> "OK"; 403 -> "Forbidden"; 404 -> "Not Found"; else -> "Error" }
+        val reason = when (status) { 200 -> "OK"; 403 -> "Forbidden"; 404 -> "Not Found"; 429 -> "Too Many Requests"; else -> "Error" }
         out.write("HTTP/1.1 $status $reason\r\nContent-Type: $type\r\nContent-Length: ${bytes.size}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n".toByteArray())
         out.write(bytes)
         out.flush()
@@ -230,7 +258,7 @@ $('f').addEventListener('submit', async e => {
   status.textContent = ${js(t("Sending…"))};
   try {
     const r = await fetch('/send', { method: 'POST', body: data });
-    status.textContent = r.ok ? ${js(t("Sent. Look at your TV."))} : r.status === 403 ? ${js(t("Wrong code. Check the code on the TV."))} : ${js(t("The TV couldn't take it. Try again."))};
+    status.textContent = r.ok ? ${js(t("Sent. Look at your TV."))} : r.status === 403 ? ${js(t("Wrong code. Check the code on the TV."))} : r.status === 429 ? ${js(t("Too many wrong codes. Wait a minute, then type the new code shown on the TV."))} : ${js(t("The TV couldn't take it. Try again."))};
   } catch (x) { status.textContent = ${js(t("Couldn't reach the TV. Is the phone on the same Wi-Fi?"))}; }
 });
 </script></body></html>"""
@@ -266,6 +294,7 @@ el('go').onclick = async () => {
   try {
     const r = await fetch('/api', { method: 'POST', body: new URLSearchParams({ code, action: 'backup' }) });
     if (r.status === 403) { el('status').textContent = 'Wrong code. Check the code on the TV.'; return; }
+    if (r.status === 429) { el('status').textContent = 'Too many wrong codes. Wait a minute, then type the new code shown on the TV.'; return; }
     const text = await r.text();
     const day = new Date().toISOString().slice(0, 10);
     const a = document.createElement('a');
@@ -325,6 +354,7 @@ const say = s => $('status').textContent = s;
 async function api(action, extra) {
   const r = await fetch('/api', { method: 'POST', body: new URLSearchParams(Object.assign({ code, action }, extra || {})) });
   if (r.status === 403) { $('app').classList.add('hide'); $('login').classList.remove('hide'); say(${js(t("Wrong code. Check the code on the TV."))}); throw 0; }
+  if (r.status === 429) { $('app').classList.add('hide'); $('login').classList.remove('hide'); say(${js(t("Too many wrong codes. Wait a minute, then type the new code shown on the TV."))}); throw 0; }
   return r.json();
 }
 function button(label, onClick) { const b = document.createElement('button'); b.textContent = label; b.onclick = onClick; return b; }
@@ -531,6 +561,10 @@ if (code) open();
         /** Big enough for an M3U with tens of thousands of channels. */
         private const val MAX_BODY = 40 * 1024 * 1024
         private const val MAX_WRONG = 5
+        /** The first wait after [MAX_WRONG] wrong codes; it doubles each time, up to [MAX_LOCK_MS]. */
+        private const val LOCK_MS = 30_000L
+        private const val MAX_LOCK_MS = 15 * 60_000L
+        private const val MAX_CONNECTIONS = 8
 
         fun parseForm(body: String): Map<String, String> = body.split('&').filter { it.isNotEmpty() }.associate { pair ->
             val i = pair.indexOf('=')

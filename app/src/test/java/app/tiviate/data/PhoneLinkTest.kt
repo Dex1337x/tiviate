@@ -66,6 +66,27 @@ class PhoneLinkTest {
         assertNotEquals(first, link.code.value)
     }
 
+    /** Vivate: a new code alone let a device on the network keep guessing; now the TV stops listening a while. */
+    @Test
+    fun afterFiveWrongCodesEvenTheRightOneWaits() {
+        assertTrue(link.start())
+        val first = link.code.value
+        repeat(5) { send("code" to (if (first == "9999") "8888" else "9999")) }
+        assertEquals(429, send("code" to link.code.value, "type" to "xtream"))
+        assertTrue(received.isEmpty())
+    }
+
+    /** Vivate: a page on another web site can't post to the TV from the viewer's browser. */
+    @Test
+    fun postsFromAnotherSiteAreRefused() {
+        assertTrue(link.start())
+        val body = FormBody.Builder().add("code", link.code.value).add("type", "xtream").build()
+        val req = Request.Builder().url(base() + "/send").header("Origin", "https://evil.example").post(body).build()
+        assertEquals(403, http.newCall(req).execute().use { it.code })
+        val own = Request.Builder().url(base() + "/send").header("Origin", base()).post(body).build()
+        assertEquals(200, http.newCall(own).execute().use { it.code })
+    }
+
     @Test
     fun formsAreDecoded() {
         assertEquals(mapOf("a" to "x y", "b" to "é&=", "c" to ""), PhoneLink.parseForm("a=x+y&b=%C3%A9%26%3D&c="))
