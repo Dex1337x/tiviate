@@ -78,7 +78,7 @@ fun main() {
         LaunchedEffect(app.config.accent) { C.Accent = Color(app.config.accent.toInt()) }
         LaunchedEffect(app.fullscreen) { state.placement = if (app.fullscreen) WindowPlacement.Fullscreen else WindowPlacement.Floating }
         Window(
-            onCloseRequest = { app.saveProgress(); Recorder.stopAll(); Player.release(); exitApplication() },
+            onCloseRequest = { app.saveProgress(); Recorder.stopAll(); MultiView.stopAll(); Player.release(); exitApplication() },
             state = state,
             title = "Vivate",
             icon = remember { androidx.compose.ui.graphics.painter.BitmapPainter(org.jetbrains.skia.Image.makeFromEncoded(AppState::class.java.getResourceAsStream("/vivate.png")!!.readBytes()).toComposeImageBitmap()) },
@@ -206,6 +206,7 @@ private fun Home(app: AppState) {
                 }
                 Screen.MOVIES -> VodScreen(app, series = false)
                 Screen.SERIES -> VodScreen(app, series = true)
+                Screen.MULTI -> MultiViewScreen(app)
             }
         }
     }
@@ -246,6 +247,7 @@ private fun SideRail(app: AppState, modifier: Modifier) {
         Spacer(Modifier.height(10.dp))
         RailRow(Icons.Rounded.LiveTv, "Live TV", null, app.screen == Screen.LIVE) { app.screen = Screen.LIVE }
         RailRow(Icons.Rounded.CalendarMonth, "TV guide", null, app.screen == Screen.GUIDE) { app.screen = Screen.GUIDE }
+        RailRow(Icons.Rounded.GridView, "Multi-view", MultiView.channels.size.takeIf { it > 0 }, app.screen == Screen.MULTI) { app.screen = Screen.MULTI }
         if (app.movies.isNotEmpty()) RailRow(Icons.Rounded.Movie, "Movies", app.movies.size, app.screen == Screen.MOVIES) { app.screen = Screen.MOVIES; vodGroup = null }
         if (app.series.isNotEmpty()) RailRow(Icons.Rounded.Tv, "Series", app.series.size, app.screen == Screen.SERIES) { app.screen = Screen.SERIES; vodGroup = null }
         Box(Modifier.padding(horizontal = 18.dp, vertical = 8.dp).fillMaxWidth().height(1.dp).background(C.Raised))
@@ -451,10 +453,17 @@ private fun SearchBox(app: AppState) {
 @Composable
 private fun ChannelRow(app: AppState, c: Channel, index: Int, selected: Boolean, playing: Boolean, now: Long) {
     val p = remember(c.key, now, app.guide) { app.nowNext(c, now).first }
+    androidx.compose.foundation.ContextMenuArea(items = {
+        listOf(
+            androidx.compose.foundation.ContextMenuItem("Add to multi-view") { app.say(if (MultiView.add(c)) "In multi-view (${MultiView.channels.size} of 4)" else "Multi-view is full (4)") },
+            androidx.compose.foundation.ContextMenuItem("Record now (1 hour or to the end of the programme)") { app.record(c, app.nowNext(c, System.currentTimeMillis()).first) },
+        )
+    }) {
     Row(
         Modifier.fillMaxWidth().height(if (app.config.bigLogos) 72.dp else 62.dp).clip(C.small)
             .background(if (selected) C.Selected else C.Surface)
-            .clickable { app.selected = index; app.activate() }.padding(horizontal = 12.dp),
+            .clickable { app.selected = index; app.activate() }.padding(horizontal = 12.dp)
+            .then(Modifier),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (app.config.showNumbers) Text("${app.numberOf(c, index)}", Modifier.width(56.dp), style = TextStyle(color = if (playing) C.Accent else C.TextSecondary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold))
@@ -474,6 +483,7 @@ private fun ChannelRow(app: AppState, c: Channel, index: Int, selected: Boolean,
             tint = if (fav) Color(0xFFFFC23D) else C.TextSecondary,
             modifier = Modifier.padding(start = 8.dp).size(22.dp).clickable { app.toggleFavorite(c) },
         )
+    }
     }
 }
 
