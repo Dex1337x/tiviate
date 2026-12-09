@@ -180,6 +180,29 @@ object PiaVpn {
         }
     } } finally { startPending.value = false }
 
+    /** Vivate: connects the VPN picked in Settings → VPN (PIA, or a saved WireGuard config; see [VpnProfiles]). */
+    suspend fun connectActive(context: Context, http: OkHttpClient): Boolean {
+        val profile = VpnProfiles.active(context)
+        return if (profile.provider == VpnProfiles.Provider.PIA) connect(context, http) else connectWireGuard(context, profile)
+    }
+
+    /** Vivate: a provider's own WireGuard config (Surfshark, Proton, Mullvad…), for this app only like PIA. */
+    private suspend fun connectWireGuard(context: Context, profile: VpnProfiles.Profile): Boolean = try { lock.withLock {
+        withContext(Dispatchers.IO) {
+            val app = context.applicationContext
+            notificationContext = app
+            if (permissionIntent(app) != null) return@withContext fail("Allow the VPN on the TV first (Settings → VPN → Connect).")
+            publish(Status(State.CONNECTING))
+            runCatching {
+                val be = backend ?: GoBackend(app).also { backend = it }
+                runCatching { be.setState(tunnel, Tunnel.State.DOWN, null) }
+                be.setState(tunnel, Tunnel.State.UP, VpnProfiles.forThisApp(profile.config, app.packageName))
+                publish(Status(State.ON, profile.name))
+                true
+            }.getOrElse { e -> fail(e.message ?: e.javaClass.simpleName) }
+        }
+    } } finally { startPending.value = false }
+
     suspend fun disconnect() = lock.withLock {
         withContext(Dispatchers.IO) {
             runCatching { backend?.setState(tunnel, Tunnel.State.DOWN, null) }

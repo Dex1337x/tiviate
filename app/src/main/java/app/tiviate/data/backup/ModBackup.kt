@@ -15,6 +15,8 @@ object ModBackup {
         return JSONObject()
             .put("vpn", JSONObject().put("user", vpn.user).put("pass", vpn.pass).put("region", vpn.region).put("auto", vpn.autoConnect))
             // Vivate: the addons (with their saved manifests and any configured links), P2P, and the players per kind.
+            // Vivate: the saved WireGuard VPNs (Surfshark, Proton…) and which VPN is in use.
+            .put("vpnProfiles", app.tiviate.vpn.VpnProfiles.export(context))
             .put("addons", app.tiviate.data.addons.Addons.export(context))
             .put("players", JSONObject().apply {
                 val e = context.getSharedPreferences("player_engine_memory", Context.MODE_PRIVATE)
@@ -34,6 +36,7 @@ object ModBackup {
             // Vivate: a new setup may ask for the VPN permission again (see AppRoot).
             context.getSharedPreferences("vivate_prompts", Context.MODE_PRIVATE).edit().remove("vpn_permission_refused").apply()
         }
+        mod.optJSONObject("vpnProfiles")?.let { app.tiviate.vpn.VpnProfiles.import(context, it) }
         mod.optJSONObject("addons")?.let { app.tiviate.data.addons.Addons.import(context, it) }
         mod.optJSONObject("players")?.let { pl ->
             val e = context.getSharedPreferences("player_engine_memory", Context.MODE_PRIVATE).edit()

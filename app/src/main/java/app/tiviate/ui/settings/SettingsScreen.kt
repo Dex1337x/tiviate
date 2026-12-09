@@ -1434,12 +1434,23 @@ private fun PlayerSection() {
         }
     }
 }
-/** Vivate: Private Internet Access for this app only (see [app.tiviate.vpn.PiaVpn]). */
+/**
+ * Vivate: a VPN for this app only: Private Internet Access (login), or a saved WireGuard config from another
+ * provider (Surfshark, Proton, Mullvad…), with a selector between them (see [app.tiviate.vpn.VpnProfiles]).
+ */
 @Composable
 private fun VpnSection() {
     val graph = LocalGraph.current
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember { app.tiviate.vpn.PiaVpn.prefs(context) }
+    val profilesApi = app.tiviate.vpn.VpnProfiles
+    var profiles by remember { mutableStateOf(profilesApi.all(context)) }
+    var activeId by remember { mutableStateOf(profilesApi.active(context).id) }
+    val active = profiles.firstOrNull { it.id == activeId } ?: profiles.first()
+    // null = no VPN menu; "profiles" = the saved VPNs; "providers" = which provider to add; "add:SURFSHARK" = adding one.
+    var vpnMenu by remember { mutableStateOf<String?>(null) }
+    var addName by remember { mutableStateOf("") }
+    var addError by remember { mutableStateOf<String?>(null)}
     var user by remember { mutableStateOf(prefs.user) }
     var pass by remember { mutableStateOf(prefs.pass) }
     var region by remember { mutableStateOf(prefs.region) }
@@ -1454,6 +1465,76 @@ private fun VpnSection() {
     // Ping every region when the picker opens, so the nearest countries come first.
     LaunchedEffect(picker != null, regions.size) {
         if (picker != null && regions.isNotEmpty()) pings = runCatching { app.tiviate.vpn.PiaVpn.pings(regions) }.getOrDefault(emptyMap())
+    }
+    // Switching VPN while connected reconnects with the new one.
+    val useProfile: (String) -> Unit = { id ->
+        profilesApi.setActive(context, id)
+        activeId = id
+        vpnMenu = null
+        val st = app.tiviate.vpn.PiaVpn.status.value.state
+        if (st == app.tiviate.vpn.PiaVpn.State.ON || st == app.tiviate.vpn.PiaVpn.State.CONNECTING) {
+            graph.appScope.launch { app.tiviate.vpn.PiaVpn.connectActive(context, graph.http) }
+        }
+    }
+    val addFrom: (app.tiviate.vpn.VpnProfiles.Provider, String?) -> Unit = { provider, text ->
+        if (text.isNullOrBlank()) addError = "Nothing to add: the file or clipboard was empty."
+        else profilesApi.add(context, provider, addName, text).fold(
+            onSuccess = { id -> profiles = profilesApi.all(context); addError = null; addName = ""; useProfile(id) },
+            onFailure = { addError = it.message },
+        )
+    }
+    val pickConf = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        val provider = vpnMenu?.removePrefix("add:")?.let { n -> runCatching { app.tiviate.vpn.VpnProfiles.Provider.valueOf(n) }.getOrNull() }
+        if (uri != null && provider != null) {
+            // A .conf is a few hundred bytes; anything huge isn't one.
+            val text = runCatching { context.contentResolver.openInputStream(uri)?.use { String(it.readNBytesCompat(256 * 1024), Charsets.UTF_8) } }.getOrNull()
+            addFrom(provider, text)
+        }
+    }
+    when (val menu = vpnMenu) {
+        "profiles" -> {
+            androidx.activity.compose.BackHandler { vpnMenu = null }
+            app.tiviate.ui.player.ChoiceDialog(
+                "VPN",
+                profiles.map { pr -> app.tiviate.ui.player.Choice(pr.name, pr.id == activeId) { useProfile(pr.id) } } +
+                    app.tiviate.ui.player.Choice("+ Add a VPN (Surfshark, Proton, Mullvad…)", false) { vpnMenu = "providers" },
+                tag = "vpn_profiles", onDismiss = { vpnMenu = null },
+                message = "Only Vivate's traffic goes through the VPN you pick.",
+            )
+            return
+        }
+        "providers" -> {
+            androidx.activity.compose.BackHandler { vpnMenu = "profiles" }
+            app.tiviate.ui.player.ChoiceDialog(
+                "Add a VPN",
+                app.tiviate.vpn.VpnProfiles.Provider.entries.filter { it != app.tiviate.vpn.VpnProfiles.Provider.PIA }
+                    .map { pv -> app.tiviate.ui.player.Choice(pv.label, false) { addName = ""; addError = null; vpnMenu = "add:" + pv.name } },
+                tag = "vpn_providers", onDismiss = { vpnMenu = "profiles" },
+                message = "Uses a WireGuard file (.conf) from the provider's web site.",
+            )
+            return
+        }
+        null -> Unit
+        else -> {
+            val provider = runCatching { app.tiviate.vpn.VpnProfiles.Provider.valueOf(menu.removePrefix("add:")) }.getOrDefault(app.tiviate.vpn.VpnProfiles.Provider.OTHER)
+            androidx.activity.compose.BackHandler { vpnMenu = "providers" }
+            SectionColumn {
+                Heading("Add " + provider.label)
+                Caption(provider.help)
+                TvTextField("Name (optional)", addName, { addName = it }, tag = "vpn_add_name", hint = provider.label + " · London")
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    ActionButton("Choose the .conf file", { pickConf.launch(arrayOf("*/*")) }, primary = true, tag = "vpn_add_file")
+                    ActionButton("Paste from clipboard", {
+                        val cm = context.getSystemService(android.content.ClipboardManager::class.java)
+                        addFrom(provider, cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString())
+                    }, tag = "vpn_add_paste")
+                    ActionButton("Cancel", { vpnMenu = "profiles" }, tag = "vpn_add_cancel")
+                }
+                addError?.let { Text(it, style = TextStyle(color = Tokens.Danger, fontSize = Tokens.BodySize), modifier = Modifier.testTag("vpn_add_error")) }
+                Caption("On a TV the easiest way is your phone: Settings → Playlists → Organise from your phone → VPN → Add a WireGuard file.")
+            }
+            return
+        }
     }
     picker?.let { country ->
         val vpn = app.tiviate.vpn.PiaVpn
@@ -1485,7 +1566,7 @@ private fun VpnSection() {
         }
         return
     }
-    val connectNow = { graph.appScope.launch { app.tiviate.vpn.PiaVpn.connect(context, graph.http) }; Unit }
+    val connectNow = { graph.appScope.launch { app.tiviate.vpn.PiaVpn.connectActive(context, graph.http) }; Unit }
     // Android asks once whether Vivate may set up a VPN; after that it connects straight away (and at start).
     val allow = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) {
         if (app.tiviate.vpn.PiaVpn.permissionIntent(context) == null) connectNow()
@@ -1504,19 +1585,32 @@ private fun VpnSection() {
         ) notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         else requestVpnPermission()
     }
+    val isPia = active.provider == app.tiviate.vpn.VpnProfiles.Provider.PIA
     SectionColumn {
-        Heading("VPN (Private Internet Access)")
-        Caption("Only Vivate's traffic goes through PIA; the rest of this box stays on its normal connection.")
-        // Vivate: a box set up with its logins hidden keeps the PIA login out of sight too.
-        if (!app.tiviate.data.RemoteSetup.prefs(androidx.compose.ui.platform.LocalContext.current).hideSources) {
-            TvTextField("PIA username", user, { user = it }, tag = "vpn_user", hint = "p1234567", keyboardType = androidx.compose.ui.text.input.KeyboardType.Text)
-            TvTextField("PIA password", pass, { pass = it }, tag = "vpn_pass", password = true)
-        }
-        val regionName = if (region == app.tiviate.vpn.PiaVpn.AUTO) "Auto (fastest)" else regions.firstOrNull { it.id == region }?.name ?: region
-        val regionFlag = regions.firstOrNull { it.id == region }?.let { app.tiviate.vpn.PiaVpn.flag(it.country) + " " }.orEmpty()
-        ValueRow("Server", regionFlag + regionName, "vpn_region") {
-            if (regions.isEmpty()) graph.appScope.launch { regions = runCatching { app.tiviate.vpn.PiaVpn.regions(graph.http) }.getOrDefault(emptyList()) }
-            picker = ""
+        Heading("VPN")
+        Caption("Only Vivate's traffic goes through the VPN; the rest of this box stays on its normal connection.")
+        // Vivate: which VPN (PIA or a saved WireGuard config); the list also adds new ones.
+        ValueRow("VPN", active.name, "vpn_profile") { vpnMenu = "profiles" }
+        val hidden = app.tiviate.data.RemoteSetup.prefs(androidx.compose.ui.platform.LocalContext.current).hideSources
+        if (isPia) {
+            // Vivate: a box set up with its logins hidden keeps the PIA login out of sight too.
+            if (!hidden) {
+                TvTextField("PIA username", user, { user = it }, tag = "vpn_user", hint = "p1234567", keyboardType = androidx.compose.ui.text.input.KeyboardType.Text)
+                TvTextField("PIA password", pass, { pass = it }, tag = "vpn_pass", password = true)
+            }
+            val regionName = if (region == app.tiviate.vpn.PiaVpn.AUTO) "Auto (fastest)" else regions.firstOrNull { it.id == region }?.name ?: region
+            val regionFlag = regions.firstOrNull { it.id == region }?.let { app.tiviate.vpn.PiaVpn.flag(it.country) + " " }.orEmpty()
+            ValueRow("Server", regionFlag + regionName, "vpn_region") {
+                if (regions.isEmpty()) graph.appScope.launch { regions = runCatching { app.tiviate.vpn.PiaVpn.regions(graph.http) }.getOrDefault(emptyList()) }
+                picker = ""
+            }
+        } else {
+            Caption(active.provider.label + " · WireGuard. The server is the one in its .conf file; for another location, add that location's file too.")
+            if (!hidden) ActionButton("Remove this VPN", {
+                profilesApi.delete(context, active.id)
+                profiles = profilesApi.all(context)
+                activeId = profilesApi.active(context).id
+            }, tag = "vpn_remove")
         }
         ToggleRow("Connect automatically when Vivate starts", auto, { auto = !auto; prefs.autoConnect = auto }, tag = "vpn_auto")
         val state = when (status.state) {
@@ -1532,9 +1626,10 @@ private fun VpnSection() {
             } else {
                 ActionButton("Connect", beginVpnConnection, primary = true, tag = "vpn_connect")
             }
-            ActionButton("Save", { save() }, tag = "vpn_save")
+            if (isPia) ActionButton("Save", { save() }, tag = "vpn_save")
         }
-        Caption("Server: pick a country, then a city when it has several; Auto uses the fastest one. You can also set all of this from your phone: Settings → Playlists → Organise from your phone.")
+        Caption(if (isPia) "Server: pick a country, then a city when it has several; Auto uses the fastest one. You can also set all of this from your phone: Settings → Playlists → Organise from your phone."
+            else "Switch between your saved VPNs with VPN above. You can also add and pick them from your phone: Settings → Playlists → Organise from your phone.")
         val savedPlaylists by graph.playlists.playlists.collectAsStateWithLifecycle(emptyList())
         var checking by remember { mutableStateOf(false) }
         var report by remember { mutableStateOf<app.tiviate.vpn.ConnectionDiagnostics.Report?>(null) }
@@ -2229,4 +2324,16 @@ private fun BackupRows() {
             }
         }
     }
+}
+
+/** Up to [max] bytes of the stream (InputStream.readNBytes needs Android 13). */
+private fun java.io.InputStream.readNBytesCompat(max: Int): ByteArray {
+    val out = java.io.ByteArrayOutputStream()
+    val buf = ByteArray(8 * 1024)
+    while (out.size() < max) {
+        val n = read(buf, 0, minOf(buf.size, max - out.size()))
+        if (n < 0) break
+        out.write(buf, 0, n)
+    }
+    return out.toByteArray()
 }

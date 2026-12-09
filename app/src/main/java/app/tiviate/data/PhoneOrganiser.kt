@@ -137,9 +137,39 @@ class PhoneOrganiser(
             val client = http
             if (ctx == null || client == null) ERROR
             else if (app.tiviate.vpn.PiaVpn.permissionIntent(ctx) != null) """{"ok":false,"message":"Allow the VPN once on the TV: Settings, VPN, Connect."}"""
-            else { inBackground { app.tiviate.vpn.PiaVpn.connect(ctx, client) }; """{"ok":true}""" }
+            else { inBackground { app.tiviate.vpn.PiaVpn.connectActive(ctx, client) }; """{"ok":true}""" }
         }
         "vpnDisconnect" -> done { inBackground { app.tiviate.vpn.PiaVpn.disconnect() } }
+        // Vivate: the VPN in use, and WireGuard configs (Surfshark, Proton, Mullvad…) sent from the phone.
+        "vpnUse" -> {
+            val ctx = vpnContext
+            val client = http
+            if (ctx == null) ERROR
+            else {
+                val id = need(f, "id")
+                if (app.tiviate.vpn.VpnProfiles.all(ctx).none { it.id == id }) ERROR
+                else {
+                    app.tiviate.vpn.VpnProfiles.setActive(ctx, id)
+                    val st = app.tiviate.vpn.PiaVpn.status.value.state
+                    if (client != null && (st == app.tiviate.vpn.PiaVpn.State.ON || st == app.tiviate.vpn.PiaVpn.State.CONNECTING)) {
+                        inBackground { app.tiviate.vpn.PiaVpn.connectActive(ctx, client) }
+                    }
+                    """{"ok":true}"""
+                }
+            }
+        }
+        "vpnAddWg" -> {
+            val ctx = vpnContext
+            if (ctx == null) ERROR
+            else {
+                val provider = runCatching { app.tiviate.vpn.VpnProfiles.Provider.valueOf(f["provider"].orEmpty()) }.getOrDefault(app.tiviate.vpn.VpnProfiles.Provider.OTHER)
+                app.tiviate.vpn.VpnProfiles.add(ctx, provider, f["name"].orEmpty(), f["config"].orEmpty()).fold(
+                    onSuccess = { id -> app.tiviate.vpn.VpnProfiles.setActive(ctx, id); """{"ok":true}""" },
+                    onFailure = { e -> JSONObject().put("ok", false).put("message", e.message).toString() },
+                )
+            }
+        }
+        "vpnRemove" -> done { vpnContext?.let { app.tiviate.vpn.VpnProfiles.delete(it, need(f, "id")) } }
         // Vivate: addons from the phone (Settings → Addons on the TV).
         "addonAdd" -> {
             val ctx = vpnContext
@@ -177,8 +207,15 @@ class PhoneOrganiser(
         vpnContext?.let { ctx ->
             val p = app.tiviate.vpn.PiaVpn.prefs(ctx)
             val st = app.tiviate.vpn.PiaVpn.status.value
+            val profiles = app.tiviate.vpn.VpnProfiles
             out.put("vpn", JSONObject().put("user", p.user).put("hasPass", p.pass.isNotEmpty()).put("region", p.region)
-                .put("auto", p.autoConnect).put("state", st.state.name).put("where", st.region ?: "").put("message", st.message ?: ""))
+                .put("auto", p.autoConnect).put("state", st.state.name).put("where", st.region ?: "").put("message", st.message ?: "")
+                // Vivate: the saved VPNs (names only: a config's keys never go back to the phone).
+                .put("active", profiles.active(ctx).id)
+                .put("profiles", JSONArray().apply { profiles.all(ctx).forEach { put(JSONObject().put("id", it.id).put("name", it.name).put("provider", it.provider.name)) } })
+                .put("providers", JSONArray().apply {
+                    app.tiviate.vpn.VpnProfiles.Provider.entries.filter { it != app.tiviate.vpn.VpnProfiles.Provider.PIA }.forEach { put(JSONObject().put("name", it.name).put("label", it.label).put("help", it.help)) }
+                }))
             http?.let { client ->
                 val regions = runCatching { app.tiviate.vpn.PiaVpn.regions(client) }.getOrDefault(emptyList())
                 val pings = runCatching { app.tiviate.vpn.PiaVpn.pings(regions) }.getOrDefault(emptyMap())

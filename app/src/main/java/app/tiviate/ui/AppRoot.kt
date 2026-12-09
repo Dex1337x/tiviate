@@ -106,7 +106,7 @@ fun AppRoot() {
     // (playing first and again over the VPN looked like two devices to the provider).
     remember {
         val vpn = app.tiviate.vpn.PiaVpn.prefs(context)
-        if (vpn.autoConnect && vpn.user.isNotBlank() && app.tiviate.vpn.PiaVpn.permissionIntent(context) == null &&
+        if (vpn.autoConnect && app.tiviate.vpn.VpnProfiles.ready(context) && app.tiviate.vpn.PiaVpn.permissionIntent(context) == null &&
             app.tiviate.vpn.PiaVpn.status.value.state != app.tiviate.vpn.PiaVpn.State.ON
         ) app.tiviate.vpn.PiaVpn.startPending.value = true
         0
@@ -114,25 +114,25 @@ fun AppRoot() {
     // Vivate: a setup (restored backup, web panel) that says to connect the VPN, on a box where Android hasn't
     // allowed it yet: ask Android at once and connect, instead of waiting for a visit to Settings.
     val vpnAllow = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
-        if (r.resultCode == android.app.Activity.RESULT_OK) graph.appScope.launch { app.tiviate.vpn.PiaVpn.connect(context, graph.http) }
+        if (r.resultCode == android.app.Activity.RESULT_OK) graph.appScope.launch { app.tiviate.vpn.PiaVpn.connectActive(context, graph.http) }
         // Refused: not asked again at every start, only after the next new setup (restore or web panel).
         else context.getSharedPreferences("vivate_prompts", android.content.Context.MODE_PRIVATE).edit().putBoolean("vpn_permission_refused", true).apply()
     }
     LaunchedEffect(Unit) {
         val vpn = app.tiviate.vpn.PiaVpn.prefs(context)
         val refused = context.getSharedPreferences("vivate_prompts", android.content.Context.MODE_PRIVATE).getBoolean("vpn_permission_refused", false)
-        if (vpn.autoConnect && vpn.user.isNotBlank() && !refused) app.tiviate.vpn.PiaVpn.permissionIntent(context)?.let { runCatching { vpnAllow.launch(it) } }
+        if (vpn.autoConnect && app.tiviate.vpn.VpnProfiles.ready(context) && !refused) app.tiviate.vpn.PiaVpn.permissionIntent(context)?.let { runCatching { vpnAllow.launch(it) } }
     }
     // Tiviate Mod: connect the PIA VPN at start when that is switched on (and Android already allowed it).
     LaunchedEffect(Unit) {
         val vpn = app.tiviate.vpn.PiaVpn.prefs(context)
-        if (vpn.autoConnect && vpn.user.isNotBlank() && app.tiviate.vpn.PiaVpn.permissionIntent(context) == null &&
+        if (vpn.autoConnect && app.tiviate.vpn.VpnProfiles.ready(context) && app.tiviate.vpn.PiaVpn.permissionIntent(context) == null &&
             app.tiviate.vpn.PiaVpn.status.value.state != app.tiviate.vpn.PiaVpn.State.ON
         ) {
             graph.appScope.launch {
                 // Tiviate Mod: where the connection is, for the weather, before the VPN says another country.
                 if (graph.settings.settings.first().clockWeather) app.tiviate.data.Weather.rememberConnection(context, graph.http)
-                app.tiviate.vpn.PiaVpn.connect(context, graph.http)
+                app.tiviate.vpn.PiaVpn.connectActive(context, graph.http)
             }
         }
     }

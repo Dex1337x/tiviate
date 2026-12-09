@@ -335,13 +335,21 @@ select{padding:9px;border-radius:9px;border:1px solid #2a3a52;background:#121c2e
 <div id="addons"></div>
 <input id="addonLink" type="url" placeholder="https://…/manifest.json" style="width:100%"> <button id="addAddon" class="main">Add addon</button>
 <label class="row"><input id="p2p" type="checkbox"> <span class="name">P2P sources (torrents)</span></label>
-<h2>VPN (PIA)</h2><p>Only Vivate's traffic goes through PIA.</p>
+<h2>VPN</h2><p>Only Vivate's traffic goes through the VPN. PIA logs in with its username; other providers (Surfshark, Proton, Mullvad…) use a WireGuard file.</p>
 <div id="vpnState" class="count"></div>
+<label for="vpnProfile" class="name">VPN in use</label><select id="vpnProfile" style="width:100%;margin:6px 0"></select>
 <input id="vpnUser" placeholder="PIA username" autocomplete="off" style="width:100%;margin:6px 0">
 <input id="vpnPass" type="password" placeholder="PIA password (leave empty to keep)" autocomplete="off" style="width:100%;margin:6px 0">
 <select id="vpnRegion" style="width:100%;margin:6px 0"></select>
 <label class="row"><input id="vpnAuto" type="checkbox"> <span class="name">Connect automatically when Vivate starts</span></label>
 <button id="vpnSave">Save</button> <button id="vpnConnect" class="main">Connect</button> <button id="vpnDisconnect">Disconnect</button>
+<details style="margin-top:14px"><summary>Add a WireGuard VPN (Surfshark, Proton, Mullvad…)</summary>
+<p id="wgHelp"></p>
+<select id="wgProvider" style="width:100%;margin:6px 0"></select>
+<input id="wgName" placeholder="Name (optional), e.g. Surfshark London" autocomplete="off" style="width:100%;margin:6px 0">
+<input id="wgFile" type="file" accept=".conf,text/plain" style="width:100%;margin:6px 0">
+<button id="wgAdd" class="main">Add to the TV</button> <button id="wgRemove">Remove the VPN in use</button>
+</details>
 <h2>${h(t("Playback and logos"))}</h2><div id="prefs"></div>
 <button id="clearPics">${h(t("Clear picture cache"))}</button>
 <h2>${h(t("Groups"))}</h2><div id="groups"></div>
@@ -477,6 +485,17 @@ async function panel() {
 function showVpn(s) {
   if (!s.vpn) return;
   const v = s.vpn;
+  const isPia = !v.active || v.active === 'pia';
+  for (const id of ['vpnUser', 'vpnPass', 'vpnRegion', 'vpnSave']) $(id).classList.toggle('hide', !isPia);
+  const ps = $('vpnProfile'); ps.textContent = '';
+  (v.profiles || []).forEach(p => { const o = document.createElement('option'); o.value = p.id; o.textContent = p.name; o.selected = p.id === v.active; ps.append(o); });
+  const pv = $('wgProvider');
+  if (!pv.options.length) {
+    (v.providers || []).forEach(p => { const o = document.createElement('option'); o.value = p.name; o.textContent = p.label; o.dataset.help = p.help; pv.append(o); });
+    const help = () => { const o = pv.options[pv.selectedIndex]; $('wgHelp').textContent = o ? o.dataset.help : ''; };
+    pv.onchange = help; help();
+  }
+  $('wgRemove').classList.toggle('hide', isPia);
   $('vpnState').textContent = v.state === 'ON' ? 'Connected' + (v.where ? ' · ' + v.where : '') : v.state === 'CONNECTING' ? 'Connecting…' : 'Not connected' + (v.message ? ': ' + v.message : '');
   if (document.activeElement !== $('vpnUser')) $('vpnUser').value = v.user || '';
   $('vpnPass').placeholder = v.hasPass ? 'PIA password (saved - leave empty to keep)' : 'PIA password';
@@ -543,6 +562,19 @@ $('vpnConnect').onclick = async () => {
   setTimeout(panel, 4000);
 };
 $('vpnDisconnect').onclick = async () => { await api('vpnDisconnect'); say('Disconnected.'); setTimeout(panel, 1500); };
+$('vpnProfile').onchange = async () => { const r = await api('vpnUse', { id: $('vpnProfile').value }); say(r.ok ? 'VPN switched on the TV.' : (r.message || 'Couldn\'t switch.')); setTimeout(panel, 2500); };
+$('wgAdd').onclick = async () => {
+  const file = $('wgFile').files[0];
+  if (!file) { say('Choose the .conf file first.'); return; }
+  if (file.size > 256 * 1024) { say('That file is too big to be a WireGuard config.'); return; }
+  const r = await api('vpnAddWg', { provider: $('wgProvider').value, name: $('wgName').value.trim(), config: await file.text() });
+  say(r.ok ? 'Added on the TV and picked as the VPN in use.' : (r.message || 'The TV couldn\'t use that file.'));
+  if (r.ok) { $('wgFile').value = ''; $('wgName').value = ''; panel(); }
+};
+$('wgRemove').onclick = async () => {
+  if (!confirm('Remove the VPN in use from the TV?')) return;
+  await api('vpnRemove', { id: $('vpnProfile').value }); say('Removed.'); panel();
+};
 $('updateGuide').onclick = async () => { await api('guideUpdate'); say(${js(t("Updating the guide on the TV…"))}); };
 $('clearPics').onclick = async () => { await api('clearPictures'); say(${js(t("Picture cache cleared. Logos load again."))}); };
 $('restorePick').onclick = () => $('restoreFile').click();
