@@ -46,6 +46,15 @@ data class Config(
     val guideHours: Int = 3,
     val loadGuide: Boolean = true,
     val loadMovies: Boolean = true,
+    // Vivate: My Library, watched and hidden films and series ("<sourceId>|m<id>" / "<sourceId>|s<id>")
+    val library: List<String> = emptyList(),
+    val watched: List<String> = emptyList(),
+    val hiddenVod: List<String> = emptyList(),
+    // Remote and controller, as on Android: SideKeys / UpDownMode names
+    val sideKeys: String = "LIST_GUIDE",
+    val upDown: String = "ZAP",
+    val guideBackToChannel: Boolean = false,
+    val controller: Boolean = true,
 )
 
 /** The settings file: %APPDATA%\Vivate on Windows, ~/.config/vivate on Linux. */

@@ -161,6 +161,15 @@ private fun PlaybackTab(app: AppState) {
     Toggle("Open fullscreen", c.startFullscreen) { app.update { it.copy(startFullscreen = !it.startFullscreen) } }
     Toggle("Load the TV guide", c.loadGuide) { app.update { it.copy(loadGuide = !it.loadGuide) } }
     Toggle("Load movies and series (Xtream)", c.loadMovies) { app.update { it.copy(loadMovies = !it.loadMovies) } }
+    Heading("Remote and controller")
+    val sides = mapOf("LIST_GUIDE" to "Left: channel list · Right: TV guide", "GUIDE_LIST" to "Left: TV guide · Right: channel list", "GUIDE_BOTH" to "Left and Right: TV guide")
+    Choice("Left / Right while watching fullscreen", sides[c.sideKeys] ?: sides.values.first()) { app.update { it.copy(sideKeys = sides.keys.toList().after(it.sideKeys)) } }
+    val ups = mapOf("ZAP" to "Change channel", "GUIDE" to "Open the TV guide")
+    Choice("Up / Down while watching fullscreen", ups[c.upDown] ?: ups.values.first()) { app.update { it.copy(upDown = ups.keys.toList().after(it.upDown)) } }
+    Toggle("Back (Esc) in the guide returns to the channel", c.guideBackToChannel) { app.update { it.copy(guideBackToChannel = !it.guideBackToChannel) } }
+    Toggle("Game controller", c.controller) { app.update { it.copy(controller = !it.controller) } }
+    Choice("Hidden films and series", if (c.hiddenVod.isEmpty()) "None" else "${c.hiddenVod.size} · click to show them all") { app.update { it.copy(hiddenVod = emptyList()) } }
+    Caption("D-pad or left stick: arrows · A / Cross: OK · B / Circle: back · X: info · Y: fullscreen · LB / RB: channel down / up · triggers: volume · View / Share: previous channel. Windows takes Xbox (XInput) controllers; PlayStation pads work through Steam or DS4Windows."),
     Caption("Changes to playback apply from the next channel.")
 }
 

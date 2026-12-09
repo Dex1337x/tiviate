@@ -1395,6 +1395,7 @@ private fun PlayerSection() {
                 ValueRow(t("Movies & Series opens on"), settings.libraryStart.label, "setting_library_start") {
                     update { it.copy(libraryStart = app.tiviate.data.LibraryStart.entries.after(it.libraryStart)) }
                 }
+                HiddenTitlesRow(settings.activePlaylistId)
             }
             "Video" -> {
                 ToggleRow(t("Prefer software video decoder"), settings.preferSoftwareDecoder, { update { it.copy(preferSoftwareDecoder = !it.preferSoftwareDecoder) } }, tag = "setting_software")
@@ -2356,4 +2357,24 @@ private fun java.io.InputStream.readNBytesCompat(max: Int): ByteArray {
         out.write(buf, 0, n)
     }
     return out.toByteArray()
+}
+
+/** Vivate: films and series hidden with Hold OK → Hide this title; picking one shows it again. */
+@Composable
+private fun HiddenTitlesRow(pid: Long?) {
+    pid ?: return
+    val graph = LocalGraph.current
+    val movies by remember(pid) { graph.db.vod().markedMovies(pid, app.tiviate.data.LibraryRepository.HIDDEN_TITLE) }.collectAsStateWithLifecycle(emptyList())
+    val shows by remember(pid) { graph.db.vod().markedSeries(pid, app.tiviate.data.LibraryRepository.HIDDEN_TITLE) }.collectAsStateWithLifecycle(emptyList())
+    var open by remember { mutableStateOf(false) }
+    ValueRow(t("Hidden films and series"), "${movies.size + shows.size}", "setting_hidden_titles") { if (movies.size + shows.size > 0) open = true }
+    if (open) {
+        val unhide: (String) -> Unit = { key -> graph.appScope.launch { graph.library.setTitleHidden(pid, key, false) } }
+        app.tiviate.ui.player.ChoiceDialog(
+            t("Hidden films and series"),
+            movies.map { m -> app.tiviate.ui.player.Choice(m.name, false) { unhide(app.tiviate.data.LibraryRepository.movieKey(m.streamId)) } } +
+                shows.map { s -> app.tiviate.ui.player.Choice(s.name, false) { unhide(app.tiviate.data.LibraryRepository.seriesKey(s.seriesId)) } },
+            empty = t("Nothing hidden."), message = t("Pick one to show it again."), tag = "hidden_titles", onDismiss = { open = false },
+        )
+    }
 }

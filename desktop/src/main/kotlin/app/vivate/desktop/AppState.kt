@@ -35,6 +35,13 @@ class AppState(private val scope: CoroutineScope) {
     var playingVod by mutableStateOf<String?>(null)
     var selected by mutableStateOf(0)
     var fullscreen by mutableStateOf(false)
+    /** Vivate: the guide was opened from fullscreen video (Back can go straight back to it). */
+    var guideFromVideo by mutableStateOf(false)
+
+    /** Vivate: the key of a film or series of the playlist in use, for My Library, watched and hidden. */
+    fun vodKey(v: Vod) = "${active?.id}|${if (v.series) "s" else "m"}${v.id}"
+    fun toggle(list: (Config) -> List<String>, set: (Config, List<String>) -> Config, key: String) =
+        update { c -> val l = list(c); set(c, if (key in l) l - key else l + key) }
     var showSettings by mutableStateOf(config.sources.isEmpty())
     var search by mutableStateOf("")
     var typedNumber by mutableStateOf("")

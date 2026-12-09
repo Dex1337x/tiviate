@@ -41,6 +41,8 @@ dependencies {
     implementation("xmlpull:xmlpull:1.1.3.1")
     implementation("net.sf.kxml:kxml2:2.3.0")
     implementation("uk.co.caprica:vlcj:4.8.3")
+    // Game controllers on Windows (XInput); also what vlcj uses.
+    implementation("net.java.dev.jna:jna:5.14.0")
     // The Android app's database (Room on the PC, with its own SQLite).
     implementation("androidx.room:room-runtime:2.8.5")
     implementation("androidx.room:room-paging:2.8.5")

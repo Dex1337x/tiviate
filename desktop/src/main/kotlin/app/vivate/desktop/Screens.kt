@@ -1,8 +1,11 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 package app.vivate.desktop
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -109,16 +112,27 @@ fun GuideGrid(app: AppState, modifier: Modifier) {
 fun VodScreen(app: AppState, series: Boolean) {
     var query by remember(series) { mutableStateOf("") }
     var open by remember(series) { mutableStateOf<Vod?>(null) }
+    // Vivate: My Library only, as on Android (right-click or hold a poster for its menu).
+    var mine by remember { mutableStateOf(false) }
+    val c = app.config
     val all = if (series) app.series else app.movies
-    val list = remember(all, vodGroup, query) {
+    // Search looks through films and series together.
+    val list = remember(all, vodGroup, query, mine, c.library, c.hiddenVod) {
         val q = AppState.fold(query.trim())
-        all.filter { (vodGroup == null || it.group == vodGroup) && (q.isEmpty() || AppState.fold(it.name).contains(q)) }
+        val pool = if (q.isEmpty()) all else app.movies + app.series
+        pool.filter {
+            val key = app.vodKey(it)
+            key !in c.hiddenVod && (!mine || key in c.library) &&
+                (q.isNotEmpty() || vodGroup == null || mine || it.group == vodGroup) && (q.isEmpty() || AppState.fold(it.name).contains(q))
+        }
     }
     val o = open
     if (o != null) { Details(app, o) { open = null }; return }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(vodGroup ?: if (series) "All series" else "All movies", Modifier.weight(1f), style = TextStyle(color = C.Accent, fontSize = 20.sp, fontWeight = FontWeight.SemiBold))
+            Text(if (mine) "My Library" else vodGroup ?: if (series) "All series" else "All movies", Modifier.weight(1f), style = TextStyle(color = C.Accent, fontSize = 20.sp, fontWeight = FontWeight.SemiBold))
+            Text("My Library", Modifier.padding(end = 12.dp).clip(C.small).background(if (mine) C.Accent else C.Surface).clickable { mine = !mine }.padding(horizontal = 14.dp, vertical = 8.dp),
+                style = TextStyle(color = if (mine) Color.White else C.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold))
             Row(Modifier.width(300.dp).background(C.Surface, C.small).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Search, null, tint = C.TextSecondary, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
@@ -129,14 +143,26 @@ fun VodScreen(app: AppState, series: Boolean) {
             }
         }
         LazyVerticalGrid(GridCells.Adaptive(150.dp), Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(list, key = { it.id }) { v ->
-                Column(Modifier.clip(C.small).clickable { if (v.series || v.url == null) open = v else open = v }) {
+            items(list, key = { (if (it.series) "s" else "m") + it.id }) { v ->
+                val key = app.vodKey(v)
+                var menu by remember(key) { mutableStateOf(false) }
+                androidx.compose.foundation.ContextMenuArea(items = { vodMenu(app, v) { open = v } }) {
+                Column(Modifier.clip(C.small).combinedClickable(onLongClick = { menu = true }) { open = v }) {
+                    androidx.compose.material3.DropdownMenu(menu, { menu = false }) {
+                        vodMenu(app, v) { open = v }.forEach { item ->
+                            androidx.compose.material3.DropdownMenuItem({ Text(item.label) }, { menu = false; item.onClick() })
+                        }
+                    }
                     Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(C.small).background(C.Raised), contentAlignment = Alignment.Center) {
                         val img = rememberImage(v.poster, 300)
                         if (img != null) Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                         else Text(v.name.take(2).uppercase(), style = TextStyle(color = C.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold))
                     }
-                    Text(v.name, Modifier.padding(top = 6.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(color = C.Text, fontSize = 13.sp))
+                    Text(
+                        (if (key in c.watched) "✓ " else "") + v.name, Modifier.padding(top = 6.dp), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        style = TextStyle(color = C.Text, fontSize = 13.sp),
+                    )
+                }
                 }
             }
         }
@@ -199,4 +225,23 @@ private fun Details(app: AppState, v: Vod, onBack: () -> Unit) {
             }
         }
     }
+}
+
+/** Vivate: a poster's menu (right-click, or hold): My Library, watched, play, more info, hide. */
+private fun vodMenu(app: AppState, v: Vod, onInfo: () -> Unit): List<androidx.compose.foundation.ContextMenuItem> {
+    val key = app.vodKey(v)
+    val c = app.config
+    return listOfNotNull(
+        androidx.compose.foundation.ContextMenuItem(if (key in c.library) "Remove from My Library" else "Add to My Library") {
+            app.toggle({ it.library }, { cfg, l -> cfg.copy(library = l) }, key)
+        },
+        if (!v.series && v.url != null) androidx.compose.foundation.ContextMenuItem("Play") { app.playUrl(v.name, v.url) } else null,
+        androidx.compose.foundation.ContextMenuItem(if (key in c.watched) "Mark as unwatched" else "Mark as watched") {
+            app.toggle({ it.watched }, { cfg, l -> cfg.copy(watched = l) }, key)
+        },
+        androidx.compose.foundation.ContextMenuItem("More info", onInfo),
+        androidx.compose.foundation.ContextMenuItem("Hide this title") {
+            app.toggle({ it.hiddenVod }, { cfg, l -> cfg.copy(hiddenVod = l) }, key)
+        },
+    )
 }

@@ -67,6 +67,8 @@ fun main() {
         val scope = rememberCoroutineScope()
         val app = remember { AppState(scope) }
         LaunchedEffect(Unit) { Player.setVolume(app.config.volume); app.reload() }
+        // Vivate: game controllers (Xbox / XInput on Windows; Xbox, PlayStation, 8BitDo… on Linux) act as the keyboard.
+        LaunchedEffect(app.config.controller) { if (app.config.controller) Gamepads.start() else Gamepads.stop() }
         LaunchedEffect(app.config.accent) { C.Accent = Color(app.config.accent.toInt()) }
         LaunchedEffect(app.fullscreen) { state.placement = if (app.fullscreen) WindowPlacement.Fullscreen else WindowPlacement.Floating }
         Window(
@@ -97,9 +99,17 @@ private fun handleKey(app: AppState, e: KeyEvent): Boolean {
     if (typing && e.key != Key.Escape && e.key != Key.DirectionUp && e.key != Key.DirectionDown && e.key != Key.Enter) return false
     val ch = e.utf16CodePoint.toChar()
     val live = app.screen == Screen.LIVE || app.fullscreen
+    val c = app.config
+    // Vivate: from fullscreen video to the guide or the channel list (Settings → Playback → Remote and controller).
+    fun toGuide() { app.fullscreen = false; app.guideFromVideo = true; app.screen = Screen.GUIDE }
+    fun toList() { app.fullscreen = false; app.screen = Screen.LIVE }
     when {
+        app.fullscreen && c.upDown == "GUIDE" && (e.key == Key.DirectionUp || e.key == Key.DirectionDown) -> toGuide()
+        app.fullscreen && e.key == Key.DirectionLeft -> if (c.sideKeys == "LIST_GUIDE") toList() else toGuide()
+        app.fullscreen && e.key == Key.DirectionRight -> if (c.sideKeys == "GUIDE_LIST") toList() else toGuide()
         e.key == Key.DirectionUp && live -> if (app.fullscreen) app.zap(false) else app.move(-1)
         e.key == Key.DirectionDown && live -> if (app.fullscreen) app.zap(true) else app.move(1)
+        e.key == Key.Escape && app.screen == Screen.GUIDE && app.guideFromVideo && c.guideBackToChannel -> { app.guideFromVideo = false; app.screen = Screen.LIVE; app.fullscreen = true }
         e.key == Key.PageUp || e.key == Key.ChannelUp -> app.zap(false)
         e.key == Key.PageDown || e.key == Key.ChannelDown -> app.zap(true)
         (e.key == Key.Enter || e.key == Key.NumPadEnter) && live -> if (app.fullscreen) app.fullscreen = false else app.activate()
