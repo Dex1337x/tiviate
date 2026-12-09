@@ -11,7 +11,7 @@ A community mod of [Tiviate](https://github.com/Amitk2108/tiviate), rebuilt as *
 [![License](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
 [![Android](https://img.shields.io/badge/Android%207.0%2B-compatible-informational)](https://github.com/Dex1337x/tiviate)
 
-[**Download Vivate APK**](https://github.com/Dex1337x/tiviate/releases/latest/download/tiviate-mod.apk) · [What's changed](CHANGELOG.md) · [Report a bug](https://github.com/Dex1337x/tiviate/issues) · [Upstream Tiviate](https://github.com/Amitk2108/tiviate)
+[**Download Vivate APK**](https://github.com/Dex1337x/tiviate/releases/latest/download/vivate.apk) · [What's changed](CHANGELOG.md) · [Report a bug](https://github.com/Dex1337x/tiviate/issues) · [Upstream Tiviate](https://github.com/Amitk2108/tiviate)
 
 </div>
 
@@ -75,7 +75,7 @@ See the [upstream Tiviate project](https://github.com/Amitk2108/tiviate) for its
 
 <div align="center">
 
-### [Download the latest Vivate APK](https://github.com/Dex1337x/tiviate/releases/latest/download/tiviate-mod.apk)
+### [Download the latest Vivate APK](https://github.com/Dex1337x/tiviate/releases/latest/download/vivate.apk)
 
 <sub>Or browse the <a href="https://github.com/Dex1337x/tiviate/releases">GitHub Releases</a>.</sub>
 

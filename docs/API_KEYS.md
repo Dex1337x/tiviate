@@ -1,6 +1,6 @@
 # API keys for Movies & Series (optional)
 
-Movies & Series work without any keys: Tiviate shows what your provider sends (posters, descriptions,
+Movies & Series work without any keys: Vivate shows what your provider sends (posters, descriptions,
 backdrops, trailers, episodes). With your own **free** keys, it adds more:
 
 | Service | What it adds | Free limit |
@@ -9,7 +9,7 @@ backdrops, trailers, episodes). With your own **free** keys, it adds more:
 | **OMDb** (omdbapi.com) | **IMDb** ratings and **Rotten Tomatoes** scores on a title's page (needs TMDB too) | 1,000 lookups a day |
 | **OpenSubtitles** (opensubtitles.com) | **Subtitles → Search online…** in the film player | A few downloads a day |
 
-Tiviate ships no keys: each person uses their own, so nobody runs into someone else's limits.
+Vivate ships no keys: each person uses their own, so nobody runs into someone else's limits.
 
 ## Where to enter them
 
@@ -39,8 +39,8 @@ Use a phone or a computer for the websites.
 
 ## Privacy
 
-To look titles up, Tiviate sends their names (and the IMDb id of the title you open) to these services, with your
-key. Your playlist, provider logins and viewing history stay on the TV. Without a key, Tiviate sends nothing to
+To look titles up, Vivate sends their names (and the IMDb id of the title you open) to these services, with your
+key. Your playlist, provider logins and viewing history stay on the TV. Without a key, Vivate sends nothing to
 that service. Answers are kept on the TV for a while, so the same title isn't looked up again and again.
 
 This product uses the TMDB API but is not endorsed or certified by TMDB.
