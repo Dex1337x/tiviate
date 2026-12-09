@@ -63,6 +63,9 @@ data class Config(
     val vpnProfiles: List<VpnProfile> = emptyList(),
     val vpnActive: String? = null,
     val vpnAuto: Boolean = false,
+    val piaUser: String = "",
+    val piaPass: String = "",
+    val piaRegion: String = "auto",
 )
 
 /** The settings file: %APPDATA%\Vivate on Windows, ~/.config/vivate on Linux. */

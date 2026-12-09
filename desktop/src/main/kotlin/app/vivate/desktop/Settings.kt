@@ -345,6 +345,30 @@ private fun VpnTab(app: AppState) {
         }
         Toggle("Connect when Vivate starts", c.vpnAuto) { app.update { it.copy(vpnAuto = !it.vpnAuto) } }
     }
+    Heading("Private Internet Access")
+    Caption("Log in with your PIA account: Vivate makes a fresh WireGuard key for the server you pick and connects it like the VPNs above.")
+    Field("PIA username", c.piaUser) { v -> app.update { it.copy(piaUser = v.trim()) } }
+    Field("PIA password", c.piaPass, secret = true) { v -> app.update { it.copy(piaPass = v) } }
+    var regions by remember { mutableStateOf<List<Pia.Region>>(emptyList()) }
+    LaunchedEffect(Unit) { regions = runCatching { Pia.regions() }.getOrDefault(emptyList()) }
+    Choice("PIA server", if (c.piaRegion == Pia.AUTO) "Auto (fastest)" else regions.firstOrNull { it.id == c.piaRegion }?.name ?: c.piaRegion) {
+        val ids = listOf(Pia.AUTO) + regions.map { it.id }
+        app.update { it.copy(piaRegion = ids.after(it.piaRegion)) }
+    }
+    Button(if (busy) "Working…" else "Connect PIA", primary = true) {
+        if (!busy) {
+            busy = true
+            scope.launch {
+                status = runCatching {
+                    val conf = Pia.config(c.piaUser, c.piaPass, c.piaRegion)
+                    val p = VpnProfile("pia", "Private Internet Access", "PIA", conf)
+                    app.update { cfg -> cfg.copy(vpnProfiles = cfg.vpnProfiles.filter { it.id != "pia" } + p, vpnActive = "pia") }
+                    Vpn.connect(p) ?: "Connected"
+                }.getOrElse { it.message ?: "Couldn't connect" }
+                busy = false
+            }
+        }
+    }
     Heading("Add a VPN")
     Choice("Provider", provider) { provider = Vpn.providers.after(provider) }
     Field("Name (optional)", name) { name = it }
