@@ -60,6 +60,8 @@ object Gamepads {
     private fun press(p: Pad) {
         val key = keyFor[p] ?: return
         val r = robot ?: return
+        // Only while Vivate is the window in front: the presses would otherwise go to whatever program is.
+        if (java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow == null) return
         runCatching { r.keyPress(key); r.keyRelease(key) }
     }
 

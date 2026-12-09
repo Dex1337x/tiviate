@@ -55,6 +55,8 @@ object MultiView {
 fun MultiViewScreen(app: AppState) {
     val list = MultiView.channels
     LaunchedEffect(Unit) { Player.stop() }
+    // Leaving multi-view stops its tiles (their sound went on behind other screens); they start again on return.
+    DisposableEffect(Unit) { onDispose { MultiView.stopAll() } }
     LaunchedEffect(MultiView.sound, list.size) { MultiView.applySound() }
     if (list.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
