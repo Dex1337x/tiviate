@@ -2333,7 +2333,7 @@ private fun BackupRows() {
     }
     status?.let { Caption(it) }
     backups.take(5).forEach { f ->
-        ActionButton(t("Restore") + ": " + f.name.removePrefix("tiviate-backup-").removeSuffix(".json"), { confirm = f.uri }, tag = "backup_restore_${f.name}", icon = androidx.compose.material.icons.Icons.Rounded.Restore)
+        ActionButton(t("Restore") + ": " + f.name.removePrefix("vivate-backup-").removePrefix("tiviate-backup-").removeSuffix(".json"), { confirm = f.uri }, tag = "backup_restore_${f.name}", icon = androidx.compose.material.icons.Icons.Rounded.Restore)
     }
     confirm?.let { uri ->
         Column(Modifier.fillMaxWidth().background(Tokens.Surface, Tokens.Shape).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

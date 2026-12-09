@@ -299,8 +299,8 @@ el('go').onclick = async () => {
     const day = new Date().toISOString().slice(0, 10);
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
-    a.download = 'tiviate-backup-' + day + '.json'; a.click();
-    el('status').textContent = 'Saved to your phone as tiviate-backup-' + day + '.json';
+    a.download = 'vivate-backup-' + day + '.json'; a.click();
+    el('status').textContent = 'Saved to your phone as vivate-backup-' + day + '.json';
   } catch (x) { el('status').textContent = "Couldn't reach the TV. Is the phone on the same Wi-Fi?"; }
 };
 </script></body></html>"""
@@ -538,7 +538,7 @@ async function open() {
 $('open').onclick = () => { code = $('code').value.trim(); open(); };
 $('backup').onclick = async () => {
   const text = JSON.stringify(await api('backup'));
-  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = 'tiviate-backup.json'; a.click();
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = 'vivate-backup.json'; a.click();
 };
 $('addGuide').onclick = async () => {
   const url = $('guide').value.trim(); if (!url) return;

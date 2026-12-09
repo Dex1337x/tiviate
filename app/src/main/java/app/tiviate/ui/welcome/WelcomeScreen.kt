@@ -86,7 +86,7 @@ fun WelcomeScreen() {
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             latest?.let { f ->
-                app.tiviate.ui.components.ActionButton(t("Restore") + ": " + f.name.removePrefix("tiviate-backup-").removeSuffix(".json"), { graph.restoreRequest.value = f.uri }, tag = "welcome_restore_latest")
+                app.tiviate.ui.components.ActionButton(t("Restore") + ": " + f.name.removePrefix("vivate-backup-").removePrefix("tiviate-backup-").removeSuffix(".json"), { graph.restoreRequest.value = f.uri }, tag = "welcome_restore_latest")
             }
             // Vivate: no IPTV: Movies & Series from Stremio-style addons is home; Settings opens to add addons.
             app.tiviate.ui.components.ActionButton(t("Use addons only (no IPTV)"), {
