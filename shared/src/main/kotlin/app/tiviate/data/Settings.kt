@@ -106,7 +106,8 @@ enum class GuideHighlight(override val english: String) : Labelled { ON_AIR("On-
 enum class ScoreSpoilers(override val english: String) : Labelled { OFF("Off"), ALL("All games"), FOLLOWED("Teams you follow") }
 
 /** What D-pad Up/Down do while a channel plays fullscreen. */
-enum class UpDownMode { UP_NEXT_DOWN_OPTIONS, ZAP }
+/** Vivate: GUIDE = Up and Down open the TV guide (CH+ / CH− still change channel). */
+enum class UpDownMode { UP_NEXT_DOWN_OPTIONS, ZAP, GUIDE }
 
 /** Vivate: what Left and Right open while watching (some prefer the guide on Left, where the channel list is). */
 enum class SideKeys(override val english: String) : Labelled {
@@ -222,6 +223,8 @@ data class AppSettings(
     val upDownMode: UpDownMode = UpDownMode.ZAP,
     /** Vivate: what Left and Right open while watching (when they don't change channel). */
     val sideKeys: SideKeys = SideKeys.LIST_GUIDE,
+    /** Vivate: Back in a guide opened while watching goes straight back to the channel (not step by step). */
+    val guideBackToChannel: Boolean = false,
     /** Vivate: poster size in Movies & Series. */
     val posterSize: PosterSize = PosterSize.MEDIUM,
     /** Vivate: the tab Movies & Series opens on. */
@@ -539,6 +542,7 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
             p[CONFIRM_EXIT] = next.confirmExit
             p[UP_DOWN] = next.upDownMode.name
             p[SIDE_KEYS] = next.sideKeys.name
+            p[GUIDE_BACK_TO_CHANNEL] = next.guideBackToChannel
             p[POSTER_SIZE] = next.posterSize.name
             p[LIBRARY_START] = next.libraryStart.name
             p[LEFT_RIGHT_ZAP] = next.leftRightZap
@@ -711,6 +715,7 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
         resumeOnPhone = p[RESUME_ON_PHONE] ?: false,
         confirmExit = p[CONFIRM_EXIT] ?: true,
         upDownMode = p[UP_DOWN]?.let { runCatching { UpDownMode.valueOf(it) }.getOrNull() } ?: UpDownMode.ZAP,
+        guideBackToChannel = p[GUIDE_BACK_TO_CHANNEL] ?: false,
         sideKeys = p[SIDE_KEYS]?.let { runCatching { SideKeys.valueOf(it) }.getOrNull() } ?: SideKeys.LIST_GUIDE,
         posterSize = p[POSTER_SIZE]?.let { runCatching { PosterSize.valueOf(it) }.getOrNull() } ?: PosterSize.MEDIUM,
         libraryStart = p[LIBRARY_START]?.let { runCatching { LibraryStart.valueOf(it) }.getOrNull() } ?: LibraryStart.LAST,
@@ -896,6 +901,7 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
         private val CONFIRM_EXIT = booleanPreferencesKey("confirm_exit")
         private val UP_DOWN = stringPreferencesKey("up_down_mode")
         private val SIDE_KEYS = stringPreferencesKey("side_keys")
+        private val GUIDE_BACK_TO_CHANNEL = booleanPreferencesKey("guide_back_to_channel")
         private val POSTER_SIZE = stringPreferencesKey("poster_size")
         private val LIBRARY_START = stringPreferencesKey("library_start")
         private val LEFT_RIGHT_ZAP = booleanPreferencesKey("left_right_zap")

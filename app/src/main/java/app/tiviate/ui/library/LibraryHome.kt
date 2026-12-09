@@ -204,7 +204,18 @@ private fun PlaylistLibraryScreen(playlistId: Long? = null, sourceButton: (@Comp
     // Vivate: kept while the app runs, so Back from a series or the player returns to Series; Back on Series goes to
     // Movies first, then leaves.
     var seriesTab by AddonMemory::seriesTab
-    androidx.activity.compose.BackHandler(enabled = seriesTab) { seriesTab = false }
+    var myTab by AddonMemory::myLibraryTab
+    // Vivate: "Movies & Series opens on" (Settings), once per start.
+    if (!AddonMemory.startApplied) {
+        AddonMemory.startApplied = true
+        when (settings.libraryStart) {
+            app.tiviate.data.LibraryStart.MOVIES -> { seriesTab = false; myTab = false }
+            app.tiviate.data.LibraryStart.SERIES -> { seriesTab = true; myTab = false }
+            app.tiviate.data.LibraryStart.MY_LIBRARY -> myTab = true
+            app.tiviate.data.LibraryStart.LAST -> Unit
+        }
+    }
+    androidx.activity.compose.BackHandler(enabled = seriesTab || myTab) { if (myTab) myTab = false else seriesTab = false }
     var query by rememberSaveable { mutableStateOf("") }
     val search = query.trim()
     var heroImage by remember { mutableStateOf<String?>(null) }
@@ -248,8 +259,10 @@ private fun PlaylistLibraryScreen(playlistId: Long? = null, sourceButton: (@Comp
                     // Vivate: where the titles come from, then the kind (the same two buttons for every source). Left
                     // from Movies reaches Source; Left from the first of them opens the groups.
                     sourceButton?.invoke(leftOpens)
-                    Chip(t("Movies"), !seriesTab, "library_tab_movies", Modifier.focusRequester(first).then(if (sourceButton == null) leftOpens else Modifier)) { seriesTab = false }
-                    Chip(t("Series"), seriesTab, "library_tab_series") { seriesTab = true }
+                    Chip(t("Movies"), !seriesTab && !myTab, "library_tab_movies", Modifier.focusRequester(first).then(if (sourceButton == null) leftOpens else Modifier)) { seriesTab = false; myTab = false }
+                    Chip(t("Series"), seriesTab && !myTab, "library_tab_series") { seriesTab = true; myTab = false }
+                    // Vivate: the films and series saved with Hold OK → Add to My Library.
+                    Chip(t("My Library"), myTab, "library_tab_my") { myTab = true }
                     if (!phone) {
                         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
                             Box(Modifier.widthIn(max = 320.dp)) { SearchField(query) { query = it } }
@@ -259,6 +272,8 @@ private fun PlaylistLibraryScreen(playlistId: Long? = null, sourceButton: (@Comp
                 if (phone) SearchField(query) { query = it }
                 if (search.isNotEmpty()) {
                     LibraryGrid(pid, seriesTab, all = true, category = null, search = search, sort = VodSort.PROVIDER, modifier = Modifier.weight(1f), both = true)
+                } else if (myTab) {
+                    MyLibraryGrid(pid, Modifier.weight(1f))
                 } else {
                     HomeRows(
                         pid, seriesTab, onHeroImage = { heroImage = it }, modifier = Modifier.weight(1f), rowsFocus = rowsFocus,
@@ -527,7 +542,7 @@ private fun HomeRows(
                         TitleRow(pid, t("Recently added"), "recent", recent, card, newEpisodes, highlight) { nav.push(Screen.LibraryAll(series = false, category = null, all = true, newest = true)) }
                     }
                 }
-                if (myList.isNotEmpty()) item(key = "mylist") { Box(Modifier.homeRow("mylist")) { TitleRow(pid, t("My list"), "mylist", myList, card, newEpisodes, highlight, showAll = null) } }
+                if (myList.isNotEmpty()) item(key = "mylist") { Box(Modifier.homeRow("mylist")) { TitleRow(pid, t("My Library"), "mylist", myList, card, newEpisodes, highlight, showAll = null) } }
                 if (favorites.isNotEmpty()) item(key = "favorites") { Box(Modifier.homeRow("favorites")) { TitleRow(pid, t("Favorites"), "favorites", favorites, card, newEpisodes, highlight, showAll = null) } }
                 if (categories?.isEmpty() == true) item(key = "empty") { EmptyLibrary(pid, series) }
                 items(categories.orEmpty(), key = { "c:" + it.name }) { c ->
@@ -643,12 +658,12 @@ private fun TitleRow(
             itemsIndexed(titles, key = { _, it -> if (it is MovieEntity) "m${it.streamId}" else "s${(it as SeriesEntity).seriesId}" }) { i, item ->
                 val tag = "library_row_${key}_item_$i"
                 when (item) {
-                    is MovieEntity -> PosterCard(item.name, item.poster, tag, { if (it) onHighlight(item) }, width = card, rank = if (ranked) i + 1 else null) {
+                    is MovieEntity -> PosterCard(item.name, item.poster, tag, { if (it) onHighlight(item) }, width = card, rank = if (ranked) i + 1 else null, hold = item) {
                         nav.push(Screen.MovieDetails(pid, item.streamId))
                     }
                     is SeriesEntity -> PosterCard(
                         item.name, item.cover, tag, { if (it) onHighlight(item) },
-                        newTag = item.seriesId.takeIf { it in newEpisodes }?.let { "library_new_$it" }, width = card, rank = if (ranked) i + 1 else null,
+                        newTag = item.seriesId.takeIf { it in newEpisodes }?.let { "library_new_$it" }, width = card, rank = if (ranked) i + 1 else null, hold = item,
                     ) { nav.push(Screen.SeriesDetails(pid, item.seriesId)) }
                 }
             }

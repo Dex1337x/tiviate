@@ -625,12 +625,16 @@ private fun RemoteSection() {
         Heading(t("Remote control"))
         ValueRow(
             t("Up / Down while watching"),
-            if (settings.upDownMode == UpDownMode.UP_NEXT_DOWN_OPTIONS) t("Up: next channel · Down: options") else t("Up and Down: change channel"),
+            when (settings.upDownMode) {
+                UpDownMode.UP_NEXT_DOWN_OPTIONS -> t("Up: next channel · Down: options")
+                UpDownMode.ZAP -> t("Up and Down: change channel")
+                UpDownMode.GUIDE -> t("Up and Down: open the TV guide")
+            },
             "setting_updown",
         ) {
             scope.launch {
                 graph.settings.update {
-                    it.copy(upDownMode = if (it.upDownMode == UpDownMode.ZAP) UpDownMode.UP_NEXT_DOWN_OPTIONS else UpDownMode.ZAP)
+                    it.copy(upDownMode = UpDownMode.entries.after(it.upDownMode))
                 }
             }
         }
@@ -640,6 +644,10 @@ private fun RemoteSection() {
             scope.launch { graph.settings.update { it.copy(sideKeys = app.tiviate.data.SideKeys.entries.after(it.sideKeys)) } }
         }
         Caption(t("The Guide button on the remote always opens the TV guide. Off when Left / Right change channel."))
+        ToggleRow(t("Back in the guide returns to the channel"), settings.guideBackToChannel, {
+            scope.launch { graph.settings.update { it.copy(guideBackToChannel = !it.guideBackToChannel) } }
+        }, tag = "setting_guide_back")
+        Caption(t("When the guide was opened while watching, one press of Back goes straight back to the channel."))
         ToggleRow(t("Swap channel up and down"), settings.invertChannelKeys, {
             scope.launch { graph.settings.update { it.copy(invertChannelKeys = !it.invertChannelKeys) } }
         }, tag = "setting_invert_channel_keys")

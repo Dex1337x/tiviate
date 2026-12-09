@@ -297,12 +297,16 @@ fun PlayerScreen() {
             }
             // "Swap channel up and down" (Settings) turns these the other way round.
             AndroidKeyEvent.KEYCODE_DPAD_UP, AndroidKeyEvent.KEYCODE_CHANNEL_UP, AndroidKeyEvent.KEYCODE_PAGE_UP -> {
+                // Vivate: "Up / Down open the TV guide" (CH+ still zaps).
+                if (native.keyCode == AndroidKeyEvent.KEYCODE_DPAD_UP && settings.upDownMode == UpDownMode.GUIDE) { if (down && native.repeatCount == 0) openGuide(); return true }
                 if (down && native.repeatCount % 3 == 0) vm.zap(forward = !settings.invertChannelKeys)
                 return true
             }
             // Down opens the options (owner's choice); with "Up/Down change channel" it zaps back instead.
             AndroidKeyEvent.KEYCODE_DPAD_DOWN -> {
-                if (settings.upDownMode == UpDownMode.ZAP) {
+                if (settings.upDownMode == UpDownMode.GUIDE) {
+                    if (down && native.repeatCount == 0) openGuide()
+                } else if (settings.upDownMode == UpDownMode.ZAP) {
                     if (down && native.repeatCount % 3 == 0) vm.zap(forward = settings.invertChannelKeys)
                 } else if (down && native.repeatCount == 0) {
                     vm.open(Overlay.Options)

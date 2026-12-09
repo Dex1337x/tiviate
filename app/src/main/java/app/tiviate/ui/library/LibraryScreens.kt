@@ -5,6 +5,7 @@ import app.tiviate.ui.components.FocusRoom
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -171,13 +172,13 @@ internal fun LibraryGrid(
                 }
                 fun showItems(offset: Int) = items(shows.itemCount, key = shows.itemKey { "s${it.seriesId}" }) { i ->
                     val s = shows[i]
-                    PosterCard(s?.name.orEmpty(), s?.cover, "library_item_${offset + i}", focusOn(s), newTag = s?.seriesId?.takeIf { it in newEpisodes }?.let { "library_new_$it" }) {
+                    PosterCard(s?.name.orEmpty(), s?.cover, "library_item_${offset + i}", focusOn(s), newTag = s?.seriesId?.takeIf { it in newEpisodes }?.let { "library_new_$it" }, hold = s) {
                         s?.let { nav.push(Screen.SeriesDetails(pid, it.seriesId)) }
                     }
                 }
                 fun movieItems(offset: Int) = items(movies.itemCount, key = movies.itemKey { "m${it.streamId}" }) { i ->
                     val m = movies[i]
-                    PosterCard(m?.name.orEmpty(), m?.poster, "library_item_${offset + i}", focusOn(m)) { m?.let { nav.push(Screen.MovieDetails(pid, it.streamId)) } }
+                    PosterCard(m?.name.orEmpty(), m?.poster, "library_item_${offset + i}", focusOn(m), hold = m) { m?.let { nav.push(Screen.MovieDetails(pid, it.streamId)) } }
                 }
                 when {
                     !both -> if (series) showItems(0) else movieItems(0)
@@ -260,6 +261,47 @@ internal fun Chip(label: String, selected: Boolean, tag: String, modifier: Modif
 }
 
 /** A poster with its title under it; [newTag] marks a series with new episodes. [width] fixes its size in a row. */
+/**
+ * Vivate: My Library: the films and series the viewer saved (Hold OK → Add to My Library, or My Library on a
+ * title's page), films first, newest saved first.
+ */
+@Composable
+internal fun MyLibraryGrid(pid: Long, modifier: Modifier = Modifier) {
+    val graph = LocalGraph.current
+    val nav = LocalNavigator.current
+    val phone = app.tiviate.ui.LocalFormFactor.current == app.tiviate.ui.FormFactor.PHONE
+    val movies by androidx.compose.runtime.remember(pid) { graph.db.vod().markedMovies(pid, app.tiviate.data.LibraryRepository.MY_LIST) }.collectAsStateWithLifecycle(emptyList())
+    val shows by androidx.compose.runtime.remember(pid) { graph.db.vod().markedSeries(pid, app.tiviate.data.LibraryRepository.MY_LIST) }.collectAsStateWithLifecycle(emptyList())
+    if (movies.isEmpty() && shows.isEmpty()) {
+        Box(modifier.fillMaxSize().testTag("my_library_empty"), contentAlignment = Alignment.Center) {
+            Text(
+                t("Nothing in My Library yet. Hold OK on a film or series (or press and hold it) and choose Add to My Library."),
+                Modifier.padding(24.dp), style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.BodySize),
+            )
+        }
+        return
+    }
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(posterCell(phone)), modifier = modifier.fillMaxSize().testTag("my_library_grid"),
+        contentPadding = PaddingValues(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (movies.isNotEmpty()) {
+            item(key = "h_movies", span = { GridItemSpan(maxLineSpan) }) { Text(t("Movies"), style = TextStyle(color = Tokens.Cyan, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold)) }
+            items(movies.size, key = { "m${movies[it].streamId}" }) { i ->
+                val m = movies[i]
+                PosterCard(m.name, m.poster, "my_library_item_$i", hold = m) { nav.push(Screen.MovieDetails(pid, m.streamId)) }
+            }
+        }
+        if (shows.isNotEmpty()) {
+            item(key = "h_series", span = { GridItemSpan(maxLineSpan) }) { Text(t("Series"), style = TextStyle(color = Tokens.Cyan, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold)) }
+            items(shows.size, key = { "s${shows[it].seriesId}" }) { i ->
+                val s = shows[i]
+                PosterCard(s.name, s.cover, "my_library_item_${movies.size + i}", hold = s) { nav.push(Screen.SeriesDetails(pid, s.seriesId)) }
+            }
+        }
+    }
+}
+
 /** Vivate: a poster's width in the grids (Settings → Movies & Series → Poster size); phones a little smaller. */
 @Composable
 internal fun posterCell(phone: Boolean): androidx.compose.ui.unit.Dp {
@@ -272,10 +314,12 @@ internal fun posterCell(phone: Boolean): androidx.compose.ui.unit.Dp {
 @Composable
 internal fun PosterCard(
     title: String, poster: String?, tag: String, onFocus: (Boolean) -> Unit = {}, newTag: String? = null, width: Dp? = null, rank: Int? = null,
+    /** Vivate: the film or series (a MovieEntity or SeriesEntity) whose menu Hold OK opens; null = no menu. */
+    hold: Any? = null,
     onClick: () -> Unit,
 ) {
     FocusSurface(
-        onClick = onClick, modifier = (if (width != null) Modifier.width(width) else Modifier).testTag(tag).onFocusChanged { onFocus(it.hasFocus) },
+        onClick = onClick, onLongClick = hold?.let { h -> { TitleMenuState.item = h } }, modifier = (if (width != null) Modifier.width(width) else Modifier).testTag(tag).onFocusChanged { onFocus(it.hasFocus) },
         shape = Tokens.SmallShape, scale = 1.05f,
     ) {
         Column {

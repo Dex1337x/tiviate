@@ -74,8 +74,8 @@ fun PersonScreen(playlistId: Long, personId: Long) {
                 val modifier = if (i == 0) Modifier.focusRequester(first) else Modifier
                 Box(modifier) {
                     when (item) {
-                        is MovieEntity -> PosterCard(item.name, item.poster, "person_item_$i", width = 110.dp) { nav.push(Screen.MovieDetails(playlistId, item.streamId)) }
-                        is SeriesEntity -> PosterCard(item.name, item.cover, "person_item_$i", width = 110.dp) { nav.push(Screen.SeriesDetails(playlistId, item.seriesId)) }
+                        is MovieEntity -> PosterCard(item.name, item.poster, "person_item_$i", width = 110.dp, hold = item) { nav.push(Screen.MovieDetails(playlistId, item.streamId)) }
+                        is SeriesEntity -> PosterCard(item.name, item.cover, "person_item_$i", width = 110.dp, hold = item) { nav.push(Screen.SeriesDetails(playlistId, item.seriesId)) }
                     }
                 }
             }

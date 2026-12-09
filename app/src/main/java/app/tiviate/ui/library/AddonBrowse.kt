@@ -362,6 +362,10 @@ object AddonMemory {
     var source by mutableStateOf(-1)
     var sourceKey by mutableStateOf<String?>(null)
     var seriesTab by mutableStateOf(false)
+    /** Vivate: the My Library tab (beside Movies and Series) is open. */
+    var myLibraryTab by mutableStateOf(false)
+    /** Vivate: "Movies & Series opens on" (Settings) applies once per start; after that it opens where it was left. */
+    var startApplied = false
     private val places = HashMap<String, Place>()
     fun forType(type: String) = places.getOrPut(type) { Place() }
 }

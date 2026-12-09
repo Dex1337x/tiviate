@@ -231,7 +231,7 @@ private fun ExtraButtons(playlistId: Long, itemKey: String, trailer: String?, ti
         if (trailer != null) item { ActionButton(t("Trailer"), { Trailer.open(context, trailer, title) }, tag = "details_trailer", icon = Icons.Rounded.Movie) }
         item {
             ActionButton(
-                if (onList) t("On my list") else t("My list"), { scope.launch { graph.library.toggleMark(playlistId, itemKey, LibraryRepository.MY_LIST) } },
+                if (onList) t("In My Library") else t("My Library"), { scope.launch { graph.library.toggleMark(playlistId, itemKey, LibraryRepository.MY_LIST) } },
                 tag = "details_mylist", icon = if (onList) Icons.Rounded.Check else Icons.Rounded.Add,
             )
         }

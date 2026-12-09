@@ -320,7 +320,7 @@ fun AppRoot() {
             }
             // Vivate: a restore in progress also keeps the keys and the focus away from the screen behind it.
             val restoring by RestoreProgress.state.collectAsState()
-            val dialogOpen = app.tiviate.ui.components.UpdatePrompt.release != null || pinRequest != null || settingsLocked || reminderDue != null || askProfile || crashOffer || restoreUri != null || restoring != null
+            val dialogOpen = app.tiviate.ui.library.TitleMenuState.item != null || app.tiviate.ui.components.UpdatePrompt.release != null || pinRequest != null || settingsLocked || reminderDue != null || askProfile || crashOffer || restoreUri != null || restoring != null
             // The dialog kept the focus away from the screen; when it closes, hand the focus back
             // (otherwise nothing is focused and the first key press is lost).
             val screensFocus = remember { androidx.compose.ui.focus.FocusRequester() }
@@ -439,6 +439,8 @@ fun AppRoot() {
                     }, onDismiss = { graph.reminderDue.value = null })
                 }
             }
+            // Vivate: Hold OK on a film or series (My Library, watched, hide…), over whichever screen it was held on.
+            app.tiviate.ui.library.TitleMenuHost()
             // Vivate: drawn last, over every screen. It used to sit under them, so a restore started on the welcome
             // screen (backup sent from the phone) showed nothing until Vivate restarted by itself minutes later.
             RestoreProgressScreen()

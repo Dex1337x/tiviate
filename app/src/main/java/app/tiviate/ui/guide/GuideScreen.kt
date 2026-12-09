@@ -422,6 +422,8 @@ fun GuideScreen() {
     BackHandler(enabled = LocalScreenActive.current) {
         when {
             playlistPickerOpen -> playlistPickerOpen = false
+            // Vivate: "Back in the guide returns to the channel" (Settings → Remote control).
+            backToVideo && settings.guideBackToChannel && sheet == null && details == null -> nav.back()
             sheet != null -> sheet = null
             details != null -> details = null
             side == SideNav.RAIL -> side = SideNav.GROUPS

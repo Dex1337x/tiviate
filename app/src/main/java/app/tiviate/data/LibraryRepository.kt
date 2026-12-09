@@ -190,6 +190,38 @@ class LibraryRepository(private val db: TiviateDatabase, private val http: OkHtt
         else db.vod().addMark(VodMarkEntity(playlistId, itemKey, kind, System.currentTimeMillis()))
     }
 
+    // --- Vivate: Hold OK on a film or series (My Library, watched, hide)
+    /** Marks a film as seen (off Continue watching) or forgets where the viewer was in it. */
+    suspend fun setMovieWatched(m: MovieEntity, watched: Boolean, now: Long = System.currentTimeMillis()) {
+        val key = movieKey(m.streamId)
+        if (!watched) { db.vod().deleteProgress(m.playlistId, key); return }
+        val duration = db.vod().progress(m.playlistId, key)?.durationMs?.takeIf { it > 0 } ?: 1L
+        db.vod().saveProgress(WatchProgressEntity(m.playlistId, key, m.name, m.poster, 0, duration, now, null, finished = true))
+    }
+
+    /** Every episode seen (the last one latest, so no "next episode" card), or none. Needs the provider for the episodes. */
+    suspend fun setSeriesWatched(p: PlaylistEntity, s: SeriesEntity, watched: Boolean, now: Long = System.currentTimeMillis()) {
+        if (!watched) { db.vod().deleteSeriesProgress(p.id, s.seriesId); return }
+        val episodes = seriesInfo(p, s.seriesId).episodes.sortedWith(compareBy({ it.season }, { it.episode }))
+        db.withTransaction {
+            episodes.forEachIndexed { i, e ->
+                db.vod().saveProgress(
+                    WatchProgressEntity(p.id, episodeKey(e.id), "${s.name} · S${e.season} E${e.episode} · ${e.title}", e.image ?: s.cover, 0, 1, now - episodes.size + i, s.seriesId, finished = true),
+                )
+            }
+        }
+    }
+
+    /** The first episode, from the start (Hold OK → Play from the first episode). */
+    suspend fun seriesFromStart(p: PlaylistEntity, s: SeriesEntity): VodPlay? =
+        seriesInfo(p, s.seriesId).episodes.minWithOrNull(compareBy({ it.season }, { it.episode }))?.let { episodePlay(p, s.seriesId, s.name, it, s.cover, 0) }
+
+    suspend fun lastProgressOfSeries(playlistId: Long, seriesId: Long) = db.vod().lastProgressOfSeries(playlistId, seriesId)
+
+    /** Hidden titles are gone from the grids, rows and search until shown again (Settings → Player → Hidden films and series). */
+    suspend fun setTitleHidden(playlistId: Long, itemKey: String, hidden: Boolean, now: Long = System.currentTimeMillis()) =
+        if (hidden) db.vod().addMark(VodMarkEntity(playlistId, itemKey, HIDDEN_TITLE, now)) else db.vod().removeMark(playlistId, itemKey, HIDDEN_TITLE)
+
     // --- Groups the viewer hid: gone from the rows, the grid and search; My list, Favorites and Continue watching keep their titles
     fun groups(playlistId: Long, series: Boolean) = if (series) db.vod().seriesGroups(playlistId) else db.vod().movieGroups(playlistId)
     suspend fun setGroupsHidden(playlistId: Long, series: Boolean, names: List<String?>, hidden: Boolean, now: Long = System.currentTimeMillis()) =
@@ -231,6 +263,8 @@ class LibraryRepository(private val db: TiviateDatabase, private val http: OkHtt
         const val FAVORITE = 1
         const val HIDDEN_GROUP = 2
         const val REMOVED_FROM_RESUME = 3
+        /** Vivate: a film or series hidden from Movies & Series (Hold OK → Hide). */
+        const val HIDDEN_TITLE = 4
 
         fun creds(p: PlaylistEntity) = requireNotNull(libraryCreds(p))
 
