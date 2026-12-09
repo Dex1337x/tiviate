@@ -344,11 +344,13 @@ private fun VpnTab(app: AppState) {
     var busy by remember { mutableStateOf(false) }
     var provider by remember { mutableStateOf(Vpn.providers.first()) }
     var name by remember { mutableStateOf("") }
+    var ovUser by remember { mutableStateOf("") }
+    var ovPass by remember { mutableStateOf("") }
     suspend fun refresh() { status = if (Vpn.isUp()) "Connected" else "Not connected" }
     LaunchedEffect(Unit) { refresh() }
     val active = c.vpnProfiles.firstOrNull { it.id == c.vpnActive } ?: c.vpnProfiles.firstOrNull()
     Heading("VPN")
-    Caption("WireGuard VPNs (Surfshark, Proton VPN, Mullvad, Windscribe, IVPN, AirVPN or any WireGuard server). On a PC the whole computer goes through the VPN while it is on. Uses the official WireGuard app on Windows and wireguard-tools on Linux; connecting asks for the administrator password.")
+    Caption("WireGuard (.conf) or OpenVPN (.ovpn) files; OpenVPN uses the official OpenVPN client. WireGuard VPNs (Surfshark, Proton VPN, Mullvad, Windscribe, IVPN, AirVPN or any WireGuard server). On a PC the whole computer goes through the VPN while it is on. Uses the official WireGuard app on Windows and wireguard-tools on Linux; connecting asks for the administrator password.")
     Vpn.missing()?.let { Caption(it) }
     Text("Status: $status", style = TextStyle(color = if (status == "Connected") C.Accent else C.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold))
     if (c.vpnProfiles.isNotEmpty()) {
@@ -396,14 +398,17 @@ private fun VpnTab(app: AppState) {
     Heading("Add a VPN")
     Choice("Provider", provider) { provider = Vpn.providers.after(provider) }
     Field("Name (optional)", name) { name = it }
-    Button("Choose the .conf file…") {
-        val dialog = java.awt.FileDialog(null as java.awt.Frame?, "WireGuard config (.conf)", java.awt.FileDialog.LOAD)
+    Field("OpenVPN username (if the .ovpn asks for one)", ovUser) { ovUser = it }
+    Field("OpenVPN password", ovPass, secret = true) { ovPass = it }
+    Button("Choose the .conf or .ovpn file…") {
+        val dialog = java.awt.FileDialog(null as java.awt.Frame?, "VPN file (.conf or .ovpn)", java.awt.FileDialog.LOAD)
         dialog.isVisible = true
         val file = dialog.files.firstOrNull() ?: return@Button
         val text = runCatching { if (file.length() > 256 * 1024) "" else file.readText() }.getOrDefault("")
         val err = Vpn.check(text)
         if (err != null) { status = err; return@Button }
-        val p = VpnProfile("wg" + System.currentTimeMillis().toString(36), name.trim().ifBlank { "$provider · ${file.nameWithoutExtension}" }, provider, text)
+        val p = VpnProfile("wg" + System.currentTimeMillis().toString(36), name.trim().ifBlank { "$provider · ${file.nameWithoutExtension}" }, provider, text, ovUser.trim(), ovPass)
+        ovUser = ""; ovPass = ""
         app.update { it.copy(vpnProfiles = it.vpnProfiles + p, vpnActive = p.id) }
         name = ""
         status = "Added ${p.name}. Press Connect."
