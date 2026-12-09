@@ -15,7 +15,7 @@ const val FAVORITES = "\u0001favorites"
 const val ALL = "\u0001all"
 const val RECENT = "\u0001recent"
 
-enum class Screen { LIVE, GUIDE, MOVIES, SERIES, MULTI }
+enum class Screen { LIVE, GUIDE, MOVIES, SERIES, MULTI, ADDONS }
 
 /** The whole app's state: sources, channels, guide, what plays and what the screen shows. */
 class AppState(private val scope: CoroutineScope) {

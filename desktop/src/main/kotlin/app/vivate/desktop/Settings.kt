@@ -42,12 +42,12 @@ fun SettingsWindow(app: AppState) {
         title = "Vivate settings",
     ) {
         var tab by remember { mutableStateOf(if (app.config.sources.isEmpty()) 0 else 0) }
-        val tabs = listOf("Playlists", "Appearance", "Playback", "Channels", "VPN", "Backup", "About")
+        val tabs = listOf("Playlists", "Appearance", "Playback", "Channels", "VPN", "Addons", "Backup", "About")
         Row(Modifier.fillMaxSize().background(C.Background)) {
             Column(Modifier.width(200.dp).fillMaxHeight().background(C.Surface).padding(vertical = 16.dp)) {
                 tabs.forEachIndexed { i, label ->
                     RailRow(
-                        when (i) { 0 -> Icons.Rounded.PlaylistPlay; 1 -> Icons.Rounded.Palette; 2 -> Icons.Rounded.PlayCircle; 3 -> Icons.Rounded.LiveTv; 4 -> Icons.Rounded.VpnKey; 5 -> Icons.Rounded.Backup; else -> Icons.Rounded.Info },
+                        when (i) { 0 -> Icons.Rounded.PlaylistPlay; 1 -> Icons.Rounded.Palette; 2 -> Icons.Rounded.PlayCircle; 3 -> Icons.Rounded.LiveTv; 4 -> Icons.Rounded.VpnKey; 5 -> Icons.Rounded.Extension; 6 -> Icons.Rounded.Backup; else -> Icons.Rounded.Info },
                         label, null, tab == i,
                     ) { tab = i }
                 }
@@ -59,7 +59,8 @@ fun SettingsWindow(app: AppState) {
                     2 -> PlaybackTab(app)
                     3 -> ChannelsTab(app)
                     4 -> VpnTab(app)
-                    5 -> BackupRow(app)
+                    5 -> AddonsTab(app)
+                    6 -> BackupRow(app)
                     else -> AboutTab()
                 }
             }
@@ -399,4 +400,23 @@ private fun VpnTab(app: AppState) {
         status = "Added ${p.name}. Press Connect."
     }
     Caption("Get the .conf on your provider's site (signed in), e.g. Surfshark: VPN → Manual setup → WireGuard; Proton: Downloads → WireGuard configuration; Mullvad: WireGuard configuration.")
+}
+
+/** Vivate: addon links (Stremio-style manifest.json or stremio://). */
+@Composable
+private fun AddonsTab(app: AppState) {
+    var link by remember { mutableStateOf("") }
+    Heading("Addons")
+    Caption("Stremio-style addons: their films and series appear under Addons in the menu. Only direct streams play on the PC (no torrents).")
+    app.config.addons.forEach { a ->
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(Addons.base(a), Modifier.weight(1f), style = TextStyle(color = C.Text, fontSize = 14.sp))
+            Button("Remove") { app.update { it.copy(addons = it.addons - a) } }
+        }
+    }
+    Field("Addon link (manifest.json)", link) { link = it }
+    Button("Add", primary = true) {
+        val l = link.trim()
+        if (l.startsWith("http") || l.startsWith("stremio://")) { app.update { it.copy(addons = it.addons + l) }; link = "" }
+    }
 }

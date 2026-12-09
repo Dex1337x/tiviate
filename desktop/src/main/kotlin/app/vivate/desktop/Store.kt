@@ -72,6 +72,8 @@ data class Config(
     val lockedGroups: List<String> = emptyList(),
     /** Programme reminders "<sourceId>|<channel key>|<start ms>|<title>". */
     val reminders: List<String> = emptyList(),
+    /** Stremio-style addon links (manifest.json). */
+    val addons: List<String> = emptyList(),
 )
 
 /** The settings file: %APPDATA%\Vivate on Windows, ~/.config/vivate on Linux. */

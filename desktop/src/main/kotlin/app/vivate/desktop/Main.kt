@@ -207,6 +207,7 @@ private fun Home(app: AppState) {
                 Screen.MOVIES -> VodScreen(app, series = false)
                 Screen.SERIES -> VodScreen(app, series = true)
                 Screen.MULTI -> MultiViewScreen(app)
+                Screen.ADDONS -> AddonsScreen(app)
             }
         }
     }
@@ -247,6 +248,7 @@ private fun SideRail(app: AppState, modifier: Modifier) {
         Spacer(Modifier.height(10.dp))
         RailRow(Icons.Rounded.LiveTv, "Live TV", null, app.screen == Screen.LIVE) { app.screen = Screen.LIVE }
         RailRow(Icons.Rounded.CalendarMonth, "TV guide", null, app.screen == Screen.GUIDE) { app.screen = Screen.GUIDE }
+        if (app.config.addons.isNotEmpty()) RailRow(Icons.Rounded.Extension, "Addons", null, app.screen == Screen.ADDONS) { app.screen = Screen.ADDONS }
         RailRow(Icons.Rounded.GridView, "Multi-view", MultiView.channels.size.takeIf { it > 0 }, app.screen == Screen.MULTI) { app.screen = Screen.MULTI }
         if (app.movies.isNotEmpty()) RailRow(Icons.Rounded.Movie, "Movies", app.movies.size, app.screen == Screen.MOVIES) { app.screen = Screen.MOVIES; vodGroup = null }
         if (app.series.isNotEmpty()) RailRow(Icons.Rounded.Tv, "Series", app.series.size, app.screen == Screen.SERIES) { app.screen = Screen.SERIES; vodGroup = null }
