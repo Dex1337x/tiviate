@@ -74,6 +74,7 @@ class AppState(private val scope: CoroutineScope) {
         LogoFolder.index(config.logoFolder)
         scope.launch { while (true) { delay(30_000); minute = System.currentTimeMillis() } }
         scope.launch { while (true) { delay(10_000); saveProgress() } }
+        scope.launch { Player.state.collect { if (it.error != null && playingVod != null) tryNextArchive() } }
         scope.launch { while (true) { delay(5_000); if (sleepAt in 1..System.currentTimeMillis()) { sleepAt = 0; saveProgress(); Player.stop(); fullscreen = false } } }
     }
 
@@ -248,6 +249,29 @@ class AppState(private val scope: CoroutineScope) {
         vodPlaying = key?.let { VodProgress(it, title, poster, url, startMs, 0, System.currentTimeMillis()) }
         Player.play(url, null, null, config, startMs)
         fullscreen = true
+    }
+
+    /** Vivate: archive links still to try for the catch-up programme playing (the next one when one fails). */
+    private var archiveLinks: List<Pair<String, String>> = emptyList()
+
+    /** Plays an aired programme from the archive: Xtream's timeshift, or the forms other servers use. */
+    fun playArchive(c: Channel, p: Programme) {
+        if (locked(c)) { pinFor = c; return }
+        val xtream = active?.kind == "xtream"
+        val urls = app.tiviate.core.catchup.Catchup.urls(if (xtream) "xc" else "auto", null, c.url, p.start, p.stop, System.currentTimeMillis())
+        if (urls.isEmpty()) { say("No archive for this channel"); return }
+        current = c
+        archiveLinks = urls.drop(1).map { "${c.name} · ${p.title}" to it }
+        playUrl("${c.name} · ${p.title}", urls.first())
+        say("From the archive: ${p.title}")
+    }
+
+    /** Called when playback fails: the next archive link, if any; true when one was tried. */
+    fun tryNextArchive(): Boolean {
+        val (title, url) = archiveLinks.firstOrNull() ?: return false
+        archiveLinks = archiveLinks.drop(1)
+        playUrl(title, url)
+        return true
     }
 
     fun progressOf(key: String) = config.progress.firstOrNull { it.key == key }

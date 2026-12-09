@@ -50,10 +50,14 @@ fun GuideGrid(app: AppState, modifier: Modifier) {
     val now = app.minute
     val list = app.shown
     val hours = app.config.guideHours.coerceIn(2, 6)
-    val start = now - (now % 1_800_000L) // the half hour we're in
-    val end = start + 24 * 3_600_000L
+    // Vivate: the guide reaches back a day for catch-up; it opens on the half hour we're in.
+    val nowSlot = now - (now % 1_800_000L)
+    val start = nowSlot - 24 * 3_600_000L
+    val end = nowSlot + 24 * 3_600_000L
     val pxPerMin = 6f
     val hScroll = rememberScrollState()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    LaunchedEffect(Unit) { hScroll.scrollTo(with(density) { (24 * 60 * pxPerMin).dp.roundToPx() }) }
     val channelW = 230.dp
     Column(modifier) {
         // Time ruler
@@ -95,12 +99,15 @@ fun GuideGrid(app: AppState, modifier: Modifier) {
                                 if (from > cursor) Spacer(Modifier.width(((from - cursor) / 60_000f * pxPerMin).dp))
                                 val w = ((p.stop - from) / 60_000f * pxPerMin).coerceAtLeast(2f)
                                 val onAir = now in p.start until p.stop
+                                val aired = p.stop <= now
                                 Box(
                                     Modifier.width(w.dp).fillMaxHeight().padding(end = 2.dp).clip(C.small)
-                                        .background(if (onAir) C.Raised else C.Surface).clickable { app.selected = i; app.play(c) }.padding(horizontal = 8.dp),
+                                        .background(if (onAir) C.Raised else C.Surface)
+                                        // An aired programme plays from the provider's archive (catch-up), when it keeps one.
+                                        .clickable { app.selected = i; if (aired) app.playArchive(c, p) else app.play(c) }.padding(horizontal = 8.dp),
                                     contentAlignment = Alignment.CenterStart,
                                 ) {
-                                    Text(p.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(color = if (onAir) C.Text else C.TextSecondary, fontSize = 13.sp, fontWeight = if (onAir) FontWeight.SemiBold else FontWeight.Normal))
+                                    Text((if (aired) "⟲ " else "") + p.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(color = if (onAir) C.Text else C.TextSecondary, fontSize = 13.sp, fontWeight = if (onAir) FontWeight.SemiBold else FontWeight.Normal))
                                 }
                                 cursor = p.stop
                             }
