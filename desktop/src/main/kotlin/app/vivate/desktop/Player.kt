@@ -68,6 +68,43 @@ object Player {
         mp.media().play(url, *options.toTypedArray())
     }
 
+    /** Vivate: next sound track; its name. */
+    fun cycleAudio(): String {
+        val mp = component?.mediaPlayer() ?: return "No sound tracks"
+        val tracks = mp.audio().trackDescriptions().filter { it.id() >= 0 }
+        if (tracks.isEmpty()) return "One sound track"
+        val i = tracks.indexOfFirst { it.id() == mp.audio().track() }
+        val next = tracks[(i + 1).mod(tracks.size)]
+        mp.audio().setTrack(next.id())
+        return "Sound: " + next.description()
+    }
+
+    /** Next subtitles (or off); their name. */
+    fun cycleSubtitles(): String {
+        val mp = component?.mediaPlayer() ?: return "No subtitles"
+        val tracks = mp.subpictures().trackDescriptions()
+        if (tracks.size <= 1) return "No subtitles"
+        val i = tracks.indexOfFirst { it.id() == mp.subpictures().track() }
+        val next = tracks[(i + 1).mod(tracks.size)]
+        mp.subpictures().setTrack(next.id())
+        return if (next.id() < 0) "Subtitles off" else "Subtitles: " + next.description()
+    }
+
+    private val shapes = listOf(null to "Original", "16:9" to "16:9", "4:3" to "4:3", "21:9" to "21:9", "fill" to "Fill the screen")
+    private var shape = 0
+    /** Next picture shape: original, 16:9, 4:3, 21:9, fill. */
+    fun cycleShape(): String {
+        val mp = component?.mediaPlayer() ?: return ""
+        shape = (shape + 1) % shapes.size
+        val (ratio, label) = shapes[shape]
+        when (ratio) {
+            null -> { mp.video().setAspectRatio(null); mp.video().setScale(0f) }
+            "fill" -> { mp.video().setAspectRatio(null); mp.video().setCropGeometry(null); mp.video().setScale(0f) ; mp.video().setAspectRatio(component!!.width.toString() + ":" + component!!.height.toString()) }
+            else -> mp.video().setAspectRatio(ratio)
+        }
+        return "Picture: $label"
+    }
+
     fun stop() { component?.mediaPlayer()?.controls()?.stop() }
 
     fun togglePause() { component?.mediaPlayer()?.controls()?.pause() }

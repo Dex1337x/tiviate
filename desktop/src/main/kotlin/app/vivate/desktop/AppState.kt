@@ -42,6 +42,18 @@ class AppState(private val scope: CoroutineScope) {
     fun vodKey(v: Vod) = "${active?.id}|${if (v.series) "s" else "m"}${v.id}"
     fun toggle(list: (Config) -> List<String>, set: (Config, List<String>) -> Config, key: String) =
         update { c -> val l = list(c); set(c, if (key in l) l - key else l + key) }
+    /** Vivate: a short message over the video (sound, subtitles, sleep timer…), and when it was shown. */
+    var toast by mutableStateOf<Pair<String, Long>?>(null)
+    fun say(text: String) { toast = text to System.currentTimeMillis() }
+    /** Sleep timer: playback stops at this time (ms), or 0. */
+    var sleepAt by mutableStateOf(0L)
+    fun cycleSleep() {
+        val steps = listOf(0, 15, 30, 60, 90, 120)
+        val left = if (sleepAt == 0L) 0 else ((sleepAt - System.currentTimeMillis()) / 60_000).toInt()
+        val next = steps.firstOrNull { it > left + 1 } ?: 0
+        sleepAt = if (next == 0) 0 else System.currentTimeMillis() + next * 60_000L
+        say(if (next == 0) "Sleep timer off" else "Stops in $next minutes")
+    }
     var showSettings by mutableStateOf(config.sources.isEmpty())
     var search by mutableStateOf("")
     var typedNumber by mutableStateOf("")
@@ -62,6 +74,7 @@ class AppState(private val scope: CoroutineScope) {
         LogoFolder.index(config.logoFolder)
         scope.launch { while (true) { delay(30_000); minute = System.currentTimeMillis() } }
         scope.launch { while (true) { delay(10_000); saveProgress() } }
+        scope.launch { while (true) { delay(5_000); if (sleepAt in 1..System.currentTimeMillis()) { sleepAt = 0; saveProgress(); Player.stop(); fullscreen = false } } }
     }
 
     val active: Source? get() = config.sources.firstOrNull { it.id == config.activeId } ?: config.sources.firstOrNull()

@@ -90,6 +90,11 @@ fun main() {
             Box(Modifier.fillMaxSize().background(C.Background)) {
                 if (app.fullscreen) FullscreenVideo(app) else Home(app)
                 UpdateBar(Modifier.align(Alignment.TopCenter))
+                app.toast?.let { (text, at) ->
+                    LaunchedEffect(at) { kotlinx.coroutines.delay(2_500); if (app.toast?.second == at) app.toast = null }
+                    Text(text, Modifier.align(Alignment.BottomCenter).padding(48.dp).background(C.Surface, C.shape).padding(horizontal = 20.dp, vertical = 10.dp),
+                        style = TextStyle(color = C.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold))
+                }
                 if (app.typedNumber.isNotEmpty()) {
                     Text(app.typedNumber, Modifier.align(Alignment.TopEnd).padding(32.dp).background(C.Surface, C.shape).padding(horizontal = 24.dp, vertical = 12.dp),
                         style = TextStyle(color = C.Text, fontSize = 40.sp, fontWeight = FontWeight.Bold))
@@ -132,6 +137,11 @@ private fun handleKey(app: AppState, e: KeyEvent): Boolean {
         e.key == Key.Spacebar && !typing -> Player.togglePause()
         (e.key == Key.I || (e.key == Key.Menu && live)) && !typing -> app.banner = System.currentTimeMillis()
         e.key == Key.M && !typing -> Player.toggleMute()
+        // Vivate: as the Android player's options.
+        e.key == Key.A && !typing -> app.say(Player.cycleAudio())
+        e.key == Key.S && !typing -> app.say(Player.cycleSubtitles())
+        e.key == Key.Z && !typing -> app.say(Player.cycleShape())
+        e.key == Key.T && !typing -> app.cycleSleep()
         ch in '0'..'9' && !typing -> app.digit(ch)
         (ch == '+' || ch == '=') && !typing -> volume(app, +10)
         ch == '-' && !typing -> volume(app, -10)

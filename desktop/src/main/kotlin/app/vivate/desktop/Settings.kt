@@ -170,6 +170,7 @@ private fun PlaybackTab(app: AppState) {
     Toggle("Back (Esc) in the guide returns to the channel", c.guideBackToChannel) { app.update { it.copy(guideBackToChannel = !it.guideBackToChannel) } }
     Toggle("Game controller", c.controller) { app.update { it.copy(controller = !it.controller) } }
     Choice("Hidden films and series", if (c.hiddenVod.isEmpty()) "None" else "${c.hiddenVod.size} · click to show them all") { app.update { it.copy(hiddenVod = emptyList()) } }
+    Caption("Keys while watching: A sound track · S subtitles · Z picture shape · T sleep timer · Space pause · M mute · +/- volume · F fullscreen · I info.")
     Caption("D-pad or left stick: arrows · A / Cross: OK · B / Circle: back · X: info (on a poster: its menu) · Y: fullscreen · LB / RB: channel down / up · triggers: volume · View / Share: previous channel. Windows takes Xbox (XInput) controllers; PlayStation pads work through Steam or DS4Windows.")
     Caption("Changes to playback apply from the next channel.")
 }
