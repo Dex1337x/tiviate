@@ -28,6 +28,7 @@ import androidx.compose.ui.window.DialogWindow
 import androidx.compose.ui.window.rememberDialogState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import app.tiviate.core.sports.Leagues
 import kotlinx.coroutines.withContext
 import java.awt.FileDialog
 import java.awt.Frame
@@ -418,8 +419,8 @@ private fun AddonsTab(app: AppState) {
     Heading("Sports")
     Toggle("Live scores and today's games (from ESPN)", c.sports) { app.update { it.copy(sports = !it.sports) } }
     if (c.sports) {
-        val picked = c.sportsLeagues.ifEmpty { app.tiviate.core.sports.Leagues.defaults("IE").toList() }
-        app.tiviate.core.sports.Leagues.ALL.filter { !it.id.startsWith("cricket") }.forEach { l ->
+        val picked = c.sportsLeagues.ifEmpty { Leagues.defaults("IE").toList() }
+        Leagues.ALL.filter { !it.id.startsWith("cricket") }.forEach { l ->
             Toggle(l.name, l.id in picked) { app.update { it.copy(sportsLeagues = if (l.id in picked) picked - l.id else picked + l.id) } }
         }
     }
