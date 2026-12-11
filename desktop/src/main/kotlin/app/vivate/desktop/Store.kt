@@ -81,6 +81,15 @@ data class Config(
     val p2p: Boolean = true,
     /** Use only the guide links set on a playlist, not also the provider's own guide. */
     val onlyMyGuides: Boolean = false,
+    // More of Android's settings
+    val guideEveryHours: Int = 12,
+    val sortChannels: String = "PLAYLIST", // PLAYLIST, NAME, NUMBER
+    val tidyNames: Boolean = false,
+    val swapUpDown: Boolean = false,
+    val audioLanguage: String = "",
+    val subtitlesOn: Boolean = false,
+    val subtitleLanguage: String = "",
+    val showDescriptions: Boolean = true,
     val sportsLeagues: List<String> = emptyList(),
 )
 

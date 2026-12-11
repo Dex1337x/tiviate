@@ -74,6 +74,8 @@ class AppState(private val scope: CoroutineScope) {
         LogoFolder.index(config.logoFolder)
         scope.launch { while (true) { delay(30_000); minute = System.currentTimeMillis() } }
         scope.launch { while (true) { delay(10_000); saveProgress() } }
+        // Vivate: the guide again every few hours (Settings → Channels → Update the guide every).
+        scope.launch { while (true) { delay(config.guideEveryHours.coerceAtLeast(1) * 3_600_000L); active?.let { s -> if (channels.isNotEmpty()) loadGuide(s, channels) } } }
         // Reminders: a minute before the programme starts.
         scope.launch {
             while (true) {
@@ -115,11 +117,17 @@ class AppState(private val scope: CoroutineScope) {
             return@derivedStateOf channels.filter { c -> val n = fold(c.name); words.all { it in n } }
         }
         val visible = if (hiddenSet.isEmpty()) channels else channels.filter { "$src|${it.group}" !in hiddenSet }
+        // Vivate: Settings → Channels → Sort channels.
+        fun sorted(l: List<Channel>) = when (config.sortChannels) {
+            "NAME" -> l.sortedBy { fold(it.name) }
+            "NUMBER" -> l.sortedBy { it.number }
+            else -> l
+        }
         when (group) {
-            ALL -> visible
+            ALL -> sorted(visible)
             FAVORITES -> config.favorites.mapNotNull { f -> if (!f.startsWith("$src|")) null else byKey[f.substringAfter('|')] }
             RECENT -> config.recent.mapNotNull { f -> if (!f.startsWith("$src|")) null else byKey[f.substringAfter('|')] }
-            else -> visible.filter { it.group == group }
+            else -> sorted(visible.filter { it.group == group })
         }
     }
 
@@ -171,7 +179,8 @@ class AppState(private val scope: CoroutineScope) {
             val result = withContext(Dispatchers.IO) { runCatching { Loader.channels(s) } }
             loading = false
             result.onFailure { error = "Couldn't load ${s.name}: ${it.message ?: it.javaClass.simpleName}" }
-            val list = result.getOrDefault(emptyList())
+            // Vivate: "Tidier channel names" drops country tags like "UK:", "|PL|", "[DE]".
+            val list = result.getOrDefault(emptyList()).let { l -> if (config.tidyNames) l.map { it.copy(name = tidy(it.name)) } else l }
             channels = list
             if (group !in setOf(ALL, FAVORITES, RECENT) && list.none { it.group == group }) group = ALL
             val last = config.lastChannel?.let { k -> list.firstOrNull { "${s.id}|${it.key}" == k } }
@@ -326,7 +335,9 @@ class AppState(private val scope: CoroutineScope) {
     fun progressOf(key: String) = config.progress.firstOrNull { it.key == key }
 
     /** Next or previous channel in the list on screen, going round at the ends. */
-    fun zap(forward: Boolean) {
+    fun zap(direction: Boolean) {
+        // Vivate: "Swap channel up and down".
+        val forward = direction != config.swapUpDown
         val list = shown
         if (list.isEmpty()) return
         val i = list.indexOf(current)
@@ -423,3 +434,7 @@ class AppState(private val scope: CoroutineScope) {
 
 fun hashPin(pin: String, salt: String): String =
     java.security.MessageDigest.getInstance("SHA-256").digest((salt + ":" + pin).toByteArray()).joinToString("") { "%02x".format(it) }
+
+/** "UK: BBC One", "|PL| TVP 1", "[DE] ZDF", "PL - Polsat" → the name without the country tag. */
+fun tidy(name: String): String =
+    name.replace(Regex("""^\s*(\[[A-Za-z]{2,4}]|\|[A-Za-z]{2,4}\||[A-Z]{2,4}\s*[:|\-–])\s*"""), "").trim().ifBlank { name }

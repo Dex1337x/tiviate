@@ -176,6 +176,13 @@ private fun PlaybackTab(app: AppState) {
     Choice("Buffer", "${c.bufferMs / 1000.0} s") { app.update { it.copy(bufferMs = listOf(500, 1000, 1500, 3000, 5000, 8000).after(it.bufferMs)) } }
     Caption("More buffer rides out a shaky connection; less starts channels faster.")
     Toggle("Hardware decoding", c.hardwareDecoding) { app.update { it.copy(hardwareDecoding = !it.hardwareDecoding) } }
+    val langs = listOf("" to "As the channel sends it", "pol" to "Polish", "eng" to "English", "gle" to "Irish", "ger" to "German", "fre" to "French", "spa" to "Spanish", "ita" to "Italian")
+    Choice("Sound language", langs.firstOrNull { it.first == c.audioLanguage }?.second ?: c.audioLanguage) { app.update { it.copy(audioLanguage = langs.map { l -> l.first }.after(it.audioLanguage)) } }
+    Toggle("Subtitles on", c.subtitlesOn) { app.update { it.copy(subtitlesOn = !it.subtitlesOn) } }
+    if (c.subtitlesOn) Choice("Subtitle language", langs.firstOrNull { it.first == c.subtitleLanguage }?.second?.replace("As the channel sends it", "Any") ?: c.subtitleLanguage) {
+        app.update { it.copy(subtitleLanguage = langs.map { l -> l.first }.after(it.subtitleLanguage)) }
+    }
+    Caption("Languages apply from the next channel or film. S while watching switches subtitles, A the sound track.")
     Toggle("Deinterlace (smoother 50i sport and news)", c.deinterlace) { app.update { it.copy(deinterlace = !it.deinterlace) } }
     Toggle("Play the last channel when Vivate opens", c.playLastOnStart) { app.update { it.copy(playLastOnStart = !it.playLastOnStart) } }
     Toggle("Open fullscreen", c.startFullscreen) { app.update { it.copy(startFullscreen = !it.startFullscreen) } }
@@ -200,6 +207,11 @@ private fun ChannelsTab(app: AppState) {
     Heading("Channels")
     Toggle("Show channel numbers", c.showNumbers) { app.update { it.copy(showNumbers = !it.showNumbers) } }
     Toggle("Number every group from 1", c.numberEachGroup) { app.update { it.copy(numberEachGroup = !it.numberEachGroup) } }
+    val sorts = mapOf("PLAYLIST" to "As in the playlist", "NAME" to "By name", "NUMBER" to "By number")
+    Choice("Sort channels", sorts[c.sortChannels] ?: "As in the playlist") { app.update { it.copy(sortChannels = sorts.keys.toList().after(it.sortChannels)) } }
+    Toggle("Tidier channel names (no \"UK:\", \"|PL|\" tags)", c.tidyNames) { app.update { it.copy(tidyNames = !it.tidyNames) }; app.reload() }
+    Toggle("Swap channel up and down", c.swapUpDown) { app.update { it.copy(swapUpDown = !it.swapUpDown) } }
+    Choice("Update the guide every", "${c.guideEveryHours} hours") { app.update { it.copy(guideEveryHours = listOf(2, 4, 6, 12, 24).after(it.guideEveryHours)) } }
     Heading("Parental control")
     var newPin by remember { mutableStateOf("") }
     Field(if (c.pinHash == null) "New PIN (4 digits or more)" else "Change PIN (4 digits or more)", newPin, secret = true) { newPin = it.filter(Char::isDigit).take(8) }

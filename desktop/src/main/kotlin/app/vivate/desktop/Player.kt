@@ -70,6 +70,9 @@ object Player {
             if (cfg.deinterlace) { add(":deinterlace=-1"); add(":deinterlace-mode=yadif") }
             add(":http-reconnect")
             if (startMs > 0) add(":start-time=${startMs / 1000}")
+            // Vivate: preferred sound and subtitle languages (Settings → Playback).
+            cfg.audioLanguage.takeIf { it.isNotBlank() }?.let { add(":audio-language=$it") }
+            if (cfg.subtitlesOn) add(":sub-language=" + cfg.subtitleLanguage.ifBlank { "any" })
         }
         mp.media().play(url, *options.toTypedArray())
     }
