@@ -1,6 +1,8 @@
 package app.vivate.desktop
 
 import com.sun.jna.NativeLibrary
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import uk.co.caprica.vlcj.binding.support.runtime.RuntimeUtil
