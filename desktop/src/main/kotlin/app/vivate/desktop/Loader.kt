@@ -106,11 +106,13 @@ object Loader {
         return out
     }
 
-    fun guideUrl(s: Source): String? = when {
-        s.epgUrl.isNotBlank() -> s.epgUrl
-        s.kind == "xtream" -> XtreamUrls.xmltv(creds(s))
-        else -> null
-    }
+    /**
+     * Vivate: every guide for [s]: the links set for it (one per line, or comma-separated), then the provider's own
+     * (Xtream) unless "Only my guide links" is on. Their programmes are merged; the first one wins for a channel.
+     */
+    fun guideUrls(s: Source, onlyMine: Boolean = false): List<String> =
+        s.epgUrl.split('\n', ',').map { it.trim() }.filter { it.startsWith("http") } +
+            (if (s.kind == "xtream" && !(onlyMine && s.epgUrl.isNotBlank())) listOf(XtreamUrls.xmltv(creds(s))) else emptyList())
 
     /** Programmes from 2 hours ago to 2 days ahead for the given guide ids (matched without case), and their icons. */
     fun guide(url: String, wanted: Set<String>): Guide {
@@ -120,7 +122,8 @@ object Loader {
         val now = System.currentTimeMillis()
         get(url).use { r ->
             check(r.isSuccessful) { "Guide answered HTTP ${r.code}" }
-            val parser = XmltvParser({ org.kxml2.io.KXmlParser() }, now - 2 * 3_600_000L, now + 48 * 3_600_000L)
+            // A day back (catch-up in the guide) to two days ahead.
+            val parser = XmltvParser({ org.kxml2.io.KXmlParser() }, now - 24 * 3_600_000L, now + 48 * 3_600_000L)
             parser.parse(Decompress.wrap(r.body.byteStream()), object : XmltvHandler {
                 override fun onChannel(c: XmltvChannel) { c.iconUrl?.let { icons[c.id.lowercase()] = it } }
                 override fun wantsChannel(channelId: String) = channelId.lowercase() in ids

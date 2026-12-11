@@ -369,7 +369,8 @@ fun VideoPanel(app: AppState, modifier: Modifier) {
                 Modifier.padding(24.dp), style = TextStyle(color = C.Text, fontSize = 15.sp),
             )
         } else {
-            SwingPanel(background = Color.Black, modifier = Modifier.fillMaxSize(), factory = { comp })
+            // Vivate draws the frames itself (VLC's own window stayed black on many PCs).
+            FrameView(comp, Modifier.fillMaxSize(), fill = Player.ratio == -1f, ratio = Player.ratio?.takeIf { it > 0 })
             if (app.current == null && app.playingVod == null) Text("Pick a channel to start watching", style = TextStyle(color = C.TextSecondary, fontSize = 16.sp))
             if (ps.buffering && !ps.playing) Text("Loading…", Modifier.background(C.Surface.copy(alpha = 0.8f), C.small).padding(12.dp), style = TextStyle(color = C.Text, fontSize = 15.sp))
             ps.error?.let { Text(it, Modifier.background(C.Surface, C.small).padding(12.dp), style = TextStyle(color = C.Error, fontSize = 15.sp)) }

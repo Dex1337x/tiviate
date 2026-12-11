@@ -97,6 +97,7 @@ private fun <T> List<T>.after(v: T): T = this[(indexOf(v).coerceAtLeast(0) + 1) 
 
 @Composable
 private fun PlaylistsTab(app: AppState) {
+    var editing by remember { mutableStateOf<String?>(null) }
     Heading("Playlists")
     PhoneLinkBox(app)
     if (app.config.sources.isEmpty()) Caption("No playlists yet. Add one below, or restore a backup from the phone or TV in Backup.")
@@ -113,10 +114,18 @@ private fun PlaylistsTab(app: AppState) {
                 Text(s.name, style = TextStyle(color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold))
                 Text(when (s.kind) { "xtream" -> "Xtream Codes"; "file" -> "M3U file"; else -> "M3U link" }, style = TextStyle(color = C.TextSecondary, fontSize = 13.sp))
             }
+            Icon(Icons.Rounded.Edit, "Edit", tint = C.TextSecondary, modifier = Modifier.padding(end = 12.dp).size(22.dp).clickable { editing = if (editing == s.id) null else s.id })
             Icon(Icons.Rounded.Refresh, "Update", tint = C.TextSecondary, modifier = Modifier.padding(end = 12.dp).size(22.dp).clickable { app.setActive(s.id); app.reload() })
             Icon(Icons.Rounded.Delete, "Remove", tint = C.TextSecondary, modifier = Modifier.size(22.dp).clickable { app.removeSource(s.id) })
         }
+        if (editing == s.id) EditPlaylist(app, s) { editing = null }
     }
+    // Vivate: the TV guide (EPG) for the playlist in use.
+    Heading("TV guide (EPG)")
+    Caption(app.guideStatus.ifBlank { "Pick a playlist to load its guide." })
+    Toggle("Only my guide links (not the provider's own guide too)", app.config.onlyMyGuides) { app.update { it.copy(onlyMyGuides = !it.onlyMyGuides) }; app.reload() }
+    Caption("Add guide links to a playlist with its ✎ button (XMLTV, .xml or .xml.gz; several allowed, one per line).")
+    Button("Reload the guide") { app.reload() }
     AddPlaylist(app)
 }
 
@@ -492,6 +501,31 @@ private fun PhoneLinkBox(app: AppState) {
             Text("Code: $code", style = TextStyle(color = C.Text, fontSize = 24.sp, fontWeight = FontWeight.Bold))
             Caption("Send a playlist login or link, an addon or a WireGuard VPN file. Your firewall may ask to allow Vivate on private networks.")
             Button("Close") { l.stop(); link = null }
+        }
+    }
+}
+
+/** Vivate: a playlist's details: name, link or login, guide (EPG) links and user agent. */
+@Composable
+private fun EditPlaylist(app: AppState, s: Source, onDone: () -> Unit) {
+    var name by remember(s.id) { mutableStateOf(s.name) }
+    var url by remember(s.id) { mutableStateOf(s.url) }
+    var user by remember(s.id) { mutableStateOf(s.user) }
+    var pass by remember(s.id) { mutableStateOf(s.pass) }
+    var epg by remember(s.id) { mutableStateOf(s.epgUrl) }
+    var ua by remember(s.id) { mutableStateOf(s.userAgent) }
+    Column(Modifier.fillMaxWidth().background(C.Raised, C.small).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Field("Name", name) { name = it }
+        if (s.kind != "file") Field(if (s.kind == "xtream") "Server" else "Playlist link", url) { url = it }
+        if (s.kind == "xtream") { Field("Username", user) { user = it }; Field("Password", pass, secret = true) { pass = it } }
+        Field("Guide (EPG) links, one per line or comma-separated", epg) { epg = it }
+        Field("User agent (optional)", ua) { ua = it }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button("Save changes", primary = true) {
+                app.updateSource(s.copy(name = name.trim().ifBlank { s.name }, url = url.trim(), user = user.trim(), pass = pass, epgUrl = epg.trim(), userAgent = ua.trim()))
+                onDone()
+            }
+            Button("Cancel") { onDone() }
         }
     }
 }

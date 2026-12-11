@@ -7,7 +7,6 @@ import uk.co.caprica.vlcj.binding.support.runtime.RuntimeUtil
 import uk.co.caprica.vlcj.factory.discovery.NativeDiscovery
 import uk.co.caprica.vlcj.player.base.MediaPlayer
 import uk.co.caprica.vlcj.player.base.MediaPlayerEventAdapter
-import uk.co.caprica.vlcj.player.component.EmbeddedMediaPlayerComponent
 import java.io.File
 
 /** What the video is doing, for the spinner and error text. */
@@ -21,15 +20,22 @@ object Player {
     private val _state = MutableStateFlow(PlayState())
     val state: StateFlow<PlayState> = _state
 
-    /** Null when libVLC could not be found: the UI then explains what to install. */
-    val component: EmbeddedMediaPlayerComponent? by lazy { create() }
+    /** libVLC, found once: bundled with the Windows build, the system VLC on Linux. Null when it isn't there. */
+    val factory: uk.co.caprica.vlcj.factory.MediaPlayerFactory? by lazy {
+        runCatching {
+            val bundled = System.getProperty("compose.application.resources.dir")?.let { File(it, "vlc") }?.takeIf { it.isDirectory }
+            if (bundled != null) NativeLibrary.addSearchPath(RuntimeUtil.getLibVlcLibraryName(), bundled.absolutePath)
+            else NativeDiscovery().discover()
+            uk.co.caprica.vlcj.factory.MediaPlayerFactory("--no-video-title-show")
+        }.getOrNull()
+    }
 
-    private fun create(): EmbeddedMediaPlayerComponent? = runCatching {
-        val bundled = System.getProperty("compose.application.resources.dir")?.let { File(it, "vlc") }?.takeIf { it.isDirectory }
-        if (bundled != null) NativeLibrary.addSearchPath(RuntimeUtil.getLibVlcLibraryName(), bundled.absolutePath)
-        else NativeDiscovery().discover()
-        EmbeddedMediaPlayerComponent().also { c ->
-            c.mediaPlayer().events().addMediaPlayerEventListener(object : MediaPlayerEventAdapter() {
+    /** Null when libVLC could not be found: the UI then explains what to install. Frames are drawn by Vivate. */
+    val component: FramePlayer? by lazy { create() }
+
+    private fun create(): FramePlayer? = runCatching {
+        FramePlayer(factory ?: return@runCatching null).also { c ->
+            c.mediaPlayer.events().addMediaPlayerEventListener(object : MediaPlayerEventAdapter() {
                 override fun buffering(mediaPlayer: MediaPlayer, newCache: Float) {
                     _state.value = _state.value.copy(buffering = newCache < 100f, error = null)
                 }
@@ -45,15 +51,15 @@ object Player {
 
     /** Position and length in ms of what plays (films and episodes), null before it is known. */
     fun position(): Pair<Long, Long>? {
-        val s = component?.mediaPlayer()?.status() ?: return null
+        val s = component?.mediaPlayer?.status() ?: return null
         val len = s.length()
         return if (len > 0) s.time() to len else null
     }
 
-    fun seekBy(ms: Long) { component?.mediaPlayer()?.controls()?.skipTime(ms) }
+    fun seekBy(ms: Long) { component?.mediaPlayer?.controls()?.skipTime(ms) }
 
     fun play(url: String, userAgent: String?, referrer: String?, cfg: Config, startMs: Long = 0) {
-        val mp = component?.mediaPlayer() ?: return
+        val mp = component?.mediaPlayer ?: return
         _state.value = PlayState(buffering = true)
         val options = buildList {
             add(":network-caching=${cfg.bufferMs}")
@@ -70,7 +76,7 @@ object Player {
 
     /** Vivate: next sound track; its name. */
     fun cycleAudio(): String {
-        val mp = component?.mediaPlayer() ?: return "No sound tracks"
+        val mp = component?.mediaPlayer ?: return "No sound tracks"
         val tracks = mp.audio().trackDescriptions().filter { it.id() >= 0 }
         if (tracks.isEmpty()) return "One sound track"
         val i = tracks.indexOfFirst { it.id() == mp.audio().track() }
@@ -81,7 +87,7 @@ object Player {
 
     /** Next subtitles (or off); their name. */
     fun cycleSubtitles(): String {
-        val mp = component?.mediaPlayer() ?: return "No subtitles"
+        val mp = component?.mediaPlayer ?: return "No subtitles"
         val tracks = mp.subpictures().trackDescriptions()
         if (tracks.size <= 1) return "No subtitles"
         val i = tracks.indexOfFirst { it.id() == mp.subpictures().track() }
@@ -90,29 +96,24 @@ object Player {
         return if (next.id() < 0) "Subtitles off" else "Subtitles: " + next.description()
     }
 
-    private val shapes = listOf(null to "Original", "16:9" to "16:9", "4:3" to "4:3", "21:9" to "21:9", "fill" to "Fill the screen")
+    private val shapes = listOf(null to "Original", 16f / 9f to "16:9", 4f / 3f to "4:3", 21f / 9f to "21:9", -1f to "Fill the screen")
     private var shape = 0
+    /** The picture's drawn shape (null = its own; -1 = fill the space). */
+    var ratio by androidx.compose.runtime.mutableStateOf<Float?>(null); private set
     /** Next picture shape: original, 16:9, 4:3, 21:9, fill. */
     fun cycleShape(): String {
-        val mp = component?.mediaPlayer() ?: return ""
         shape = (shape + 1) % shapes.size
-        val (ratio, label) = shapes[shape]
-        when (ratio) {
-            null -> { mp.video().setAspectRatio(null); mp.video().setScale(0f) }
-            // The window's own shape: the picture stretches to fill it.
-            "fill" -> component?.let { c -> if (c.width > 0 && c.height > 0) mp.video().setAspectRatio("${c.width}:${c.height}") }
-            else -> mp.video().setAspectRatio(ratio)
-        }
-        return "Picture: $label"
+        ratio = shapes[shape].first
+        return "Picture: " + shapes[shape].second
     }
 
-    fun stop() { component?.mediaPlayer()?.controls()?.stop() }
+    fun stop() { component?.mediaPlayer?.controls()?.stop() }
 
-    fun togglePause() { component?.mediaPlayer()?.controls()?.pause() }
+    fun togglePause() { component?.mediaPlayer?.controls()?.pause() }
 
-    fun toggleMute() { component?.mediaPlayer()?.audio()?.mute() }
+    fun toggleMute() { component?.mediaPlayer?.audio()?.mute() }
 
-    fun setVolume(v: Int) { component?.mediaPlayer()?.audio()?.setVolume(v.coerceIn(0, 200)) }
+    fun setVolume(v: Int) { component?.mediaPlayer?.audio()?.setVolume(v.coerceIn(0, 200)) }
 
     fun release() { runCatching { component?.release() } }
 }

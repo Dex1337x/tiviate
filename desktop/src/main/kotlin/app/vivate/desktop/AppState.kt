@@ -188,14 +188,34 @@ class AppState(private val scope: CoroutineScope) {
         }
     }
 
+    /** Vivate: guide (EPG) loading state for Settings: "" when fine, else what went wrong. */
+    var guideStatus by mutableStateOf("")
+
     private fun loadGuide(s: Source, list: List<Channel>) {
-        val url = Loader.guideUrl(s) ?: return
+        val urls = Loader.guideUrls(s, config.onlyMyGuides)
+        if (urls.isEmpty()) { guideStatus = "No guide link for this playlist"; return }
         val ids = list.mapNotNull { it.epgId?.takeIf { id -> id.isNotBlank() } }.toSet()
-        if (ids.isEmpty()) return
+        if (ids.isEmpty()) { guideStatus = "The playlist's channels have no guide ids (tvg-id)"; return }
         scope.launch {
-            val g = withContext(Dispatchers.IO) { runCatching { Loader.guide(url, ids) }.getOrNull() }
-            if (g != null && active?.id == s.id) guide = g
+            val progs = HashMap<String, List<Programme>>()
+            val icons = HashMap<String, String>()
+            val errors = ArrayList<String>()
+            for (u in urls) {
+                val g = withContext(Dispatchers.IO) { runCatching { Loader.guide(u, ids) } }
+                g.onSuccess { r -> r.programmes.forEach { (k, v) -> progs.putIfAbsent(k, v) }; r.icons.forEach { (k, v) -> icons.putIfAbsent(k, v) } }
+                    .onFailure { errors += u.substringAfter("://").substringBefore('/') + ": " + (it.message ?: "failed") }
+            }
+            if (active?.id == s.id) {
+                guide = Guide(progs, icons)
+                guideStatus = if (errors.isEmpty()) "${progs.size} channels with listings" else "${progs.size} channels with listings · " + errors.joinToString("; ")
+            }
         }
+    }
+
+    /** Vivate: saves changes to a playlist (name, links, guide links, user agent), then reloads it. */
+    fun updateSource(s: Source) {
+        update { c -> c.copy(sources = c.sources.map { if (it.id == s.id) s else it }) }
+        if (active?.id == s.id) reload()
     }
 
     fun programmes(c: Channel): List<Programme> = c.epgId?.lowercase()?.let { guide.programmes[it] }.orEmpty()

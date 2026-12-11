@@ -14,7 +14,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import uk.co.caprica.vlcj.player.component.EmbeddedMediaPlayerComponent
 
 /**
  * Vivate Desktop: multi-view, up to 4 channels at once in a grid (as on Android). Each tile has its own libVLC
@@ -23,7 +22,7 @@ import uk.co.caprica.vlcj.player.component.EmbeddedMediaPlayerComponent
 object MultiView {
     val channels = mutableStateListOf<Channel>()
     var sound by mutableStateOf(0)
-    private val players = HashMap<String, EmbeddedMediaPlayerComponent>()
+    private val players = HashMap<String, FramePlayer>()
 
     fun add(c: Channel): Boolean {
         if (channels.any { it.key == c.key }) return true
@@ -38,15 +37,15 @@ object MultiView {
         sound = sound.coerceAtMost((channels.size - 1).coerceAtLeast(0))
     }
 
-    fun player(c: Channel, cfg: Config): EmbeddedMediaPlayerComponent? = players[c.key] ?: runCatching {
-        Player.component ?: return null // libVLC found and set up by the main player
-        EmbeddedMediaPlayerComponent().also { comp ->
+    fun player(c: Channel, cfg: Config): FramePlayer? = players[c.key] ?: runCatching {
+        val f = Player.factory ?: return null
+        FramePlayer(f).also { comp ->
             players[c.key] = comp
-            comp.mediaPlayer().media().play(c.url, ":network-caching=${cfg.bufferMs}", ":http-user-agent=${c.userAgent ?: Loader.UA}", ":http-reconnect")
+            comp.mediaPlayer.media().play(c.url, ":network-caching=${cfg.bufferMs}", ":http-user-agent=${c.userAgent ?: Loader.UA}", ":http-reconnect")
         }
     }.getOrNull()
 
-    fun applySound() = channels.forEachIndexed { i, c -> players[c.key]?.mediaPlayer()?.audio()?.isMute = i != sound }
+    fun applySound() = channels.forEachIndexed { i, c -> players[c.key]?.mediaPlayer?.audio()?.isMute = i != sound }
 
     fun stopAll() { players.values.forEach { runCatching { it.release() } }; players.clear() }
 }
@@ -72,7 +71,7 @@ fun MultiViewScreen(app: AppState) {
                     val i = r * 2 + col
                     val c = list.getOrNull(i) ?: continue
                     Box(Modifier.weight(1f).fillMaxHeight().border(3.dp, if (i == MultiView.sound) C.Accent else Color.Transparent, C.small).background(Color.Black)) {
-                        MultiView.player(c, app.config)?.let { comp -> SwingPanel(background = Color.Black, modifier = Modifier.fillMaxSize(), factory = { comp }) }
+                        MultiView.player(c, app.config)?.let { comp -> FrameView(comp, Modifier.fillMaxSize()) }
                         Row(Modifier.align(Alignment.TopStart).background(C.Surface.copy(alpha = 0.85f)).padding(horizontal = 10.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text((if (i == MultiView.sound) "🔊 " else "") + c.name, style = TextStyle(color = C.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold))
                             Text("Sound", Modifier.clickable { MultiView.sound = i }, style = TextStyle(color = C.Accent, fontSize = 14.sp))

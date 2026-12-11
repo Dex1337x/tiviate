@@ -79,6 +79,8 @@ data class Config(
     val showClock: Boolean = true,
     val sports: Boolean = false,
     val p2p: Boolean = true,
+    /** Use only the guide links set on a playlist, not also the provider's own guide. */
+    val onlyMyGuides: Boolean = false,
     val sportsLeagues: List<String> = emptyList(),
 )
 

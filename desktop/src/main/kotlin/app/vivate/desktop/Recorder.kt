@@ -15,7 +15,7 @@ import kotlin.concurrent.schedule
 object Recorder {
     data class Job(val id: String, val title: String, val channel: String, val file: File, val endMs: Long)
 
-    private val factory by lazy { runCatching { Player.component; MediaPlayerFactory("--no-video-title-show") }.getOrNull() }
+    private val factory: MediaPlayerFactory? get() = Player.factory
     private val running = HashMap<String, Pair<Job, MediaPlayer>>()
     private val timer = Timer("recordings", true)
 
