@@ -334,7 +334,16 @@ class PlaylistRepository(
         return sources.minOf { it.lastSyncAt ?: return null }
     }
 
-    suspend fun delete(playlistId: Long) = syncLock.withLock {
+    suspend fun delete(playlistId: Long, whenGone: suspend () -> Unit = {}) {
+        // Gone from the list straight away: an update in progress (a big guide can take minutes)
+        // holds the lock, and waiting for it made Delete look like it did nothing.
+        db.playlists().delete(playlistId)
+        whenGone()
+        syncLock.withLock { removeLeftovers(playlistId) }
+    }
+
+    /** Everything the playlist left behind, including what an update running at delete time wrote. */
+    private suspend fun removeLeftovers(playlistId: Long) {
         db.withTransaction {
             db.epg().autoSource(playlistId)?.let { src ->
                 db.epg().deleteProgrammes(src.id)

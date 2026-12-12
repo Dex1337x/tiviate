@@ -117,6 +117,8 @@ import app.tiviate.ui.theme.Tokens
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.async
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import app.tiviate.ui.t
 import app.tiviate.ui.tf
@@ -889,13 +891,14 @@ private fun PlaylistsSection() {
                     // On the app's scope: leaving Settings right away must not stop a delete halfway.
                     graph.appScope.launch {
                         graph.player.stop()
-                        graph.playlists.delete(pending.id)
-                        val remaining = graph.db.playlists().all()
-                        if (remaining.isEmpty()) {
-                            graph.settings.update { it.copy(activePlaylistId = null, lastChannelKey = null, lastGroup = null) }
-                            nav.replaceAll(Screen.Welcome)
-                        } else if (settings.activePlaylistId == pending.id) {
-                            graph.settings.update { it.copy(activePlaylistId = (remaining.firstOrNull { p -> p.enabled } ?: remaining.first()).id, lastChannelKey = null, lastGroup = null) }
+                        graph.playlists.delete(pending.id) {
+                            val remaining = graph.db.playlists().all()
+                            if (remaining.isEmpty()) {
+                                graph.settings.update { it.copy(activePlaylistId = null, lastChannelKey = null, lastGroup = null) }
+                                withContext(Dispatchers.Main) { nav.replaceAll(Screen.Welcome) }
+                            } else if (settings.activePlaylistId == pending.id) {
+                                graph.settings.update { it.copy(activePlaylistId = (remaining.firstOrNull { p -> p.enabled } ?: remaining.first()).id, lastChannelKey = null, lastGroup = null) }
+                            }
                         }
                     }
                 }, Modifier.focusRequester(first), primary = true, tag = "confirm_delete")
