@@ -877,6 +877,10 @@ private fun PlaylistsSection() {
     val playlists by graph.playlists.playlists.collectAsStateWithLifecycle(emptyList())
     val settings by graph.settings.settings.collectAsStateWithLifecycle(AppSettings())
     var confirm by remember { mutableStateOf<PlaylistEntity?>(null) }
+    // After Delete or Cancel focus comes back to the playlists, not the top of Settings:
+    // (index of the card to focus, id that must be gone from the list first or null).
+    var refocus by remember { mutableStateOf<Pair<Int, Long?>?>(null) }
+    val refocusRequester = remember { FocusRequester() }
 
     val pending = confirm
     if (pending != null) {
@@ -887,6 +891,7 @@ private fun PlaylistsSection() {
             Caption(t("Its channels, favorites and history on this device are removed."))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 ActionButton(t("Delete"), {
+                    refocus = playlists.indexOfFirst { it.id == pending.id }.coerceAtLeast(0) to pending.id
                     confirm = null
                     // On the app's scope: leaving Settings right away must not stop a delete halfway.
                     graph.appScope.launch {
@@ -902,7 +907,7 @@ private fun PlaylistsSection() {
                         }
                     }
                 }, Modifier.focusRequester(first), primary = true, tag = "confirm_delete")
-                ActionButton(t("Cancel"), { confirm = null })
+                ActionButton(t("Cancel"), { refocus = playlists.indexOfFirst { it.id == pending.id }.coerceAtLeast(0) to null; confirm = null })
             }
         }
         return
@@ -953,10 +958,15 @@ private fun PlaylistsSection() {
         Caption(t("Hidden groups are left out when a playlist loads, guide included: much faster with very big playlists. Showing a group again reloads the playlist."))
         // The same player model the Live screen uses: switching here plays the new playlist there.
         val player: app.tiviate.ui.player.PlayerViewModel = androidx.lifecycle.viewmodel.compose.viewModel(factory = app.tiviate.ui.player.PlayerViewModel.factory(graph))
+        val target = refocus?.takeIf { r -> r.second == null || playlists.none { it.id == r.second } }
+            ?.first?.coerceAtMost(playlists.lastIndex)?.takeIf { it >= 0 }
+        LaunchedEffect(target, playlists.size) {
+            if (target != null) { focusSoon(refocusRequester); refocus = null }
+        }
         playlists.forEachIndexed { i, p ->
             // Keyed: after Move up / down the focused button travels with its playlist.
             androidx.compose.runtime.key(p.id) {
-                PlaylistCard(i, p, active = p.id == settings.activePlaylistId, movable = playlists.size > 1, onDelete = { confirm = p }, onUse = { player.switchPlaylist(p.id); nav.replaceAll(Screen.Player) })
+                PlaylistCard(i, p, active = p.id == settings.activePlaylistId, movable = playlists.size > 1, deleteFocus = refocusRequester.takeIf { i == target }, onDelete = { confirm = p }, onUse = { player.switchPlaylist(p.id); nav.replaceAll(Screen.Player) })
             }
         }
         if (playlists.any { !it.enabled }) Caption(t("A playlist that is off keeps its channels but is not updated, not offered when switching and not used as a backup."))
@@ -1014,7 +1024,7 @@ private fun PlaylistsSection() {
 }
 
 @Composable
-private fun PlaylistCard(index: Int, p: PlaylistEntity, active: Boolean, movable: Boolean, onDelete: () -> Unit, onUse: () -> Unit) {
+private fun PlaylistCard(index: Int, p: PlaylistEntity, active: Boolean, movable: Boolean, deleteFocus: FocusRequester? = null, onDelete: () -> Unit, onUse: () -> Unit) {
     val graph = LocalGraph.current
     val nav = LocalNavigator.current
     val scope = rememberCoroutineScope()
@@ -1127,7 +1137,7 @@ private fun PlaylistCard(index: Int, p: PlaylistEntity, active: Boolean, movable
                 ActionButton(t("Move up"), { scope.launch { graph.playlists.move(p.id, up = true) } }, tag = "playlist_up_$index", icon = Icons.Rounded.ArrowUpward)
                 ActionButton(t("Move down"), { scope.launch { graph.playlists.move(p.id, up = false) } }, tag = "playlist_down_$index", icon = Icons.Rounded.ArrowDownward)
             }
-            ActionButton(t("Delete"), onDelete, tag = "playlist_delete_$index", icon = Icons.Rounded.Delete, danger = true)
+            ActionButton(t("Delete"), onDelete, deleteFocus?.let { Modifier.focusRequester(it) } ?: Modifier, tag = "playlist_delete_$index", icon = Icons.Rounded.Delete, danger = true)
         }
     }
 }
