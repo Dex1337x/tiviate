@@ -2037,7 +2037,7 @@ private fun AboutSection() {
             app.tiviate.ui.components.QrImage(link, 260.dp)
         }
         // Owner (4 Dec 2026): a report straight to the developer, also from a TV with no app to share to (GitHub #31).
-        // Vivate: reports go to the modder's GitHub (issues), never to the original developer.
+        // Vivate: reports go to the developer's private ntfy.sh topic (Reports.RELAY), never to the original author.
         if (app.tiviate.data.Reports.available) {
             val graph = LocalGraph.current
             val settings by graph.settings.screenSettings.collectAsStateWithLifecycle(AppSettings())

@@ -4,7 +4,6 @@ import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
-import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -23,22 +22,23 @@ class ReportsTest {
     fun tearDown() = server.shutdown()
 
     @Test
-    fun aReportIsPostedWithoutLoginsAndItsNumberComesBack() = runBlocking {
-        server.enqueue(MockResponse().setBody("""{"number":42}"""))
+    fun aReportIsSentWithoutLoginsAndANumberComesBack() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"id":"abc"}"""))
         val number = Reports.post(
-            OkHttpClient(), server.url("/").toString().trimEnd('/'), kind = "report",
+            OkHttpClient(), server.url("/topic").toString(), kind = "report",
             note = "Archive on http://me:secret@prov.tv/live/me/secret/1.ts stays live", log = "Player: Playing index.m3u8",
             version = "0.7.7", android = "12", device = "Philips 65OLED935",
         )
-        assertEquals(42, number)
+        assertTrue(number in 1000..9999)
         val request = server.takeRequest()
-        assertEquals("/report", request.path)
-        val body = JSONObject(request.body.readUtf8())
-        assertEquals("report", body.getString("kind"))
-        assertEquals("0.7.7", body.getString("version"))
-        assertEquals("Philips 65OLED935", body.getString("device"))
-        assertTrue(body.getString("log").contains("Playing index.m3u8"))
-        assertFalse("no login in the note: ${body.getString("note")}", body.getString("note").contains("secret"))
+        assertEquals("PUT", request.method)
+        assertEquals("/topic", request.requestUrl!!.encodedPath)
+        assertTrue(request.getHeader("Title")!!.contains("#$number"))
+        assertEquals("vivate-report-$number.txt", request.getHeader("Filename"))
+        val body = request.body.readUtf8()
+        assertTrue(body.contains("Playing index.m3u8"))
+        assertTrue(body.contains("Philips 65OLED935"))
+        assertFalse("no login in the note", body.contains("secret") || request.requestUrl.toString().contains("secret"))
     }
 
     /** Owner (5 Dec 2026): problems Tiviate notices go by themselves (when turned on), at most one a day per device. */
@@ -60,7 +60,7 @@ class ReportsTest {
     fun aRelayThatSaysNoIsAnError() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(429).setBody("""{"error":"too many reports, try again in a minute"}"""))
         try {
-            Reports.post(OkHttpClient(), server.url("/").toString().trimEnd('/'), "crash", "", "log", "0.7.7", "12", "TV")
+            Reports.post(OkHttpClient(), server.url("/topic").toString(), "crash", "", "log", "0.7.7", "12", "TV")
             fail("expected an error")
         } catch (e: java.io.IOException) {
             assertTrue(e.message, e.message!!.contains("too many reports"))

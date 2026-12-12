@@ -6,6 +6,7 @@ import app.tiviate.BuildConfig
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -18,9 +19,11 @@ import org.json.JSONObject
  * automatic crash reports. What it holds: see PRIVACY.md.
  */
 object Reports {
-    /** The relay; empty until it runs, and then only Send logs (the share sheet) is offered. */
-    // Vivate: no relay of its own yet, so nothing goes to the original author; Send logs (share sheet) stays.
-    const val RELAY = ""
+    /**
+     * Vivate (owner, 12 Dec 2026): reports go to a private ntfy.sh topic; the developer gets each one on his phone
+     * (ntfy app) with the report attached. No account needed anywhere; the topic name is long and random.
+     */
+    const val RELAY = "https://ntfy.sh/vivate-reports-2e21c7edeeacd4a315922f48"
 
     /** The relay in use (tests point it at their own server). */
     @Volatile var relay: String = RELAY
@@ -59,15 +62,30 @@ object Reports {
     internal suspend fun post(
         http: OkHttpClient, relay: String, kind: String, note: String, log: String, version: String, android: String, device: String,
     ): Int = withContext(Dispatchers.IO) {
-        val body = JSONObject()
-            .put("kind", kind).put("version", version).put("android", android).put("device", device)
-            .put("note", Logs.clean(note).take(2_000)).put("log", log)
-            .toString().toRequestBody("application/json".toMediaType())
-        http.newCall(Request.Builder().url("$relay/report").post(body).build()).execute().use { response ->
-            val text = response.body.string()
-            val json = runCatching { JSONObject(text) }.getOrNull()
-            if (!response.isSuccessful) throw IOException(json?.optString("error")?.takeIf { it.isNotEmpty() } ?: "HTTP ${response.code}")
-            json?.optInt("number", 0)?.takeIf { it > 0 } ?: throw IOException("The relay gave no report number")
+        val number = kotlin.random.Random.nextInt(1000, 10000)
+        val cleanNote = Logs.clean(note).take(2_000)
+        val text = buildString {
+            append("Vivate ").append(kind).append(" #").append(number).append('\n')
+            append("Version: ").append(version).append("\nAndroid: ").append(android).append("\nDevice: ").append(device).append("\n\n")
+            if (cleanNote.isNotBlank()) append("What happened:\n").append(cleanNote).append("\n\n")
+            append(log)
         }
+        val ascii = { v: String -> v.map { if (it.code in 32..126) it else '?' }.joinToString("").take(200) }
+        val url = relay.toHttpUrl().newBuilder()
+            .addQueryParameter("message", cleanNote.ifBlank { "($kind, no note)" }.take(1_000))
+            .build()
+        val request = Request.Builder().url(url)
+            .header("Title", ascii("Vivate $kind #$number: $version, $device"))
+            .header("Filename", "vivate-$kind-$number.txt")
+            .header("Tags", if (kind == "report") "speech_balloon" else "warning")
+            .put(text.toRequestBody("text/plain; charset=utf-8".toMediaType()))
+            .build()
+        http.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                val json = runCatching { JSONObject(response.body.string()) }.getOrNull()
+                throw IOException(json?.optString("error")?.takeIf { it.isNotEmpty() } ?: "HTTP ${response.code}")
+            }
+        }
+        number
     }
 }
