@@ -271,10 +271,12 @@ class PlaylistRepository(
     }
 
     suspend fun deleteEpgSource(id: Long) {
-        db.withTransaction {
-            db.epg().deleteProgrammes(id)
+        // The source goes at once; its programmes (millions for a big guide) are cleared after.
+        // One big transaction was slow and was undone when leaving Settings cancelled it.
+        db.epg().deleteSource(id)
+        syncLock.withLock {
             db.epg().deleteChannels(id)
-            db.epg().deleteSource(id)
+            db.epg().deleteProgrammes(id)
         }
     }
 

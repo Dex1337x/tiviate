@@ -1182,7 +1182,7 @@ private fun GuideSection() {
                     ActionButton(if (s.enabled) t("Turn off") else t("Turn on"), {
                         scope.launch { graph.playlists.setEpgSourceEnabled(s.id, !s.enabled, settings.looseGuideMatch, settings.guideIdOnly) }
                     }, tag = "epg_enabled_${s.id}")
-                    if (s.origin == EpgOrigin.MANUAL) ActionButton(t("Remove"), { scope.launch { graph.playlists.deleteEpgSource(s.id) } })
+                    if (s.origin == EpgOrigin.MANUAL) ActionButton(t("Remove"), { graph.appScope.launch { graph.playlists.deleteEpgSource(s.id) } }, tag = "epg_remove_${s.id}")
                     if (sources.size > 1) {
                         ActionButton(t("Move up"), { scope.launch { graph.playlists.moveEpgSource(s.id, up = true) } }, tag = "epg_up_${s.id}")
                         ActionButton(t("Move down"), { scope.launch { graph.playlists.moveEpgSource(s.id, up = false) } }, tag = "epg_down_${s.id}")
