@@ -213,7 +213,7 @@ object PiaVpn {
     suspend fun disconnect() = lock.withLock {
         withContext(Dispatchers.IO) {
             runCatching { backend?.setState(tunnel, Tunnel.State.DOWN, null) }
-            _status.value = Status(State.OFF)
+            publish(Status(State.OFF)) // also takes the notification away
         }
     }
 

@@ -48,6 +48,14 @@ object VpnStatusNotification {
                 .setOnlyAlertOnce(true)
                 .setShowWhen(false)
                 .setContentIntent(pending)
+                // Android 14+ lets even ongoing notifications be swiped away: while the VPN is on it comes
+                // straight back, so Disconnect is always one pull-down away.
+                .setDeleteIntent(
+                    PendingIntent.getBroadcast(
+                        app, 2, android.content.Intent(app, RepostReceiver::class.java),
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                    ),
+                )
                 // Vivate: disconnect straight from the notification, without opening the app.
                 .addAction(
                     Notification.Action.Builder(
@@ -69,13 +77,23 @@ class DisconnectReceiver : android.content.BroadcastReceiver() {
     override fun onReceive(context: Context, intent: android.content.Intent) {
         val done = goAsync()
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             try {
+                // Gone at once, even while a connect in progress holds the VPN for a moment.
+                manager.cancel(2407)
                 // Off until the viewer connects again: no reconnecting on its own.
-                runCatching { PiaVpn.disconnect() }
-                (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(2407)
+                runCatching { kotlinx.coroutines.withTimeoutOrNull(8_000) { PiaVpn.disconnect() } }
+                manager.cancel(2407)
             } finally {
                 done.finish()
             }
         }
+    }
+}
+
+/** The notification was swiped away: back it comes while the VPN is still on. */
+class RepostReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: android.content.Intent) {
+        VpnStatusNotification.show(context, PiaVpn.status.value)
     }
 }
