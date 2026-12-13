@@ -1278,6 +1278,8 @@ internal class SurfaceSafeVideoRenderer(builder: androidx.media3.exoplayer.video
     androidx.media3.exoplayer.video.MediaCodecVideoRenderer(builder) {
     override fun codecNeedsSetOutputSurfaceWorkaround(name: String): Boolean = true
 
+}
+
 /**
  * Owner's report #1987 (film, AC-3 5.1, Google TV Streamer): with passthrough off the sink only claims stereo, the box's
  * Dolby decoder handed it 6 channels, and the film played silent until the player was changed. Everything with more than
@@ -1306,6 +1308,4 @@ internal fun stereoDownmix(): androidx.media3.common.audio.ChannelMixingAudioPro
         runCatching { mixer.putChannelMixingMatrix(androidx.media3.common.audio.ChannelMixingMatrix(count, 2, coefficients)) }
     }
     return mixer
-}
-
 }
