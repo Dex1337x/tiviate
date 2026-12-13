@@ -359,7 +359,7 @@ class ChannelRepository(
     }
 
     /** Channels whose name starts with the typed words, and programmes on now or in the next 3 hours. */
-    suspend fun search(playlistId: Long, text: String, favoritesFirst: Boolean = false): SearchResult {
+    suspend fun search(playlistId: Long, text: String, favoritesFirst: Boolean = false, withProgrammes: Boolean = true): SearchResult {
         val fts = ftsQuery(text) ?: return SearchResult(emptyList(), emptyList())
         var found = db.channels().search(playlistId, fts)
         // "Play a channel's repeats as its sources": search folds the repeats like the browsing lists do —
@@ -378,9 +378,13 @@ class ChannelRepository(
         val q = text.trim()
         val soon = now + 3 * 3_600_000L
         val day = 86_400_000L
-        val programmes = db.epg().searchProgrammes(q, now, soon, limit = 60)
-        val later = db.epg().searchProgrammes(q, soon, now + 7 * day, limit = 60).filter { it.startMs >= soon }
-        val past = db.epg().searchProgrammes(q, now - 7 * day, now, limit = 120).filter { it.stopMs <= now }
+        if (!withProgrammes) return SearchResult(channels, emptyList())
+        // One pass over the guide instead of three: with a big guide (hundreds of thousands of programmes)
+        // each LIKE scan took seconds on a TV box, and search looked like it did nothing.
+        val all = db.epg().searchProgrammes(q, now - 7 * day, now + 7 * day, limit = 600)
+        val programmes = all.filter { it.stopMs > now && it.startMs < soon }.take(60)
+        val later = all.filter { it.startMs >= soon }.take(60)
+        val past = all.filter { it.stopMs <= now }.sortedByDescending { it.startMs }.take(120)
         val byRef = chunkedIn((programmes + later + past).map { it.epgRef }.distinct()) { db.channels().byEpgRefs(playlistId, it) }
             .groupBy { it.epgRef }
         // Hidden channels and hidden groups stay out of search, as they do everywhere else (byEpgRefs has visible ones only).

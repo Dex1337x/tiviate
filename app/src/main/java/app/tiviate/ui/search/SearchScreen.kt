@@ -188,13 +188,22 @@ fun SearchScreen(sports: Boolean = false) {
             playlistScope != null -> listOf(playlistScope!!)
             else -> listOf(pid)
         }
-        val matches = if (text.isBlank()) emptyList() else searchIds.map { graph.channels.search(it, text, searchSettings.searchFavoritesFirst) }
-        result = if (text.isBlank()) SearchResult(emptyList(), emptyList()) else SearchResult(
+        fun merged(matches: List<SearchResult>) = SearchResult(
             channels = matches.flatMap { it.channels }.distinctBy { it.playlistId to it.stableKey }.take(50),
             programmes = matches.flatMap { it.programmes }.distinctBy { it.channel.playlistId to it.programme.id },
             later = matches.flatMap { it.later }.distinctBy { it.channel.playlistId to it.programme.id },
             archive = matches.flatMap { it.archive }.distinctBy { it.channel.playlistId to it.programme.id },
         )
+        if (text.isBlank()) result = SearchResult(emptyList(), emptyList())
+        else {
+            // Channels first (fast), then the guide's programmes; a failing step is logged, never leaves search blank.
+            runCatching { searchIds.map { graph.channels.search(it, text, searchSettings.searchFavoritesFirst, withProgrammes = false) } }
+                .onSuccess { result = merged(it) }
+                .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; app.tiviate.data.EventLog.problem("Search", "channels: ${it.message}") }
+            runCatching { searchIds.map { graph.channels.search(it, text, searchSettings.searchFavoritesFirst) } }
+                .onSuccess { result = merged(it) }
+                .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; app.tiviate.data.EventLog.problem("Search", "programmes: ${it.message}") }
+        }
         val q = text.trim()
         // Vivate: forgiving, ranked title search (accents, provider prefixes and small typos don't matter).
         val query = app.tiviate.data.FuzzyTitle.Query(q)
