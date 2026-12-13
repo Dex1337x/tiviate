@@ -535,6 +535,17 @@ class Media3Engine(
                 "rendered ${counters.renderedOutputBufferCount}, dropped ${counters.droppedBufferCount}, skipped ${counters.skippedOutputBufferCount}, " +
                 "android ${android.os.Build.VERSION.SDK_INT} ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}",
         )
+        // Owner's report #5886 (TeenNick, 1080 H.264 on the Streamer's MediaTek decoder): the box's decoder stops
+        // after ~12 frames on some channels every time. VLC plays those; software decoding of 1080 lags. So a channel
+        // that freezes moves to VLC (remembered, like any engine fallback), and software is the last resort.
+        val vlcOk = !vlcBroken && r.url !in vlcUnsupported && engineMemory.getBoolean("engine_enabled_VLC", true)
+        if (vlcOk) {
+            engineMemory.edit().putString(r.channelKey, Out.VLC.name).apply()
+            app.tiviate.data.EventLog.note("Player", "moved a channel that froze on the box's decoder to VLC")
+            _state.update { it.copy(notice = "This channel froze on the box's decoder: playing it with VLC") }
+            startCurrent(keepPlace = true)
+            return
+        }
         if (freezes >= 3) {
             softwareLinks += r.url
             _state.update { it.copy(notice = "This channel froze with hardware decoding: playing it with software decoding") }
