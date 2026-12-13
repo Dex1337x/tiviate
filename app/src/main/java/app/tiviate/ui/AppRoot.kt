@@ -432,13 +432,14 @@ fun AppRoot() {
                                 runCatching { app.tiviate.data.Reports.send(appContext, graph.http, "crash", "") }
                             }
                         } else null,
-                        app.tiviate.ui.player.Choice(if (app.tiviate.data.Reports.available) t("Share the log") else t("Send a report"), false) {
+                        // Owner (13 Dec 2026): sending to the developer is the option; sharing the log only without it.
+                        if (!app.tiviate.data.Reports.available) app.tiviate.ui.player.Choice(t("Send a report"), false) {
                             crashOffer = false
                             graph.appScope.launch(kotlinx.coroutines.Dispatchers.Main) { app.tiviate.data.Logs.share(appContext) }
-                        },
+                        } else null,
                         app.tiviate.ui.player.Choice(t("Not now"), false) { crashOffer = false; app.tiviate.data.Logs.forgetCrash(appContext.filesDir) },
                     ),
-                    message = t("A report helps fix it. Logins are taken out of it, and you choose where it goes."),
+                    message = t("A report helps fix it. Logins are taken out of it."),
                     tag = "crash_offer", onDismiss = { crashOffer = false; app.tiviate.data.Logs.forgetCrash(appContext.filesDir) },
                 ) }
                 grownUpsOnly -> app.tiviate.ui.components.PinDialog(t("This is for grown-ups. Enter the PIN"), onPin = ::unlock, onCancel = { nav.back() })

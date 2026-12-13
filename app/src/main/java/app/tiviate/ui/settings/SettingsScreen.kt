@@ -2014,27 +2014,31 @@ private fun AboutSection() {
         Text(t("Licence: GNU GPL v3.0"), style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize))
         val context = androidx.compose.ui.platform.LocalContext.current
         val scope = rememberCoroutineScope()
-        var logNote by remember { mutableStateOf<String?>(null) }
-        ActionButton(t("Send logs"), { scope.launch { if (!app.tiviate.data.Logs.share(context)) logNote = t("No app on this device can receive the log.") } }, tag = "about_send_logs")
-        Caption(logNote ?: t("Shares Vivate's recent log as a text file for a bug report. Links are cut down to their server name and logins are taken out."))
-        // Vivate: a GitHub issue with the version, the device and the latest events (links and logins taken out).
-        // A phone opens it; a TV shows it as a QR code to scan.
-        var issueLink by remember { mutableStateOf<String?>(null) }
-        val isPhone = LocalFormFactor.current != FormFactor.TV
-        ActionButton(t("Report a problem"), {
-            val crash = app.tiviate.data.Logs.lastCrash(context.filesDir)?.lineSequence()?.take(3)?.joinToString(" ").orEmpty()
-            val events = app.tiviate.data.Logs.clean(app.tiviate.data.EventLog.text()).lines().filter { it.isNotBlank() }.takeLast(15).joinToString("\n")
-            val body = ("What happened:\n\n\nVivate ${BuildConfig.VERSION_NAME} · Android ${android.os.Build.VERSION.RELEASE} · ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}\n" +
-                (if (crash.isNotBlank()) "Last crash: $crash\n" else "") + "\nLatest events:\n```\n$events\n```").take(1500)
-            val link = "https://github.com/Dex1337x/tiviate/issues/new?title=" + java.net.URLEncoder.encode("Problem: ", "UTF-8") + "&body=" + java.net.URLEncoder.encode(body, "UTF-8")
-            val opened = isPhone && runCatching {
-                context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(link)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-            }.isSuccess
-            issueLink = if (opened) null else link
-        }, tag = "about_report_issue")
-        issueLink?.let { link ->
-            Caption(t("Scan with your phone to open the report on GitHub, add what happened and send it."))
-            app.tiviate.ui.components.QrImage(link, 260.dp)
+        // Owner (13 Dec 2026): with reports going straight to the developer, that one button is all there is;
+        // Send logs and the GitHub report only show if the relay is ever off.
+        if (!app.tiviate.data.Reports.available) {
+            var logNote by remember { mutableStateOf<String?>(null) }
+            ActionButton(t("Send logs"), { scope.launch { if (!app.tiviate.data.Logs.share(context)) logNote = t("No app on this device can receive the log.") } }, tag = "about_send_logs")
+            Caption(logNote ?: t("Shares Vivate's recent log as a text file for a bug report. Links are cut down to their server name and logins are taken out."))
+            // Vivate: a GitHub issue with the version, the device and the latest events (links and logins taken out).
+            // A phone opens it; a TV shows it as a QR code to scan.
+            var issueLink by remember { mutableStateOf<String?>(null) }
+            val isPhone = LocalFormFactor.current != FormFactor.TV
+            ActionButton(t("Report a problem"), {
+                val crash = app.tiviate.data.Logs.lastCrash(context.filesDir)?.lineSequence()?.take(3)?.joinToString(" ").orEmpty()
+                val events = app.tiviate.data.Logs.clean(app.tiviate.data.EventLog.text()).lines().filter { it.isNotBlank() }.takeLast(15).joinToString("\n")
+                val body = ("What happened:\n\n\nVivate ${BuildConfig.VERSION_NAME} · Android ${android.os.Build.VERSION.RELEASE} · ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}\n" +
+                    (if (crash.isNotBlank()) "Last crash: $crash\n" else "") + "\nLatest events:\n```\n$events\n```").take(1500)
+                val link = "https://github.com/Dex1337x/tiviate/issues/new?title=" + java.net.URLEncoder.encode("Problem: ", "UTF-8") + "&body=" + java.net.URLEncoder.encode(body, "UTF-8")
+                val opened = isPhone && runCatching {
+                    context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(link)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                }.isSuccess
+                issueLink = if (opened) null else link
+            }, tag = "about_report_issue")
+            issueLink?.let { link ->
+                Caption(t("Scan with your phone to open the report on GitHub, add what happened and send it."))
+                app.tiviate.ui.components.QrImage(link, 260.dp)
+            }
         }
         // Owner (4 Dec 2026): a report straight to the developer, also from a TV with no app to share to (GitHub #31).
         // Vivate: reports go to the developer's private ntfy.sh topic (Reports.RELAY), never to the original author.
