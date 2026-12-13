@@ -589,6 +589,7 @@ class Media3Engine(
                         .setAudioCapabilities(androidx.media3.exoplayer.audio.AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES)
                         .setEnableFloatOutput(enableFloatOutput)
                         .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
+                        .setAudioProcessors(arrayOf(stereoDownmix()))
                         .build()
                 }
                 return object : ForwardingAudioSink(sink) {
@@ -663,6 +664,7 @@ class Media3Engine(
                     .setAudioCapabilities(androidx.media3.exoplayer.audio.AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES)
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
+                    .setAudioProcessors(arrayOf(stereoDownmix()))
                     .build()
             }
 
@@ -1275,4 +1277,35 @@ internal fun bufferByteCap(context: Context): Int {
 internal class SurfaceSafeVideoRenderer(builder: androidx.media3.exoplayer.video.MediaCodecVideoRenderer.Builder) :
     androidx.media3.exoplayer.video.MediaCodecVideoRenderer(builder) {
     override fun codecNeedsSetOutputSurfaceWorkaround(name: String): Boolean = true
+
+/**
+ * Owner's report #1987 (film, AC-3 5.1, Google TV Streamer): with passthrough off the sink only claims stereo, the box's
+ * Dolby decoder handed it 6 channels, and the film played silent until the player was changed. Everything with more than
+ * two channels is mixed down to stereo here (Android channel order: L R C LFE BL BR SL SR).
+ */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+internal fun stereoDownmix(): androidx.media3.common.audio.ChannelMixingAudioProcessor {
+    val mixer = androidx.media3.common.audio.ChannelMixingAudioProcessor()
+    val c = 0.7071f
+    // Per input channel: (to left, to right).
+    val layouts = mapOf(
+        1 to listOf(1f to 1f),
+        2 to listOf(1f to 0f, 0f to 1f),
+        3 to listOf(1f to 0f, 0f to 1f, c to c),
+        4 to listOf(1f to 0f, 0f to 1f, c to 0f, 0f to c),
+        5 to listOf(1f to 0f, 0f to 1f, c to c, c to 0f, 0f to c),
+        6 to listOf(1f to 0f, 0f to 1f, c to c, 0f to 0f, c to 0f, 0f to c),
+        7 to listOf(1f to 0f, 0f to 1f, c to c, 0f to 0f, c to 0f, 0f to c, 0.5f to 0.5f),
+        8 to listOf(1f to 0f, 0f to 1f, c to c, 0f to 0f, c to 0f, 0f to c, c to 0f, 0f to c),
+    )
+    for ((count, rows) in layouts) {
+        // Scaled so a loud scene can't clip once everything lands on two speakers.
+        val gain = 1f / maxOf(rows.sumOf { it.first.toDouble() }, 1.0).toFloat()
+        val coefficients = FloatArray(count * 2)
+        rows.forEachIndexed { input, (l, r) -> coefficients[input * 2] = l * gain; coefficients[input * 2 + 1] = r * gain }
+        runCatching { mixer.putChannelMixingMatrix(androidx.media3.common.audio.ChannelMixingMatrix(count, 2, coefficients)) }
+    }
+    return mixer
+}
+
 }
