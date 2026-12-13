@@ -347,11 +347,15 @@ fun SearchScreen(sports: Boolean = false) {
         }
         if (!sports) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TvTextField(
-                    t("Channel or programme"), text, { text = it }, Modifier.weight(1f).focusRequester(field),
-                    tag = "search_field", hint = t("Type a name…"), keyboardType = KeyboardType.Text,
-                    onSearch = { }, clearable = true,
-                )
+                // The Row's weight goes on a Box: handed to the field, its Column took it as a height and the
+                // box filled the screen, hiding every result (owner's photo, 13 Dec 2026).
+                androidx.compose.foundation.layout.Box(Modifier.weight(1f)) {
+                    TvTextField(
+                        t("Channel or programme"), text, { text = it }, Modifier.focusRequester(field),
+                        tag = "search_field", hint = t("Type a name…"), keyboardType = KeyboardType.Text,
+                        onSearch = { }, clearable = true,
+                    )
+                }
                 app.tiviate.ui.components.ActionButton(playlistScopeName, { playlistPicker = true }, tag = "search_playlist_scope")
                 // Voice search, where the device has a speech recognizer (many Fire TVs don't: the button stays away there).
                 if (canSpeak) app.tiviate.ui.components.ActionButton(t("Voice search"), { runCatching { listen.launch(speech) } }, tag = "search_voice", icon = androidx.compose.material.icons.Icons.Rounded.Mic)
