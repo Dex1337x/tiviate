@@ -520,7 +520,11 @@ class Media3Engine(
         val rendered = counters.renderedOutputBufferCount
         val now = SystemClock.elapsedRealtime()
         if (rendered != lastRendered) { lastRendered = rendered; renderedAtMs = now; return }
-        if (now - renderedAtMs < FREEZE_MS) return
+        // Vivate (owner's report #6583, Google TV Streamer): live IPTV streams often show a few frames and then wait
+        // for the next keyframe at start; 2.5 s called that a freeze, restarted the channel again and again (the
+        // glitching) and then moved it to software decoding (the lag). A start gets longer, and so does a real freeze.
+        val limit = if (rendered < STARTUP_FRAMES) STARTUP_FREEZE_MS else FREEZE_MS
+        if (now - renderedAtMs < limit) return
         lastRendered = -1
         freezes++
         val f = p.videoFormat
@@ -531,7 +535,7 @@ class Media3Engine(
                 "rendered ${counters.renderedOutputBufferCount}, dropped ${counters.droppedBufferCount}, skipped ${counters.skippedOutputBufferCount}, " +
                 "android ${android.os.Build.VERSION.SDK_INT} ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}",
         )
-        if (freezes >= 2) {
+        if (freezes >= 3) {
             softwareLinks += r.url
             _state.update { it.copy(notice = "This channel froze with hardware decoding: playing it with software decoding") }
         }
@@ -1184,7 +1188,9 @@ class Media3Engine(
          * boxes) can freeze a few seconds in. Playback now starts at the next real keyframe instead.
          */
         /** Tiviate Mod: no new frame on screen for this long while playing = frozen. */
-        private const val FREEZE_MS = 2_500L
+        private const val FREEZE_MS = 6_000L
+        private const val STARTUP_FREEZE_MS = 12_000L
+        private const val STARTUP_FRAMES = 100L
 
         private val EXTRACTORS_HARDWARE = DefaultExtractorsFactory()
             .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS)
