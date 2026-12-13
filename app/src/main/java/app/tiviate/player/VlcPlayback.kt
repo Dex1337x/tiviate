@@ -167,11 +167,8 @@ class VlcPlayback(context: Context, private val events: Events) {
         media.addOption(":http-user-agent=$userAgent")
         headers.entries.firstOrNull { it.key.equals("Referer", ignoreCase = true) }?.let { media.addOption(":http-referrer=${it.value}") }
         if (startAtMs > 0) media.addOption(":start-time=${startAtMs / 1000.0}")
-        // Owner's report #2444 (TeenNick, HE-AAC 24 kHz): VLC chased the stream's clock, flooded
-        // "could not convert timestamp", called the audio "way too early" and played silence. Pacing by the
-        // box's own clock with more room for an uneven provider keeps the sound.
-        media.addOption(":clock-jitter=0")
-        media.addOption(":clock-synchro=0")
+        // Owner's report #2444 (TeenNick, HE-AAC 24 kHz): more room for an uneven provider. Pacing by the box's own
+        // clock (:clock-synchro=0) was tried in 0.8.0.260 and gave a black picture (report #9427), so it is gone.
         media.addOption(":network-caching=3000")
         mp.setMedia(media)
         media.release()
