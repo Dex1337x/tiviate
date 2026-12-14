@@ -43,6 +43,11 @@ jobs:
           New-Item -ItemType Directory -Force -Path $dst | Out-Null
           Copy-Item "$($src.FullName)/libvlc.dll", "$($src.FullName)/libvlccore.dll" $dst
           Copy-Item "$($src.FullName)/plugins" $dst -Recurse
+          # Plugins Vivate never uses (VLC's own windows, visualisers, Lua scripts, remote controls, network discovery):
+          # fewer for libVLC to check at start.
+          foreach ($d in "gui", "visualization", "lua", "control", "services_discovery", "video_splitter") {
+            Remove-Item "$dst/plugins/$d" -Recurse -Force -ErrorAction SilentlyContinue
+          }
           Copy-Item "$($src.FullName)/COPYING.txt" "$dst/VLC-COPYING.txt"
           # A ready plugin cache: without it libVLC scans every plugin on each start, which made the app slow to open.
           & "$($src.FullName)/vlc-cache-gen.exe" "$dst/plugins"

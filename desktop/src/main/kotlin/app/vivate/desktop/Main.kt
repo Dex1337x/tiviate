@@ -1,5 +1,7 @@
 package app.vivate.desktop
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -77,7 +79,13 @@ fun main() {
         val state = rememberWindowState(size = DpSize(1440.dp, 880.dp))
         val scope = rememberCoroutineScope()
         val app = remember { AppState(scope) }
-        LaunchedEffect(Unit) { Player.setVolume(app.config.volume); app.reload() }
+        // Owner (14 Dec 2026): ~40 s to open. Starting libVLC (it checks hundreds of plugins) ran on the window's
+        // thread before anything showed; now the window and channels come up while VLC starts in the background.
+        LaunchedEffect(Unit) {
+            app.reload()
+            withContext(Dispatchers.IO) { Player.component }
+            Player.setVolume(app.config.volume)
+        }
         // Vivate: game controllers (Xbox / XInput on Windows; Xbox, PlayStation, 8BitDo… on Linux) act as the keyboard.
         // Vivate: the VPN in use, when "Connect when Vivate starts" is on.
         LaunchedEffect(Unit) {
@@ -364,8 +372,10 @@ fun Bar(f: Float, modifier: Modifier) {
 fun VideoPanel(app: AppState, modifier: Modifier) {
     val ps by Player.state.collectAsState()
     Box(modifier, contentAlignment = Alignment.Center) {
-        val comp = Player.component
-        if (comp == null) {
+        val comp = if (Player.ready) Player.component else null
+        if (!Player.ready) {
+            Text("Starting the player…", style = TextStyle(color = C.TextSecondary, fontSize = 16.sp))
+        } else if (comp == null) {
             Text(
                 "VLC wasn't found.\nOn Linux install it with your package manager (for example: sudo apt install vlc), then restart Vivate.",
                 Modifier.padding(24.dp), style = TextStyle(color = C.Text, fontSize = 15.sp),

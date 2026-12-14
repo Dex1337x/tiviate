@@ -33,7 +33,11 @@ object Player {
     }
 
     /** Null when libVLC could not be found: the UI then explains what to install. Frames are drawn by Vivate. */
-    val component: FramePlayer? by lazy { create() }
+    val component: FramePlayer? by lazy { create().also { ready = true } }
+
+    /** True once libVLC has started (it starts in the background, so the window opens straight away). */
+    var ready by androidx.compose.runtime.mutableStateOf(false)
+        private set
 
     private fun create(): FramePlayer? = runCatching {
         FramePlayer(factory ?: return@runCatching null).also { c ->
