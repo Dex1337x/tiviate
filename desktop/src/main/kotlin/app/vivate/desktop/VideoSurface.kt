@@ -10,6 +10,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asComposeImageBitmap
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -37,28 +38,29 @@ class FramePlayer(factory: MediaPlayerFactory) {
     @Volatile var image: ImageBitmap? = null; private set
     var frameNo by mutableStateOf(0L); private set
     @Volatile var videoSize = IntSize.Zero; private set
-    private var bitmap: Bitmap? = null
-    private var bytes = ByteArray(0)
+    @Volatile private var info: ImageInfo? = null
 
     init {
         val format = object : BufferFormatCallback {
             override fun getBufferFormat(sourceWidth: Int, sourceHeight: Int): BufferFormat {
                 videoSize = IntSize(sourceWidth, sourceHeight)
-                bytes = ByteArray(sourceWidth * sourceHeight * 4)
-                bitmap = Bitmap().apply { allocPixels(ImageInfo(sourceWidth, sourceHeight, ColorType.BGRA_8888, ColorAlphaType.OPAQUE)) }
+                info = ImageInfo(sourceWidth, sourceHeight, ColorType.BGRA_8888, ColorAlphaType.OPAQUE)
                 return RV32BufferFormat(sourceWidth, sourceHeight)
             }
             override fun allocatedBuffers(buffers: Array<out ByteBuffer>) {}
         }
         val render = object : RenderCallback {
             override fun display(mediaPlayer: MediaPlayer, nativeBuffers: Array<out ByteBuffer>, bufferFormat: BufferFormat) {
-                val bmp = bitmap ?: return
+                // Owner's screenshot (14 Dec 2026): "Failed to Image::makeFromBitmap". One bitmap was rewritten here while
+                // the window was drawing it; each frame is now its own finished image.
+                val i = info ?: return
                 val buf = nativeBuffers[0]
-                if (buf.capacity() < bytes.size) return
-                buf.rewind(); buf.get(bytes, 0, bytes.size)
-                bmp.installPixels(bytes)
-                image = bmp.asComposeImageBitmap()
-                frameNo++
+                val size = i.width * i.height * 4
+                if (buf.capacity() < size) return
+                val pixels = ByteArray(size)
+                buf.rewind(); buf.get(pixels, 0, size)
+                runCatching { org.jetbrains.skia.Image.makeRaster(i, pixels, i.width * 4).toComposeImageBitmap() }
+                    .onSuccess { image = it; frameNo++ }
             }
         }
         mediaPlayer.videoSurface().set(factory.videoSurfaces().newVideoSurface(format, render, true))
@@ -74,7 +76,7 @@ fun FrameView(p: FramePlayer, modifier: Modifier, fill: Boolean = false, ratio: 
     Canvas(modifier) {
         if (tick < 0) return@Canvas
         val img = p.image ?: return@Canvas
-        drawFitted(img, fill, ratio)
+        runCatching { drawFitted(img, fill, ratio) }
     }
 }
 
