@@ -540,7 +540,9 @@ class Media3Engine(
         // that freezes moves to VLC (remembered, like any engine fallback), and software is the last resort.
         val vlcOk = !vlcBroken && r.url !in vlcUnsupported && engineMemory.getBoolean("engine_enabled_VLC", true)
         if (vlcOk) {
-            engineMemory.edit().putString(r.channelKey, Out.VLC.name).apply()
+            // VLC uses the same box decoder by default, which froze the same way (report #7724: TeenNick black in VLC
+            // too), so for this channel VLC decodes in software (libavcodec, cheaper loop filter).
+            engineMemory.edit().putString(r.channelKey, Out.VLC.name).putBoolean("vlc_sw_${r.channelKey}", true).apply()
             app.tiviate.data.EventLog.note("Player", "moved a channel that froze on the box's decoder to VLC")
             _state.update { it.copy(notice = "This channel froze on the box's decoder: playing it with VLC") }
             startCurrent(keepPlace = true)
@@ -809,7 +811,8 @@ class Media3Engine(
         // Tiviate Mod: VLC plays the link itself (with the same user agent and referrer).
         vlc?.takeIf { vlcNow }?.let { v ->
             val proxied = UdpProxy.rewrite(r.url, settings.udpProxy)
-            v.play(local ?: proxied, r.userAgent, r.headers, place?.takeIf { it > 1 } ?: 0L, hardware = engineMemory.getBoolean("vlc_hw_${PlayerKinds.of(r.channelKey)}", true))
+            v.play(local ?: proxied, r.userAgent, r.headers, place?.takeIf { it > 1 } ?: 0L, hardware = engineMemory.getBoolean("vlc_hw_${PlayerKinds.of(r.channelKey)}", true) &&
+                !engineMemory.getBoolean("vlc_sw_${r.channelKey}", false))
             if (pausedAtMs != null) v.pause()
             return
         }
