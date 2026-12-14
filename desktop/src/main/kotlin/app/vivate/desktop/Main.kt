@@ -83,7 +83,9 @@ fun main() {
         LaunchedEffect(Unit) {
             val c = app.config
             val p = c.vpnProfiles.firstOrNull { it.id == c.vpnActive } ?: c.vpnProfiles.firstOrNull()
-            if (c.vpnAuto && p != null && !Vpn.isUp()) Vpn.connect(p)
+            // VPN off on PC for now: a tunnel left by an older version is taken down so the internet works again.
+            if (!Vpn.ENABLED) { if (Vpn.isUp()) Vpn.disconnect() }
+            else if (c.vpnAuto && p != null && !Vpn.isUp()) Vpn.connect(p)
         }
         LaunchedEffect(app.config.controller) { if (app.config.controller) Gamepads.start() else Gamepads.stop() }
         LaunchedEffect(app.config.accent) { C.Accent = Color(app.config.accent.toInt()) }

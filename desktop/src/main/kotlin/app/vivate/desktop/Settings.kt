@@ -43,25 +43,27 @@ fun SettingsWindow(app: AppState) {
         title = "Vivate settings",
     ) {
         var tab by remember { mutableStateOf(if (app.config.sources.isEmpty()) 0 else 0) }
+        // Owner (14 Dec 2026): VPN is off on PC for now (it broke the internet), so no VPN tab.
         val tabs = listOf("Playlists", "Appearance", "Playback", "Channels", "VPN", "Addons", "Backup", "About")
+            .filter { it != "VPN" || Vpn.ENABLED }
         Row(Modifier.fillMaxSize().background(C.Background)) {
             Column(Modifier.width(200.dp).fillMaxHeight().background(C.Surface).padding(vertical = 16.dp)) {
                 tabs.forEachIndexed { i, label ->
                     RailRow(
-                        when (i) { 0 -> Icons.Rounded.PlaylistPlay; 1 -> Icons.Rounded.Palette; 2 -> Icons.Rounded.PlayCircle; 3 -> Icons.Rounded.LiveTv; 4 -> Icons.Rounded.VpnKey; 5 -> Icons.Rounded.Extension; 6 -> Icons.Rounded.Backup; else -> Icons.Rounded.Info },
+                        when (label) { "Playlists" -> Icons.Rounded.PlaylistPlay; "Appearance" -> Icons.Rounded.Palette; "Playback" -> Icons.Rounded.PlayCircle; "Channels" -> Icons.Rounded.LiveTv; "VPN" -> Icons.Rounded.VpnKey; "Addons" -> Icons.Rounded.Extension; "Backup" -> Icons.Rounded.Backup; else -> Icons.Rounded.Info },
                         label, null, tab == i,
                     ) { tab = i }
                 }
             }
             Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                when (tab) {
-                    0 -> PlaylistsTab(app)
-                    1 -> AppearanceTab(app)
-                    2 -> PlaybackTab(app)
-                    3 -> ChannelsTab(app)
-                    4 -> VpnTab(app)
-                    5 -> AddonsTab(app)
-                    6 -> BackupRow(app)
+                when (tabs.getOrNull(tab)) {
+                    "Playlists" -> PlaylistsTab(app)
+                    "Appearance" -> AppearanceTab(app)
+                    "Playback" -> PlaybackTab(app)
+                    "Channels" -> ChannelsTab(app)
+                    "VPN" -> VpnTab(app)
+                    "Addons" -> AddonsTab(app)
+                    "Backup" -> BackupRow(app)
                     else -> AboutTab()
                 }
             }

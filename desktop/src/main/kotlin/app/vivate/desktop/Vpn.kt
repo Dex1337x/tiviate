@@ -17,6 +17,9 @@ val VpnProfile.openvpn: Boolean get() = Vpn.isOvpn(config)
  * the whole computer uses it while it is on. Windows and Linux ask for the administrator password to connect.
  */
 object Vpn {
+    /** Owner (14 Dec 2026): off on PC until it's reworked; it could leave the whole PC without internet. */
+    const val ENABLED = false
+
     /** The tunnel's name in Windows / Linux (15 letters at most). */
     private const val TUNNEL = "vivate"
     private val windows = System.getProperty("os.name").lowercase().contains("win")
