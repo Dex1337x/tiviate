@@ -201,8 +201,9 @@ class AppState(private val scope: CoroutineScope) {
     var guideStatus by mutableStateOf("")
 
     private fun loadGuide(s: Source, list: List<Channel>) {
-        val urls = Loader.guideUrls(s, config.onlyMyGuides)
-        if (urls.isEmpty()) { guideStatus = "No guide link for this playlist"; return }
+        // Guide links for all playlists come first, then the playlist's own.
+        val urls = (config.guides.map { it.trim() }.filter { it.isNotEmpty() } + Loader.guideUrls(s, config.onlyMyGuides)).distinct()
+        if (urls.isEmpty()) { guideStatus = "No guide link: add one under Settings → Playlists → TV guide"; return }
         val ids = list.mapNotNull { it.epgId?.takeIf { id -> id.isNotBlank() } }.toSet()
         if (ids.isEmpty()) { guideStatus = "The playlist's channels have no guide ids (tvg-id)"; return }
         scope.launch {

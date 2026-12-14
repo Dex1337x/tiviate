@@ -81,6 +81,8 @@ data class Config(
     val p2p: Boolean = true,
     /** Use only the guide links set on a playlist, not also the provider's own guide. */
     val onlyMyGuides: Boolean = false,
+    /** Owner (14 Dec 2026): guide links for every playlist (one good guide covers most providers). */
+    val guides: List<String> = emptyList(),
     // More of Android's settings
     val guideEveryHours: Int = 12,
     val sortChannels: String = "PLAYLIST", // PLAYLIST, NAME, NUMBER

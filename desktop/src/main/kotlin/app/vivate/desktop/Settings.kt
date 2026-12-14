@@ -126,7 +126,27 @@ private fun PlaylistsTab(app: AppState) {
     Heading("TV guide (EPG)")
     Caption(app.guideStatus.ifBlank { "Pick a playlist to load its guide." })
     Toggle("Only my guide links (not the provider's own guide too)", app.config.onlyMyGuides) { app.update { it.copy(onlyMyGuides = !it.onlyMyGuides) }; app.reload() }
-    Caption("Add guide links to a playlist with its ✎ button (XMLTV, .xml or .xml.gz; several allowed, one per line).")
+    // Owner (14 Dec 2026): guides for every playlist, not one playlist at a time.
+    Text("Guide links for all playlists", style = TextStyle(color = C.Text, fontSize = 15.sp))
+    app.config.guides.forEach { g ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(g, Modifier.weight(1f), style = TextStyle(color = C.TextSecondary, fontSize = 13.sp), maxLines = 1)
+            Icon(Icons.Rounded.Delete, "Remove", tint = C.TextSecondary, modifier = Modifier.size(22.dp).clickable {
+                app.update { it.copy(guides = it.guides - g) }; app.reload()
+            })
+        }
+    }
+    var newGuide by remember { mutableStateOf("") }
+    Field("Add a guide link (XMLTV, .xml or .xml.gz)", newGuide) { newGuide = it }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button("Add guide") {
+            val u = newGuide.trim()
+            if (u.startsWith("http") && u !in app.config.guides) { app.update { it.copy(guides = it.guides + u) }; newGuide = ""; app.reload() }
+        }
+        val mine = "https://raw.githubusercontent.com/Dex1337x/my-epg/epg/epg.xml.gz"
+        if (mine !in app.config.guides) Button("Add the Vivate guide") { app.update { it.copy(guides = it.guides + mine) }; app.reload() }
+    }
+    Caption("A playlist can also have its own guide links (✎ button).")
     Button("Reload the guide") { app.reload() }
     AddPlaylist(app)
 }
