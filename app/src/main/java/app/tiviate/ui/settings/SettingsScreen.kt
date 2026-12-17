@@ -1663,6 +1663,12 @@ private fun VpnSection() {
             }
             if (isPia) ActionButton("Save", { save() }, tag = "vpn_save")
         }
+        var systemWide by remember { mutableStateOf(prefs.systemWide) }
+        ToggleRow(t("Whole phone through the VPN"), systemWide, {
+            systemWide = !systemWide
+            prefs.systemWide = systemWide
+        }, tag = "vpn_system_wide")
+        Caption("Off: only Vivate uses the VPN. On: every app on the phone uses it. Reconnect after changing this.")
         Caption(if (isPia) "Server: pick a country, then a city when it has several; Auto uses the fastest one. You can also set all of this from your phone: Settings → Playlists → Organise from your phone."
             else "Switch between your saved VPNs with VPN above. You can also add and pick them from your phone: Settings → Playlists → Organise from your phone.")
         val savedPlaylists by graph.playlists.playlists.collectAsStateWithLifecycle(emptyList())

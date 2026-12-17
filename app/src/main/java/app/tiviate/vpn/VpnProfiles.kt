@@ -132,14 +132,14 @@ object VpnProfiles {
      * The config with its tunnel limited to this app (as PIA's is), so the rest of the box keeps its own
      * connection. Any app lists in the file are dropped.
      */
-    fun forThisApp(text: String, packageName: String): Config {
+    fun forThisApp(text: String, packageName: String, systemWide: Boolean = false): Config {
         val cfg = Config.parse(java.io.BufferedReader(java.io.StringReader(text)))
         val i = cfg.`interface`
         val b = Interface.Builder()
             .addAddresses(i.addresses)
             .addDnsServers(i.dnsServers)
             .setKeyPair(i.keyPair)
-            .includeApplication(packageName)
+            .apply { if (!systemWide) includeApplication(packageName) }
         i.listenPort.ifPresent { b.setListenPort(it) }
         i.mtu.ifPresent { b.setMtu(it) }
         return Config.Builder().setInterface(b.build()).addPeers(cfg.peers).build()

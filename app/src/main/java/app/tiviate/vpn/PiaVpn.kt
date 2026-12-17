@@ -89,6 +89,10 @@ object PiaVpn {
         var region: String
             get() = sp.getString("region", AUTO) ?: AUTO
             set(v) = sp.edit().putString("region", v).apply()
+        /** Whole phone through the VPN (true) or only Vivate's own traffic (false, the default). */
+        var systemWide: Boolean
+            get() = sp.getBoolean("system_wide", false)
+            set(v) = sp.edit().putBoolean("system_wide", v).apply()
         var autoConnect: Boolean
             get() = sp.getBoolean("auto", false)
             set(v) = sp.edit().putBoolean("auto", v).apply()
@@ -163,7 +167,7 @@ object PiaVpn {
                     .addAddress(InetNetwork.parse(answer.getString("peer_ip") + "/32"))
                     .setKeyPair(keys)
                     .addDnsServer(InetAddress.getByName(dns))
-                    .includeApplication(app.packageName)
+                    .apply { if (!prefs(app).systemWide) includeApplication(app.packageName) }
                     .build()
                 val peer = Peer.Builder()
                     .parsePublicKey(answer.getString("server_key"))
@@ -203,7 +207,7 @@ object PiaVpn {
             runCatching {
                 val be = backend ?: GoBackend(app).also { backend = it }
                 runCatching { be.setState(tunnel, Tunnel.State.DOWN, null) }
-                be.setState(tunnel, Tunnel.State.UP, VpnProfiles.forThisApp(profile.config, app.packageName))
+                be.setState(tunnel, Tunnel.State.UP, VpnProfiles.forThisApp(profile.config, app.packageName, systemWide = prefs(app).systemWide))
                 publish(Status(State.ON, profile.name))
                 true
             }.getOrElse { e -> fail(e.message ?: e.javaClass.simpleName) }
