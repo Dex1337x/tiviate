@@ -1704,6 +1704,7 @@ private fun VpnSection() {
                     }
                 }
                 ResultTile("VPN", if (result.vpnConnected) "Connected" else "Off", Icons.Rounded.VpnKey, "vpn_test_vpn")
+                ResultTile("Vivate's address", result.exitIp ?: "Unknown", Icons.Rounded.Public, "vpn_test_ip")
                 ResultTile("Internet", if (result.internetConnected) "Reachable" else "Not reachable", Icons.Rounded.Public, "vpn_test_internet")
                 ResultTile(
                     "Speed",

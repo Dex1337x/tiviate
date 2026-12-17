@@ -18,7 +18,7 @@ import java.util.concurrent.TimeUnit
 /** Network checks made by Settings → VPN. Requests use the app client, so an active VPN is included. */
 object ConnectionDiagnostics {
     data class PlaylistResult(val id: Long, val name: String, val ok: Boolean, val detail: String)
-    data class Report(val vpnConnected: Boolean, val internetConnected: Boolean, val downloadMbps: Double?, val speedError: String?, val playlists: List<PlaylistResult>)
+    data class Report(val vpnConnected: Boolean, val internetConnected: Boolean, val downloadMbps: Double?, val speedError: String?, val playlists: List<PlaylistResult>, val exitIp: String? = null)
 
     suspend fun run(context: Context, http: OkHttpClient, playlists: List<PlaylistEntity>, vpnConnected: Boolean): Report =
         withContext(Dispatchers.IO) {
@@ -28,7 +28,14 @@ object ConnectionDiagnostics {
                 coroutineScope { batch.map { playlist -> async(Dispatchers.IO) { checkPlaylist(context, client, playlist) } }.awaitAll() }
             }
             val speed = if (internet) runCatching { speedMbps(client) } else Result.failure(IllegalStateException("Internet check failed"))
-            Report(vpnConnected, internet, speed.getOrNull(), speed.exceptionOrNull()?.message, checks)
+            // The address Vivate's own traffic comes from: a different one than your phone's when the VPN is working.
+            val ip = if (internet) runCatching { exitIp(client) }.getOrNull() else null
+            Report(vpnConnected, internet, speed.getOrNull(), speed.exceptionOrNull()?.message, checks, ip)
+        }
+
+    private fun exitIp(http: OkHttpClient): String? =
+        http.newCall(Request.Builder().url("https://api.ipify.org").get().build()).execute().use { r ->
+            if (r.isSuccessful) r.body?.string()?.trim()?.takeIf { it.length in 7..45 && it.all { c -> c.isDigit() || c == '.' || c == ':' || c.isLetterOrDigit() } } else null
         }
 
     private fun internet(http: OkHttpClient): Boolean = runCatching {
