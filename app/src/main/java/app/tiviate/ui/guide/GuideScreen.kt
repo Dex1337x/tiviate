@@ -474,6 +474,7 @@ fun GuideScreen() {
                     onSettings = { side = SideNav.GRID; nav.push(Screen.Settings) },
                     onLibrary = if ((libraryCount > 0 || app.tiviate.data.addons.Addons.installed.isNotEmpty()) && !kids) ({ side = SideNav.GRID; GuideLaunch.menuOnLibrary = true; nav.push(Screen.Library) }) else null,
                     onRecordings = { side = SideNav.GRID; nav.push(Screen.Recordings) },
+                    onDownloads = { side = SideNav.GRID; nav.push(Screen.Downloads) },
                     onSports = if (hasGuide || settings.sportsScores) ({ side = SideNav.GRID; nav.push(Screen.Sports) }) else null,
                     profileName = if (settings.profiles) activeProfile?.name ?: t("Profiles") else null,
                     onProfile = { graph.askProfile.value = true },

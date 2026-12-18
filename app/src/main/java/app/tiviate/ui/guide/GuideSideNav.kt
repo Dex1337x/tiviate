@@ -2,6 +2,7 @@ package app.tiviate.ui.guide
 
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Bookmark
@@ -259,7 +260,7 @@ enum class RailItem { TV, LIBRARY }
 /** The side menu: Search, TV (this screen), Sports (with a guide or scores) and Settings at the bottom. */
 @Composable
 fun NavRail(
-    onSearch: () -> Unit, onTv: () -> Unit, onSettings: () -> Unit, onLibrary: (() -> Unit)? = null, onRecordings: () -> Unit = {},
+    onSearch: () -> Unit, onTv: () -> Unit, onSettings: () -> Unit, onLibrary: (() -> Unit)? = null, onRecordings: () -> Unit = {}, onDownloads: () -> Unit = {},
     onSports: (() -> Unit)? = null,
     onPlaylists: (() -> Unit)? = null,
     /** Profiles on: who is watching, to switch. */
@@ -345,6 +346,7 @@ fun NavRail(
                 Icons.Rounded.FiberManualRecord, t("Recordings"), "rail_recordings", onRecordings,
                 Modifier.focusRequester(recordings).focusProperties { up = above(recordings); down = below(recordings) },
             )
+            RailRow(Icons.Rounded.Download, t("Downloads"), "rail_downloads", onDownloads, Modifier.focusProperties { up = above(recordings); down = below(recordings) })
         }
         Spacer(Modifier.weight(1f))
         profileName?.let { name ->

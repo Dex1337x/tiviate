@@ -37,6 +37,8 @@ sealed interface Screen {
     /** Vivate: a title from a Stremio-style addon (details, episodes and sources). */
     data class AddonDetails(val type: String, val id: String, val name: String, val poster: String?) : Screen
     data object Recordings : Screen
+    /** Films and episodes saved to this phone (a separate list from the TV guide recordings). */
+    data object Downloads : Screen
     /** Up to four channels at once. */
     data object MultiView : Screen
 }

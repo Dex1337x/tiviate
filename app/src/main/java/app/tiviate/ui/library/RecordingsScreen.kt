@@ -42,11 +42,13 @@ import kotlinx.coroutines.launch
 
 /** Recordings: the ones to come, the one running, and the finished ones to watch or delete. */
 @Composable
-fun RecordingsScreen() {
+fun RecordingsScreen(downloadsOnly: Boolean = false) {
     val graph = LocalGraph.current
     val nav = LocalNavigator.current
     val context = LocalContext.current
-    val recordings by remember { graph.db.recordings().observeAll() }.collectAsStateWithLifecycle(emptyList())
+    val all by remember { graph.db.recordings().observeAll() }.collectAsStateWithLifecycle(emptyList())
+    // Downloads (films and episodes saved to the phone) and TV guide recordings are two separate lists.
+    val recordings = all.filter { (it.url != null) == downloadsOnly }
     val first = remember { FocusRequester() }
     LaunchedEffect(recordings.isNotEmpty()) { focusSoon(first) }
 
@@ -56,10 +58,10 @@ fun RecordingsScreen() {
     }
 
     Column(Modifier.fillMaxSize().padding(Tokens.SafeMargin).testTag("recordings_screen"), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text(t("Recordings"), style = TextStyle(color = Tokens.Text, fontSize = Tokens.TitleSize, fontWeight = FontWeight.SemiBold))
+        Text(if (downloadsOnly) t("Downloads") else t("Recordings"), style = TextStyle(color = Tokens.Text, fontSize = Tokens.TitleSize, fontWeight = FontWeight.SemiBold))
         if (recordings.isEmpty()) {
             Text(
-                t("Nothing recorded yet. In the TV guide, long-press OK on a programme and pick Record; while watching, open the options and pick Record."),
+                if (downloadsOnly) t("Nothing downloaded yet. Open a film or episode and press Download.") else t("Nothing recorded yet. In the TV guide, long-press OK on a programme and pick Record; while watching, open the options and pick Record."),
                 style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.BodySize),
             )
             ActionButton(t("Back"), { nav.back() }, Modifier.focusRequester(first))

@@ -388,6 +388,7 @@ fun AppRoot() {
                 is Screen.SeriesDetails -> app.tiviate.ui.library.SeriesDetailsScreen(screen.playlistId, screen.seriesId)
                 is Screen.VodPlayer -> app.tiviate.ui.library.VodPlayerScreen(screen.item)
                 Screen.Recordings -> app.tiviate.ui.library.RecordingsScreen()
+                Screen.Downloads -> app.tiviate.ui.library.RecordingsScreen(downloadsOnly = true)
                 Screen.MultiView -> app.tiviate.ui.player.MultiViewScreen()
             }
             }

@@ -131,7 +131,7 @@ fun MovieDetailsScreen(playlistId: Long, streamId: Long) {
 /** Downloads [play] with the recordings (they list, play and delete it), and says so. */
 private fun startDownload(context: android.content.Context, graph: app.tiviate.AppGraph, play: app.tiviate.data.VodPlay) {
     graph.appScope.launch { app.tiviate.data.record.Recordings.download(context, play) }
-    android.widget.Toast.makeText(context, tf("Downloading %s. It's in Recordings.", play.title), android.widget.Toast.LENGTH_LONG).show()
+    android.widget.Toast.makeText(context, tf("Downloading %s. It's in Downloads.", play.title), android.widget.Toast.LENGTH_LONG).show()
 }
 
 /** A series: backdrop, details, Trailer / My list / Favorite, then its seasons and episodes (with where the viewer stopped). */

@@ -717,6 +717,7 @@ private fun RecordingSection() {
         ToggleRow(t("Download films and episodes"), settings.downloads, { scope.launch { graph.settings.update { it.copy(downloads = !it.downloads) } } }, tag = "setting_downloads")
         Caption(t("A Download button on films, and hold OK on an episode. Downloads are kept, played and deleted with the recordings; while one downloads it uses one of your provider's connections."))
         ActionButton(t("Open recordings"), { nav.push(Screen.Recordings) }, tag = "setting_open_recordings")
+        ActionButton(t("Open downloads"), { nav.push(Screen.Downloads) }, tag = "setting_open_downloads")
     }
 }
 
