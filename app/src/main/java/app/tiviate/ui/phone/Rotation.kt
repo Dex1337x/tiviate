@@ -19,11 +19,15 @@ object Rotation {
     fun fullscreen(activity: Activity, on: Boolean) {
         release()
         buttonFullscreen = on
-        activity.requestedOrientation =
-            // Leaving fullscreen hands the screen back to the system (UNSPECIFIED): a portrait lock here stopped the phone turning until the app restarted.
-            if (on) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        // With auto-rotate off the viewer turns the screen only with this button, so keep the choice.
+        // With auto-rotate off the viewer turns the screen only with this button, so keep the landscape choice.
+        // With auto-rotate on, fullscreen turns with the device both ways (a landscape-only lock stopped it going upright).
+        // Leaving fullscreen hands the screen back to the system.
         val autoRotate = Settings.System.getInt(activity.contentResolver, Settings.System.ACCELEROMETER_ROTATION, 0) == 1
+        activity.requestedOrientation = when {
+            !on -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            autoRotate -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+            else -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
         if (!autoRotate) return
         listener = object : OrientationEventListener(activity) {
             override fun onOrientationChanged(degrees: Int) {
