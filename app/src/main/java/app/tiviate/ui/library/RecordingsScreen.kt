@@ -11,7 +11,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.item
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import coil3.compose.AsyncImage
+import app.tiviate.ui.components.FocusSurface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,6 +63,17 @@ fun RecordingsScreen(downloadsOnly: Boolean = false) {
     val all by remember { graph.db.recordings().observeAll() }.collectAsStateWithLifecycle(emptyList())
     // Downloads (films and episodes saved to the phone) and TV guide recordings are two separate lists.
     val recordings = all.filter { (it.url != null) == downloadsOnly }
+    // Downloaded episodes group by show (cover, count, size); films stay as rows. A show opens to its episodes.
+    val shows = if (downloadsOnly) recordings.filter { it.season != null }.groupBy { it.channelName }.toList() else emptyList()
+    var openedShow by rememberSaveable { mutableStateOf<String?>(null) }
+    val openShow = openedShow?.takeIf { name -> shows.any { it.first == name } }
+    val showCards = downloadsOnly && openShow == null && shows.isNotEmpty()
+    val listed = when {
+        !downloadsOnly -> recordings
+        openShow != null -> recordings.filter { it.season != null && it.channelName == openShow }
+            .sortedWith(compareBy({ it.season }, { it.episode }))
+        else -> recordings.filter { it.season == null }
+    }
     val first = remember { FocusRequester() }
     LaunchedEffect(recordings.isNotEmpty()) { focusSoon(first) }
 
@@ -73,7 +94,29 @@ fun RecordingsScreen(downloadsOnly: Boolean = false) {
             ActionButton(t("Back"), { nav.back() }, Modifier.focusRequester(first))
         }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            itemsIndexed(recordings, key = { _, r -> r.id }) { i, r ->
+            if (openShow != null) item(key = "back") { ActionButton(t("Back to shows"), { openedShow = null }, tag = "downloads_back") }
+            if (showCards) itemsIndexed(shows, key = { _, s -> "show:" + s.first }) { i, (name, eps) ->
+                FocusSurface(
+                    onClick = { openedShow = name },
+                    modifier = (if (i == 0) Modifier.focusRequester(first) else Modifier).fillMaxWidth().testTag("show_$i"),
+                    container = Tokens.Surface, shape = Tokens.SmallShape, scale = 1f,
+                ) {
+                    Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        AsyncImage(
+                            model = eps.firstNotNullOfOrNull { it.poster }, contentDescription = name, contentScale = ContentScale.Crop,
+                            modifier = Modifier.width(72.dp).height(104.dp).clip(Tokens.SmallShape),
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize, fontWeight = FontWeight.Medium))
+                            Text(
+                                tf("%d episodes", eps.size) + "  ·  " + android.text.format.Formatter.formatShortFileSize(context, eps.sumOf { it.bytes }),
+                                style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize),
+                            )
+                        }
+                    }
+                }
+            }
+            itemsIndexed(listed, key = { _, r -> r.id }) { i, r ->
                 Column(Modifier.fillMaxWidth().testTag("recording_$i"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(r.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize, fontWeight = FontWeight.Medium))
                     val time = android.text.format.DateFormat.getMediumDateFormat(context).format(java.util.Date(r.startMs)) + " " +
@@ -96,7 +139,7 @@ fun RecordingsScreen(downloadsOnly: Boolean = false) {
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        val firstModifier = if (i == 0) Modifier.focusRequester(first) else Modifier
+                        val firstModifier = if (i == 0 && !showCards) Modifier.focusRequester(first) else Modifier
                         when (r.status) {
                             RecordingStatus.DONE -> ActionButton(t("Play"), { play(r) }, firstModifier, primary = true, tag = "recording_play_$i")
                             RecordingStatus.RECORDING -> ActionButton(if (r.url != null) t("Stop download") else t("Stop recording"), { graph.appScope.launch { Recordings.stop(context, r.id) } }, firstModifier, tag = "recording_stop_$i")

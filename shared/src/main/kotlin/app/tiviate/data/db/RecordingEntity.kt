@@ -25,6 +25,10 @@ data class RecordingEntity(
     val url: String? = null,
     /** A download's full size in bytes, when the server says (0 = not known). */
     val total: Long = 0,
+    /** For a downloaded episode: the show's cover, and which season and episode it is (null for films and guide recordings). */
+    val poster: String? = null,
+    val season: Int? = null,
+    val episode: Int? = null,
 )
 
 object RecordingStatus {

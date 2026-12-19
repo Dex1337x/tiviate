@@ -76,6 +76,7 @@ object Recordings {
             RecordingEntity(
                 playlistId = play.playlistId, stableKey = play.itemKey, channelName = play.seriesName ?: t("Film"), title = play.title,
                 startMs = now, stopMs = now, status = RecordingStatus.SCHEDULED, url = play.url,
+                poster = play.poster, season = play.season, episode = play.episode,
             ),
         )
         WorkManager.getInstance(context).enqueueUniqueWork(
