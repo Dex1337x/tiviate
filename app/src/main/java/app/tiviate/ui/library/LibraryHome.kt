@@ -174,6 +174,7 @@ private const val ADDONS = "addons"
 @Composable
 private fun AddonLibraryScreen(sourceButton: (@Composable (Modifier) -> Unit)?) {
     val phone = LocalFormFactor.current == FormFactor.PHONE
+    val nav = LocalNavigator.current
     var seriesTab by AddonMemory::seriesTab
     // Back on Series goes to Movies first, then leaves.
     androidx.activity.compose.BackHandler(enabled = seriesTab) { seriesTab = false }
@@ -186,6 +187,8 @@ private fun AddonLibraryScreen(sourceButton: (@Composable (Modifier) -> Unit)?) 
                 sourceButton?.invoke(Modifier)
                 Chip(t("Movies"), !seriesTab, "library_tab_movies", Modifier.focusRequester(first)) { seriesTab = false }
                 Chip(t("Series"), seriesTab, "library_tab_series") { seriesTab = true }
+                // Downloads beside the tabs: the films and episodes saved to this device, for any source.
+                Chip(t("Downloads"), false, "library_tab_downloads") { nav.push(Screen.Downloads) }
             }
             AddonBrowse(series = seriesTab, Modifier.weight(1f))
         }
@@ -196,6 +199,7 @@ private fun AddonLibraryScreen(sourceButton: (@Composable (Modifier) -> Unit)?) 
 @Composable
 private fun PlaylistLibraryScreen(playlistId: Long? = null, sourceButton: (@Composable (Modifier) -> Unit)? = null) {
     val graph = LocalGraph.current
+    val nav = LocalNavigator.current
     val tv = LocalFormFactor.current == FormFactor.TV
     val phone = !tv && LocalFormFactor.current == FormFactor.PHONE
     val settings by graph.settings.screenSettings.collectAsStateWithLifecycle(AppSettings())
@@ -263,6 +267,7 @@ private fun PlaylistLibraryScreen(playlistId: Long? = null, sourceButton: (@Comp
                     Chip(t("Series"), seriesTab && !myTab, "library_tab_series") { seriesTab = true; myTab = false }
                     // Vivate: the films and series saved with Hold OK → Add to My Library.
                     Chip(t("My Library"), myTab, "library_tab_my") { myTab = true }
+                    Chip(t("Downloads"), false, "library_tab_downloads") { nav.push(Screen.Downloads) }
                     if (!phone) {
                         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
                             Box(Modifier.widthIn(max = 320.dp)) { SearchField(query) { query = it } }
