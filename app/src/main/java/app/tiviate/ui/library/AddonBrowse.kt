@@ -227,6 +227,8 @@ fun AddonDetailsScreen(type: String, id: String, name: String, poster: String?) 
     var video by remember(id) { mutableStateOf<Addons.Video?>(null) }
     var streams by remember { mutableStateOf<List<Addons.Stream>?>(null) }
     var status by remember { mutableStateOf<String?>(null) }
+    // The sources a season's downloads can come from, once asked (null = not asking).
+    var providerChoice by remember(id) { mutableStateOf<List<String>?>(null) }
     val playFocus = remember { androidx.compose.ui.focus.FocusRequester() }
 
     LaunchedEffect(id) {
@@ -267,13 +269,13 @@ fun AddonDetailsScreen(type: String, id: String, name: String, poster: String?) 
         android.widget.Toast.makeText(context, app.tiviate.ui.tf("Downloading %s. It's in Downloads.", title), android.widget.Toast.LENGTH_LONG).show()
     }
 
-    /** Saves every episode of a season: each gets its first source that can be downloaded (direct link, else torrent). */
-    fun downloadSeason(episodes: List<Addons.Video>) {
+    /** Saves every episode of a season: from [provider] (an addon's name) when given, else each episode's first downloadable source. */
+    fun downloadSeason(episodes: List<Addons.Video>, provider: String?) {
         val m = meta ?: return
         graph.appScope.launch {
             var queued = 0
             for (v in episodes) {
-                val found = Addons.streams(graph.http, type, v.id)
+                val found = Addons.streams(graph.http, type, v.id).filter { provider == null || it.addon == provider }
                 val s = found.firstOrNull { it.url != null } ?: found.firstOrNull { it.infoHash != null } ?: continue
                 val url = s.url ?: app.tiviate.player.TorrentStream.magnetFor(s.infoHash!!, s.fileIdx, s.trackers)
                 val title = "${m.name} · S${v.season}E${v.episode}" + (v.title.takeIf { it.isNotBlank() }?.let { " $it" } ?: "")
@@ -347,7 +349,29 @@ fun AddonDetailsScreen(type: String, id: String, name: String, poster: String?) 
                     }
                 }
                 item {
-                    ActionButton(app.tiviate.ui.tf("Download season %d", season), { downloadSeason(m.videos.filter { it.season == season }) }, tag = "addon_download_season", icon = Icons.Rounded.Download)
+                    val eps = m.videos.filter { it.season == season }
+                    ActionButton(app.tiviate.ui.tf("Download season %d", season), {
+                        scope.launch { providerChoice = eps.firstOrNull()?.let { v -> Addons.streams(graph.http, type, v.id).map { it.addon }.distinct() } ?: emptyList() }
+                    }, tag = "addon_download_season", icon = Icons.Rounded.Download)
+                }
+                providerChoice?.let { names ->
+                    val eps = m.videos.filter { it.season == season }
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(if (names.isEmpty()) t("No sources found for this season.") else t("Pick a source for every episode"),
+                                style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize))
+                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (names.isNotEmpty()) FocusSurface(onClick = { providerChoice = null; downloadSeason(eps, null) }, container = Tokens.Surface, shape = Tokens.PillShape, scale = 1f) {
+                                    Text(t("Any source"), Modifier.padding(horizontal = 14.dp, vertical = 9.dp), style = TextStyle(color = Tokens.Cyan, fontSize = Tokens.CaptionSize, fontWeight = FontWeight.SemiBold))
+                                }
+                                names.forEach { n ->
+                                    FocusSurface(onClick = { providerChoice = null; downloadSeason(eps, n) }, container = Tokens.Surface, shape = Tokens.PillShape, scale = 1f) {
+                                        Text(n, Modifier.padding(horizontal = 14.dp, vertical = 9.dp), style = TextStyle(color = Tokens.Text, fontSize = Tokens.CaptionSize, fontWeight = FontWeight.SemiBold))
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
                 items(m.videos.filter { it.season == season }, key = { it.id }) { v ->
                     val on = v == video
