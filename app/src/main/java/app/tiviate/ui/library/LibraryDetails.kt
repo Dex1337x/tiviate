@@ -136,6 +136,12 @@ private fun startDownload(context: android.content.Context, graph: app.tiviate.A
     android.widget.Toast.makeText(context, tf("Downloading %s. It's in Downloads.", play.title), android.widget.Toast.LENGTH_LONG).show()
 }
 
+/** Downloads several episodes at once (a season, or the whole series), and says how many went in. */
+private fun startDownloads(context: android.content.Context, graph: app.tiviate.AppGraph, plays: List<app.tiviate.data.VodPlay>) {
+    graph.appScope.launch { plays.forEach { app.tiviate.data.record.Recordings.download(context, it) } }
+    android.widget.Toast.makeText(context, tf("Downloading %d episodes. They're in Downloads.", plays.size), android.widget.Toast.LENGTH_LONG).show()
+}
+
 /** A series: backdrop, details, Trailer / My list / Favorite, then its seasons and episodes (with where the viewer stopped). */
 @Composable
 fun SeriesDetailsScreen(playlistId: Long, seriesId: Long) {
@@ -273,6 +279,12 @@ private fun Episodes(
     }
     val list = @Composable { modifier: Modifier ->
         Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (downloads && inSeason.isNotEmpty()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    ActionButton(tf("Download season %d", season), { startDownloads(context, graph, inSeason.map { graph.library.episodePlay(p, s.seriesId, s.name, it, s.cover, 0) }) }, tag = "series_download_season", icon = Icons.Rounded.Download)
+                    ActionButton(t("Download all episodes"), { startDownloads(context, graph, episodes.map { graph.library.episodePlay(p, s.seriesId, s.name, it, s.cover, 0) }) }, tag = "series_download_all", icon = Icons.Rounded.Download)
+                }
+            }
             if (inSeason.size > 30) ActionButton(t("Go to episode"), { asking = true }, tag = "series_goto", icon = Icons.Rounded.Search)
             inSeason.forEachIndexed { i, e ->
                 val prog = byKey[LibraryRepository.episodeKey(e.id)]
