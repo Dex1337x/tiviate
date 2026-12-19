@@ -121,6 +121,7 @@ class StreamRecorder(
         headers: Map<String, String>,
         open: (extension: String) -> OutputStream,
         onProgress: (Long) -> Unit = {},
+        onTotal: (Long) -> Unit = {},
     ): Long = withContext(Dispatchers.IO) {
         val first = get(url, userAgent, headers)
         val source = first.body.source()
@@ -131,16 +132,17 @@ class StreamRecorder(
             val text = first.use { it.body.string() }
             recordHls(url, text, userAgent, headers, Long.MAX_VALUE, open, onProgress) // a film's playlist ends
         } else {
-            downloadPlain(url, first, userAgent, headers, open, onProgress)
+            downloadPlain(url, first, userAgent, headers, open, onProgress, onTotal)
         }
     }
 
     private suspend fun downloadPlain(
         url: String, first: Response, userAgent: String, headers: Map<String, String>,
-        open: (String) -> OutputStream, onProgress: (Long) -> Unit,
+        open: (String) -> OutputStream, onProgress: (Long) -> Unit, onTotal: (Long) -> Unit,
     ): Long {
         val ext = url.substringBefore('?').substringAfterLast('/').substringAfterLast('.', "").lowercase().takeIf { it in FILE_TYPES } ?: "mp4"
         val size = first.body.contentLength() // -1 when the server doesn't say
+        if (size > 0) onTotal(size)
         var out = open(ext)
         var total = 0L
         var response: Response? = first

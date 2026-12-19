@@ -1,5 +1,9 @@
 package app.tiviate.ui.library
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -77,6 +81,20 @@ fun RecordingsScreen(downloadsOnly: Boolean = false) {
                     val size = if (r.bytes > 0) "  ·  " + android.text.format.Formatter.formatShortFileSize(context, r.bytes) else ""
                     Text("${r.channelName}  ·  $time${if (r.url == null) "  ·  " + clock(r.stopMs - r.startMs) else ""}$size", style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize))
                     Text(statusLabel(r), style = TextStyle(color = if (r.status == RecordingStatus.FAILED) Tokens.Danger else Tokens.Cyan, fontSize = Tokens.CaptionSize))
+                    if (r.url != null && r.status == RecordingStatus.RECORDING) {
+                        // Downloads in progress: how far along, when the server said how big the file is.
+                        val fraction = if (r.total > 0) (r.bytes.toFloat() / r.total).coerceIn(0f, 1f) else null
+                        if (fraction != null) {
+                            Box(Modifier.fillMaxWidth().height(6.dp).background(Tokens.Raised, Tokens.SmallShape)) {
+                                Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(Tokens.Cyan, Tokens.SmallShape))
+                            }
+                        }
+                        val fmt = { b: Long -> android.text.format.Formatter.formatShortFileSize(context, b) }
+                        Text(
+                            (if (fraction != null) "${(fraction * 100).toInt()}%  ·  " else "") + fmt(r.bytes) + (if (r.total > 0) " / " + fmt(r.total) else "") + " " + t("downloaded"),
+                            style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize),
+                        )
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         val firstModifier = if (i == 0) Modifier.focusRequester(first) else Modifier
                         when (r.status) {

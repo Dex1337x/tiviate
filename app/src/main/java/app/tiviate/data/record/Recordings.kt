@@ -171,7 +171,10 @@ class RecordingWorker(context: Context, params: WorkerParameters) : CoroutineWor
             bytes = if (download != null && download.startsWith("magnet:")) {
                 app.tiviate.player.TorrentStream.download(download, applicationContext.cacheDir, onProgress, open)
             } else if (download != null) {
-                StreamRecorder(graph.http).download(download, playlist?.userAgent ?: settings.defaultUserAgent ?: HttpClients.defaultUserAgent, emptyMap(), open, onProgress)
+                StreamRecorder(graph.http).download(
+                    download, playlist?.userAgent ?: settings.defaultUserAgent ?: HttpClients.defaultUserAgent, emptyMap(), open, onProgress,
+                    onTotal = { n -> kotlinx.coroutines.runBlocking { dao.setTotal(id, n) } },
+                )
             } else {
                 StreamRecorder(graph.http).record(
                     url = channel!!.streamUrl,

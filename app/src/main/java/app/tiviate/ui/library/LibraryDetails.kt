@@ -1,5 +1,7 @@
 package app.tiviate.ui.library
 
+import androidx.compose.material.icons.rounded.Download
+import androidx.tv.material3.Icon
 import app.tiviate.ui.components.roomForFocus
 import app.tiviate.ui.components.FocusRoom
 import androidx.compose.foundation.background
@@ -277,7 +279,7 @@ private fun Episodes(
                 val at = prog?.takeIf { !it.finished && it.positionMs > 0 }?.positionMs ?: 0
                 // Hold OK (a long press on phones) downloads it, when Settings → Recording allows downloads.
                 val download = if (downloads) { { startDownload(context, graph, graph.library.episodePlay(p, s.seriesId, s.name, e, s.cover, 0)) } } else null
-                EpisodeRow(e, prog, at, (if (i == 0) first else Modifier).focusRequester(requesters[i]).testTag("series_episode_$i"), download) {
+                EpisodeRow(e, prog, at, (if (i == 0) first else Modifier).focusRequester(requesters[i]).testTag("series_episode_$i"), download, download) {
                     nav.push(Screen.VodPlayer(graph.library.episodePlay(p, s.seriesId, s.name, e, s.cover, at)))
                 }
             }
@@ -323,9 +325,10 @@ private fun Episodes(
 
 /** An episode: its picture, number and title, air date, length (or Watched), the start of its description. */
 @Composable
-private fun EpisodeRow(e: XtreamEpisode, prog: WatchProgressEntity?, at: Long, modifier: Modifier, onLongClick: (() -> Unit)?, onClick: () -> Unit) {
+private fun EpisodeRow(e: XtreamEpisode, prog: WatchProgressEntity?, at: Long, modifier: Modifier, onLongClick: (() -> Unit)?, onDownload: (() -> Unit)?, onClick: () -> Unit) {
     val phone = LocalFormFactor.current == FormFactor.PHONE
-    FocusSurface(onClick = onClick, onLongClick = onLongClick, modifier = modifier.fillMaxWidth(), shape = Tokens.SmallShape, scale = 1.02f) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    FocusSurface(onClick = onClick, onLongClick = onLongClick, modifier = modifier.weight(1f), shape = Tokens.SmallShape, scale = 1.02f) {
         Row(Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             e.image?.let {
                 Box(Modifier.width(if (phone) 112.dp else 160.dp).aspectRatio(16f / 9f).background(Tokens.Raised, Tokens.SmallShape)) { RemoteImage(it, Modifier.fillMaxSize()) }
@@ -344,6 +347,12 @@ private fun EpisodeRow(e: XtreamEpisode, prog: WatchProgressEntity?, at: Long, m
                 if (at > 0 && prog != null) ProgressLine((at.toFloat() / prog.durationMs.coerceAtLeast(1)).coerceIn(0f, 1f))
             }
         }
+    }
+    if (onDownload != null) {
+        FocusSurface(onClick = onDownload, container = Tokens.Surface, shape = Tokens.SmallShape, scale = 1f, modifier = Modifier.testTag("episode_download")) {
+            Icon(Icons.Rounded.Download, contentDescription = t("Download"), tint = Tokens.Cyan, modifier = Modifier.padding(14.dp).size(24.dp))
+        }
+    }
     }
 }
 

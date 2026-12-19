@@ -23,6 +23,8 @@ data class RecordingEntity(
     val error: String? = null,
     /** A download's own link; null for a channel's recording. */
     val url: String? = null,
+    /** A download's full size in bytes, when the server says (0 = not known). */
+    val total: Long = 0,
 )
 
 object RecordingStatus {
@@ -41,5 +43,6 @@ interface RecordingDao {
     @Query("SELECT * FROM recording WHERE status IN ('scheduled', 'recording') ORDER BY startMs") fun observeActive(): Flow<List<RecordingEntity>>
     @Query("UPDATE recording SET status = :status, error = :error WHERE id = :id") suspend fun setStatus(id: Long, status: String, error: String? = null)
     @Query("UPDATE recording SET path = :path, bytes = :bytes WHERE id = :id") suspend fun setFile(id: Long, path: String?, bytes: Long)
+    @Query("UPDATE recording SET total = :total WHERE id = :id") suspend fun setTotal(id: Long, total: Long)
     @Query("DELETE FROM recording WHERE id = :id") suspend fun delete(id: Long)
 }
