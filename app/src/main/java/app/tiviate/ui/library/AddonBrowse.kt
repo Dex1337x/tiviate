@@ -267,6 +267,28 @@ fun AddonDetailsScreen(type: String, id: String, name: String, poster: String?) 
         android.widget.Toast.makeText(context, app.tiviate.ui.tf("Downloading %s. It's in Downloads.", title), android.widget.Toast.LENGTH_LONG).show()
     }
 
+    /** Saves every episode of a season: each gets its first source that can be downloaded (direct link, else torrent). */
+    fun downloadSeason(episodes: List<Addons.Video>) {
+        val m = meta ?: return
+        graph.appScope.launch {
+            var queued = 0
+            for (v in episodes) {
+                val found = Addons.streams(graph.http, type, v.id)
+                val s = found.firstOrNull { it.url != null } ?: found.firstOrNull { it.infoHash != null } ?: continue
+                val url = s.url ?: app.tiviate.player.TorrentStream.magnetFor(s.infoHash!!, s.fileIdx, s.trackers)
+                val title = "${m.name} · S${v.season}E${v.episode}" + (v.title.takeIf { it.isNotBlank() }?.let { " $it" } ?: "")
+                app.tiviate.data.record.Recordings.download(context, app.tiviate.data.VodPlay(
+                    playlistId = -2, itemKey = "addon:$type:${v.id}", title = title, poster = m.poster, url = url,
+                    userAgent = s.headers["User-Agent"] ?: s.headers["user-agent"],
+                ))
+                queued++
+            }
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                android.widget.Toast.makeText(context, app.tiviate.ui.tf("Downloading %d episodes. They're in Downloads.", queued), android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     fun play(s: Addons.Stream) {
         val m = meta ?: return
         val title = video?.let { v -> "${m.name} · S${v.season}E${v.episode}" + (v.title.takeIf { it.isNotBlank() }?.let { " $it" } ?: "") } ?: m.name
@@ -323,6 +345,9 @@ fun AddonDetailsScreen(type: String, id: String, name: String, poster: String?) 
                             }
                         }
                     }
+                }
+                item {
+                    ActionButton(app.tiviate.ui.tf("Download season %d", season), { downloadSeason(m.videos.filter { it.season == season }) }, tag = "addon_download_season", icon = Icons.Rounded.Download)
                 }
                 items(m.videos.filter { it.season == season }, key = { it.id }) { v ->
                     val on = v == video
