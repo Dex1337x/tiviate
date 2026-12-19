@@ -99,7 +99,12 @@ object Recordings {
         val r = graph.db.recordings().get(id) ?: return
         WorkManager.getInstance(context).cancelUniqueWork(workName(id))
         r.path?.let { path ->
-            if (path.startsWith("content://")) runCatching { androidx.documentfile.provider.DocumentFile.fromSingleUri(context, android.net.Uri.parse(path))?.delete() }
+            if (path.startsWith("content://")) runCatching {
+                val uri = android.net.Uri.parse(path)
+                // A download in Download/Vivate is a media-store entry; a folder the viewer picked is a document.
+                if (uri.authority == "media") context.contentResolver.delete(uri, null, null)
+                else androidx.documentfile.provider.DocumentFile.fromSingleUri(context, uri)?.delete()
+            }
             else runCatching { File(path).delete() }
         }
         graph.db.recordings().delete(id)
@@ -155,6 +160,18 @@ class RecordingWorker(context: Context, params: WorkerParameters) : CoroutineWor
                         ?.createFile(mime, "${Recordings.fileName(r)}.$ext") ?: error(t("Can't write to the chosen download folder"))
                     stored = doc.uri.toString()
                     applicationContext.contentResolver.openOutputStream(doc.uri)?.buffered(256 * 1024) ?: error(t("Can't write to the chosen download folder"))
+                } else if (download != null && Build.VERSION.SDK_INT >= 29) {
+                    // No folder picked: a download goes straight into the phone's Download/Vivate folder, where other apps find it.
+                    val mime = when (ext.lowercase()) { "mp4", "m4v" -> "video/mp4"; "mkv" -> "video/x-matroska"; "ts" -> "video/mp2t"; else -> "video/*" }
+                    val values = android.content.ContentValues().apply {
+                        put(android.provider.MediaStore.Downloads.DISPLAY_NAME, "${Recordings.fileName(r)}.$ext")
+                        put(android.provider.MediaStore.Downloads.MIME_TYPE, mime)
+                        put(android.provider.MediaStore.Downloads.RELATIVE_PATH, "Download/Vivate")
+                    }
+                    val resolver = applicationContext.contentResolver
+                    val uri = resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: error(t("Can't save to the Downloads folder"))
+                    stored = uri.toString()
+                    resolver.openOutputStream(uri)?.buffered(256 * 1024) ?: error(t("Can't save to the Downloads folder"))
                 } else {
                     File(dir, "${Recordings.fileName(r)}.$ext").also { file = it; stored = it.path }.outputStream().buffered(256 * 1024)
                 }
