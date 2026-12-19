@@ -54,7 +54,9 @@ fun RecordingsScreen(downloadsOnly: Boolean = false) {
 
     fun play(r: RecordingEntity) {
         val path = r.path ?: return
-        nav.push(Screen.VodPlayer(VodPlay(r.playlistId, "recording:${r.id}", "${r.title} · ${r.channelName}", null, File(path).toURI().toString())))
+        // A folder the viewer picked gives a content:// address; the phone's own files are plain paths.
+        val url = if (path.startsWith("content://")) path else File(path).toURI().toString()
+        nav.push(Screen.VodPlayer(VodPlay(r.playlistId, "recording:${r.id}", "${r.title} · ${r.channelName}", null, url)))
     }
 
     Column(Modifier.fillMaxSize().padding(Tokens.SafeMargin).testTag("recordings_screen"), verticalArrangement = Arrangement.spacedBy(14.dp)) {

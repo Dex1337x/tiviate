@@ -98,7 +98,10 @@ object Recordings {
         val graph = (context.applicationContext as TiviateApp).graph
         val r = graph.db.recordings().get(id) ?: return
         WorkManager.getInstance(context).cancelUniqueWork(workName(id))
-        r.path?.let { runCatching { File(it).delete() } }
+        r.path?.let { path ->
+            if (path.startsWith("content://")) runCatching { androidx.documentfile.provider.DocumentFile.fromSingleUri(context, android.net.Uri.parse(path))?.delete() }
+            else runCatching { File(path).delete() }
+        }
         graph.db.recordings().delete(id)
     }
 
@@ -138,14 +141,31 @@ class RecordingWorker(context: Context, params: WorkerParameters) : CoroutineWor
         dao.setStatus(id, RecordingStatus.RECORDING)
         val dir = Recordings.folder(applicationContext, settings.recordingFolder)
         var file: File? = null
+        var stored: String? = null // what the recording's row points to: a file path, or a content:// address
         var bytes = 0L
         var lastSaved = 0L
         try {
-            val open = { ext: String -> File(dir, "${Recordings.fileName(r)}.$ext").also { file = it }.outputStream().buffered(256 * 1024) }
+            val folderUri = if (download != null) settings.downloadFolder else null
+            val open = { ext: String ->
+                if (folderUri != null) {
+                    // A folder the viewer picked: the file lands there, where any app can open it.
+                    val mime = when (ext.lowercase()) { "mp4", "m4v" -> "video/mp4"; "mkv" -> "video/x-matroska"; "ts" -> "video/mp2t"; else -> "video/*" }
+                    val doc = androidx.documentfile.provider.DocumentFile.fromTreeUri(applicationContext, android.net.Uri.parse(folderUri))
+                        ?.createFile(mime, "${Recordings.fileName(r)}.$ext") ?: error(t("Can't write to the chosen download folder"))
+                    stored = doc.uri.toString()
+                    applicationContext.contentResolver.openOutputStream(doc.uri)?.buffered(256 * 1024) ?: error(t("Can't write to the chosen download folder"))
+                } else {
+                    File(dir, "${Recordings.fileName(r)}.$ext").also { file = it; stored = it.path }.outputStream().buffered(256 * 1024)
+                }
+            }
             val onProgress = { total: Long ->
                 bytes = total
                 val now = System.currentTimeMillis()
-                if (now - lastSaved > 5_000) { lastSaved = now; kotlinx.coroutines.runBlocking { dao.setFile(id, file?.path, total) } }
+                if (now - lastSaved > 1_000) {
+                    lastSaved = now
+                    kotlinx.coroutines.runBlocking { dao.setFile(id, stored, total) }
+                    if (download != null) showProgress(r, total)
+                }
             }
             bytes = if (download != null) {
                 StreamRecorder(graph.http).download(download, playlist?.userAgent ?: settings.defaultUserAgent ?: HttpClients.defaultUserAgent, emptyMap(), open, onProgress)
@@ -159,20 +179,35 @@ class RecordingWorker(context: Context, params: WorkerParameters) : CoroutineWor
                     onProgress = onProgress,
                 )
             }
-            dao.setFile(id, file?.path, bytes)
+            dao.setFile(id, stored, bytes)
             dao.setStatus(id, if (bytes > 0) RecordingStatus.DONE else RecordingStatus.FAILED, if (bytes > 0) null else t("Nothing was received from the channel"))
         } catch (e: CancellationException) {
             // Stopped by the viewer: what was recorded stays (a download stopped halfway isn't done).
             withContext(NonCancellable) {
-                dao.setFile(id, file?.path, bytes)
+                dao.setFile(id, stored, bytes)
                 dao.setStatus(id, if (bytes > 0 && download == null) RecordingStatus.DONE else RecordingStatus.CANCELLED)
             }
             throw e
         } catch (e: Exception) {
-            dao.setFile(id, file?.path, bytes)
+            dao.setFile(id, stored, bytes)
             dao.setStatus(id, if (bytes > 0 && download == null) RecordingStatus.DONE else RecordingStatus.FAILED, e.message ?: t("Recording failed"))
         }
         return Result.success()
+    }
+
+    /** Shows how much of a download has arrived, in the same notification that keeps it running. */
+    private fun showProgress(r: RecordingEntity, bytes: Long) {
+        val manager = applicationContext.getSystemService(NotificationManager::class.java) ?: return
+        val size = android.text.format.Formatter.formatShortFileSize(applicationContext, bytes)
+        val note = NotificationCompat.Builder(applicationContext, CHANNEL)
+            .setSmallIcon(R.mipmap.ic_launcher_foreground)
+            .setContentTitle(tf("Downloading %s", r.title))
+            .setContentText("$size ${t("downloaded")}")
+            .setProgress(0, 0, true)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .build()
+        manager.notify(40_000 + (r.id % 10_000).toInt(), note)
     }
 
     private fun foregroundInfo(r: RecordingEntity): ForegroundInfo {

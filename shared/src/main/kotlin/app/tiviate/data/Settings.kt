@@ -312,6 +312,8 @@ data class AppSettings(
     val reminders: Set<String> = emptySet(),
     /** Where recordings go (a folder from [app.tiviate.data.record.Recordings.folders]); null = the device. */
     val recordingFolder: String? = null,
+    /** Where downloads are saved: a folder the viewer picked (a content:// tree), or null for the app's Movies folder. */
+    val downloadFolder: String? = null,
     val lastUpdateCheck: Long = 0,
     /** The version the viewer said "Later" to (not offered again; a newer one is). */
     val skippedUpdate: String? = null,
@@ -594,6 +596,7 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
             p[LOCK_SETTINGS] = next.lockSettings
             p[REMINDERS] = next.reminders
             p.setOrRemove(RECORDING_FOLDER, next.recordingFolder)
+            p.setOrRemove(DOWNLOAD_FOLDER, next.downloadFolder)
             p[LAST_UPDATE_CHECK] = next.lastUpdateCheck
             p.setOrRemove(SKIPPED_UPDATE, next.skippedUpdate)
             p[AUDIO_OFFSET] = next.audioOffsetMs
@@ -773,6 +776,7 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
         lockSettings = p[LOCK_SETTINGS] ?: false,
         reminders = p[REMINDERS] ?: emptySet(),
         recordingFolder = p[RECORDING_FOLDER],
+        downloadFolder = p[DOWNLOAD_FOLDER],
         lastUpdateCheck = p[LAST_UPDATE_CHECK] ?: 0L,
         skippedUpdate = p[SKIPPED_UPDATE],
         audioOffsetMs = p[AUDIO_OFFSET] ?: 0,
@@ -953,6 +957,7 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
         private val LOCK_SETTINGS = booleanPreferencesKey("lock_settings")
         private val REMINDERS = stringSetPreferencesKey("reminders")
         private val RECORDING_FOLDER = stringPreferencesKey("recording_folder")
+        private val DOWNLOAD_FOLDER = stringPreferencesKey("download_folder")
         private val LAST_UPDATE_CHECK = longPreferencesKey("last_update_check")
         private val SKIPPED_UPDATE = stringPreferencesKey("skipped_update")
         private val AUDIO_OFFSET = intPreferencesKey("audio_offset_ms")

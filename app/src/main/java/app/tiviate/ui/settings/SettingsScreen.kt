@@ -716,6 +716,21 @@ private fun RecordingSection() {
         Caption(t("Guides are often a few minutes off: a programme recorded from the TV guide starts this much earlier and ends this much later."))
         ToggleRow(t("Download films and episodes"), settings.downloads, { scope.launch { graph.settings.update { it.copy(downloads = !it.downloads) } } }, tag = "setting_downloads")
         Caption(t("A Download button on films, and hold OK on an episode. Downloads are kept, played and deleted with the recordings; while one downloads it uses one of your provider's connections."))
+        val downloadPicker = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { uri ->
+            if (uri != null) {
+                runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+                scope.launch { graph.settings.update { it.copy(downloadFolder = uri.toString()) } }
+            }
+        }
+        ValueRow(
+            t("Save downloads to"),
+            if (settings.downloadFolder == null) t("This device (app folder)") else t("A folder you chose"),
+            "setting_download_folder",
+        ) {
+            runCatching { downloadPicker.launch(null) }
+        }
+        Caption(t("Pick a folder and downloads are saved there, so other apps can open them. Downloads keep going when the app is closed."))
+        if (settings.downloadFolder != null) ActionButton(t("Use this device's app folder"), { scope.launch { graph.settings.update { it.copy(downloadFolder = null) } } }, tag = "setting_download_folder_off")
         ActionButton(t("Open recordings"), { nav.push(Screen.Recordings) }, tag = "setting_open_recordings")
         ActionButton(t("Open downloads"), { nav.push(Screen.Downloads) }, tag = "setting_open_downloads")
     }
