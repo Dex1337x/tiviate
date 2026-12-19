@@ -66,6 +66,8 @@ object Addons {
         val trackers: List<String>,
         val headers: Map<String, String>,
         val external: String?,
+        /** The file's size in bytes, when the addon says so (behaviorHints.videoSize, or "1.4 GB" in its text). */
+        val sizeBytes: Long? = null,
     ) {
         val p2p get() = url == null && infoHash != null
     }
@@ -250,7 +252,16 @@ object Addons {
         hints?.optJSONObject("proxyHeaders")?.optJSONObject("request")?.let { h -> h.keys().forEach { k -> headers[k] = h.getString(k) } }
         val trackers = s.optJSONArray("sources").strings().filter { it.startsWith("tracker:") }.map { it.removePrefix("tracker:") }
         val title = listOf(s.optString("name"), s.optString("title"), s.optString("description")).filter { it.isNotBlank() }.joinToString("\n")
-        return Stream(addon, title.ifBlank { addon }, url, hash, if (s.has("fileIdx")) s.optInt("fileIdx") else null, trackers, headers, external)
+        val size = hints?.optLong("videoSize")?.takeIf { it > 0 } ?: sizeFromText(title)
+        return Stream(addon, title.ifBlank { addon }, url, hash, if (s.has("fileIdx")) s.optInt("fileIdx") else null, trackers, headers, external, size)
+    }
+
+    /** "💾 1.4 GB" (or MB) in an addon's text, as bytes. */
+    private fun sizeFromText(text: String): Long? {
+        val m = Regex("""(\d+(?:[.,]\d+)?)\s*(GB|GiB|MB|MiB)""", RegexOption.IGNORE_CASE).find(text) ?: return null
+        val n = m.groupValues[1].replace(',', '.').toDoubleOrNull() ?: return null
+        val unit = if (m.groupValues[2].startsWith("G", ignoreCase = true)) 1024.0 * 1024 * 1024 else 1024.0 * 1024
+        return (n * unit).toLong()
     }
 
     private fun meta(o: JSONObject, fallbackType: String): Meta? {

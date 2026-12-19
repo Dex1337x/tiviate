@@ -350,6 +350,7 @@ fun AddonDetailsScreen(type: String, id: String, name: String, poster: String?) 
 
 @Composable
 private fun SourceList(streams: List<Addons.Stream>?, status: String?, onPlay: (Addons.Stream) -> Unit, onDownload: (Addons.Stream) -> Unit) {
+    val context = LocalContext.current
     Column(Modifier.fillMaxWidth().padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(t("Sources"), style = TextStyle(color = Tokens.Cyan, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold))
         status?.let { Text(it, style = TextStyle(color = Tokens.Text, fontSize = Tokens.CaptionSize)) }
@@ -374,7 +375,11 @@ private fun SourceList(streams: List<Addons.Stream>?, status: String?, onPlay: (
                     }
                     // Beside each source: saves it to Downloads (the icon is its own focus stop, so a TV remote reaches it).
                     FocusSurface(onClick = { onDownload(s) }, container = Tokens.Surface, shape = Tokens.SmallShape, scale = 1f, modifier = Modifier.testTag("source_download")) {
-                        Icon(Icons.Rounded.Download, contentDescription = t("Download"), tint = Tokens.Cyan, modifier = Modifier.padding(12.dp).size(24.dp))
+                        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Icon(Icons.Rounded.Download, contentDescription = t("Download"), tint = Tokens.Cyan, modifier = Modifier.size(24.dp))
+                            Text(s.sizeBytes?.let { android.text.format.Formatter.formatShortFileSize(context, it) } ?: "—",
+                                style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize))
+                        }
                     }
                 }
             }
