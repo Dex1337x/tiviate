@@ -167,7 +167,9 @@ class RecordingWorker(context: Context, params: WorkerParameters) : CoroutineWor
                     if (download != null) showProgress(r, total)
                 }
             }
-            bytes = if (download != null) {
+            bytes = if (download != null && download.startsWith("magnet:")) {
+                app.tiviate.player.TorrentStream.download(download, applicationContext.cacheDir, onProgress, open)
+            } else if (download != null) {
                 StreamRecorder(graph.http).download(download, playlist?.userAgent ?: settings.defaultUserAgent ?: HttpClients.defaultUserAgent, emptyMap(), open, onProgress)
             } else {
                 StreamRecorder(graph.http).record(

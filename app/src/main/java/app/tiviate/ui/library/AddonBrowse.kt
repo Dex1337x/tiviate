@@ -254,9 +254,9 @@ fun AddonDetailsScreen(type: String, id: String, name: String, poster: String?) 
     fun download(s: Addons.Stream) {
         val m = meta ?: return
         val title = video?.let { v -> "${m.name} · S${v.season}E${v.episode}" + (v.title.takeIf { it.isNotBlank() }?.let { " $it" } ?: "") } ?: m.name
-        val url = s.url
+        val url = s.url ?: s.infoHash?.let { app.tiviate.player.TorrentStream.magnetFor(it, s.fileIdx, s.trackers) }
         if (url == null) {
-            status = t("Only direct links can be downloaded. This source is peer-to-peer.")
+            status = t("This source has no stream to download.")
             return
         }
         val play = app.tiviate.data.VodPlay(
@@ -374,7 +374,7 @@ private fun SourceList(streams: List<Addons.Stream>?, status: String?, onPlay: (
                     }
                     // Beside each source: saves it to Downloads (the icon is its own focus stop, so a TV remote reaches it).
                     FocusSurface(onClick = { onDownload(s) }, container = Tokens.Surface, shape = Tokens.SmallShape, scale = 1f, modifier = Modifier.testTag("source_download")) {
-                        Icon(Icons.Rounded.Download, contentDescription = t("Download"), tint = if (s.p2p) Tokens.TextSecondary else Tokens.Cyan, modifier = Modifier.padding(12.dp).size(24.dp))
+                        Icon(Icons.Rounded.Download, contentDescription = t("Download"), tint = Tokens.Cyan, modifier = Modifier.padding(12.dp).size(24.dp))
                     }
                 }
             }

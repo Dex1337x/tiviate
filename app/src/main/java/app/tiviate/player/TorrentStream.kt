@@ -2,12 +2,14 @@ package app.tiviate.player
 
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.libtorrent4j.Priority
 import org.libtorrent4j.SessionManager
 import org.libtorrent4j.TorrentFlags
 import org.libtorrent4j.TorrentHandle
 import org.libtorrent4j.TorrentInfo
+import java.io.OutputStream
 import java.io.File
 import java.io.RandomAccessFile
 import java.net.InetAddress
@@ -93,6 +95,46 @@ object TorrentStream {
             }
         }
         "http://127.0.0.1:${sock.localPort}/" + java.net.URLEncoder.encode(name, "UTF-8").replace("+", "%20")
+    }
+
+    /** A magnet link for one file of a source. Kept as a download's address, with the file index riding along. */
+    fun magnetFor(infoHash: String, fileIdx: Int?, trackers: List<String>): String =
+        "magnet:?xt=urn:btih:$infoHash" + (trackers + TRACKERS).distinct().joinToString("") { "&tr=" + java.net.URLEncoder.encode(it, "UTF-8") } +
+            (fileIdx?.let { "&vivateidx=$it" } ?: "")
+
+    /**
+     * Saves one file of a torrent (from [magnetFor]) through [open], with its own torrent so playing another source
+     * doesn't stop it. Runs until the file is complete or the worker is cancelled; the temporary data is removed after.
+     */
+    suspend fun download(magnet: String, cacheRoot: File, onProgress: (Long) -> Unit, open: (String) -> OutputStream): Long = withContext(Dispatchers.IO) {
+        val s = session()
+        val wanted = Regex("[?&]vivateidx=(\\d+)").find(magnet)?.groupValues?.get(1)?.toIntOrNull()
+        val hash = Regex("btih:([0-9a-fA-F]+)").find(magnet)?.groupValues?.get(1) ?: error("Not a torrent link")
+        val cache = File(cacheRoot, "p2p-dl-${hash.take(16)}-${System.currentTimeMillis()}").apply { mkdirs() }
+        var added: TorrentHandle? = null
+        try {
+            val data = s.fetchMagnet(magnet, 60, cache) ?: error("No one is sharing this source right now")
+            val ti = TorrentInfo(data)
+            val files = ti.files()
+            val idx = wanted?.takeIf { it in 0 until files.numFiles() } ?: (0 until files.numFiles()).maxBy { files.fileSize(it) }
+            val priorities = Array(files.numFiles()) { if (it == idx) Priority.DEFAULT else Priority.IGNORE }
+            s.download(ti, cache, null, priorities, null, TorrentFlags.SEQUENTIAL_DOWNLOAD)
+            val h = s.find(ti.infoHash()) ?: error("The torrent didn't start")
+            added = h
+            val size = files.fileSize(idx)
+            while (h.status().progress() < 1f) {
+                onProgress((h.status().progress() * size).toLong())
+                delay(2_000)
+            }
+            onProgress(size)
+            val src = File(cache, files.filePath(idx))
+            val ext = files.fileName(idx).substringAfterLast('.', "mp4")
+            open(ext).use { out -> src.inputStream().use { it.copyTo(out, 256 * 1024) } }
+            size
+        } finally {
+            added?.let { runCatching { s.remove(it) } }
+            runCatching { cache.deleteRecursively() }
+        }
     }
 
     /** Download state for the screen: (percent of the file, download speed in kB/s, peers). */
