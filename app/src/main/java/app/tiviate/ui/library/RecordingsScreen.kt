@@ -61,7 +61,7 @@ fun RecordingsScreen(downloadsOnly: Boolean = false) {
     val context = LocalContext.current
     val all by remember { graph.db.recordings().observeAll() }.collectAsStateWithLifecycle(emptyList())
     // Downloads (films and episodes saved to the phone) and TV guide recordings are two separate lists.
-    val recordings = all.filter { (it.url != null) == downloadsOnly }
+    val recordings = all.filter { (it.url != null) == downloadsOnly }.map { withEpisodeInfo(it) }
     // Downloaded episodes group by show (cover, count, size); films stay as rows. A show opens to its episodes.
     val shows = if (downloadsOnly) recordings.filter { it.season != null }.groupBy { it.channelName }.toList() else emptyList()
     var openedShow by rememberSaveable { mutableStateOf<String?>(null) }
@@ -152,6 +152,13 @@ fun RecordingsScreen(downloadsOnly: Boolean = false) {
             }
         }
     }
+}
+
+/** Downloads saved before season and episode were kept: read them back from the title ("Show · S1 E2 · Title"). */
+private fun withEpisodeInfo(r: RecordingEntity): RecordingEntity {
+    if (r.season != null) return r
+    val m = Regex("""^(.+?) · S(\d+) E(\d+) · """).find(r.title) ?: return r
+    return r.copy(channelName = m.groupValues[1], season = m.groupValues[2].toInt(), episode = m.groupValues[3].toInt())
 }
 
 @Composable
