@@ -145,7 +145,8 @@ class RecordingWorker(context: Context, params: WorkerParameters) : CoroutineWor
         var bytes = 0L
         var lastSaved = 0L
         try {
-            val folderUri = if (download != null) settings.downloadFolder else null
+            // A folder the viewer picked (for downloads or recordings) is written through the document API.
+            val folderUri = if (download != null) settings.downloadFolder else settings.recordingFolder?.takeIf { it.startsWith("content://") }
             val open = { ext: String ->
                 if (folderUri != null) {
                     // A folder the viewer picked: the file lands there, where any app can open it.

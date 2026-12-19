@@ -696,17 +696,26 @@ private fun RecordingSection() {
         ToggleRow(t("Allow recording"), settings.recordingAllowed, { scope.launch { graph.settings.update { it.copy(recordingAllowed = !it.recordingAllowed) } } }, tag = "setting_recording_allowed")
         Caption(t("Off: Record disappears from the player options and the TV guide, so nobody fills the storage by mistake. Recordings already made or booked stay."))
         val free = android.text.format.Formatter.formatShortFileSize(context, app.tiviate.data.record.Recordings.freeBytes(current))
+        val chosenRecordings = settings.recordingFolder?.startsWith("content://") == true
+        val recordingPicker = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { uri ->
+            if (uri != null) {
+                runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+                scope.launch { graph.settings.update { it.copy(recordingFolder = uri.toString()) } }
+            }
+        }
         ValueRow(
             t("Save recordings to"),
-            (if (index == 0) t("This device") else t("USB drive or memory card")) + "  ·  " + tf("%s free", free),
+            if (chosenRecordings) t("A folder you chose") else (if (index == 0) t("This device") else t("USB drive or memory card")) + "  ·  " + tf("%s free", free),
             "setting_recording_folder",
         ) {
-            if (folders.size > 1) {
+            if (folders.size > 1 && !chosenRecordings) {
                 val next = folders[(index + 1) % folders.size]
                 scope.launch { graph.settings.update { it.copy(recordingFolder = next.path) } }
             }
         }
-        if (folders.size == 1) Caption(t("Plug in a USB drive to record onto it."))
+        ActionButton(t("Choose a folder for recordings"), { runCatching { recordingPicker.launch(null) } }, tag = "setting_recording_folder_pick")
+        if (chosenRecordings) ActionButton(t("Use the device or USB folder"), { scope.launch { graph.settings.update { it.copy(recordingFolder = null) } } }, tag = "setting_recording_folder_off")
+        if (folders.size == 1 && !chosenRecordings) Caption(t("Plug in a USB drive to record onto it."))
         ValueRow(t("Start recordings early"), tf("%d min", settings.recordEarlyMin), "setting_record_early") {
             scope.launch { graph.settings.update { it.copy(recordEarlyMin = listOf(0, 1, 2, 5, 10, 15).after(it.recordEarlyMin)) } }
         }
