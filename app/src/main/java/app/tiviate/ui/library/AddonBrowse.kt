@@ -12,6 +12,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.collectAsState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Download
+import androidx.tv.material3.Icon
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -247,6 +250,23 @@ fun AddonDetailsScreen(type: String, id: String, name: String, poster: String?) 
         }
     }
 
+    /** Saves a direct link to Downloads (the same list as films and episodes saved from the library). */
+    fun download(s: Addons.Stream) {
+        val m = meta ?: return
+        val title = video?.let { v -> "${m.name} · S${v.season}E${v.episode}" + (v.title.takeIf { it.isNotBlank() }?.let { " $it" } ?: "") } ?: m.name
+        val url = s.url
+        if (url == null) {
+            status = t("Only direct links can be downloaded. This source is peer-to-peer.")
+            return
+        }
+        val play = app.tiviate.data.VodPlay(
+            playlistId = -2, itemKey = "addon:$type:${streamId ?: id}", title = title, poster = m.poster, url = url,
+            userAgent = s.headers["User-Agent"] ?: s.headers["user-agent"],
+        )
+        graph.appScope.launch { app.tiviate.data.record.Recordings.download(context, play) }
+        android.widget.Toast.makeText(context, app.tiviate.ui.tf("Downloading %s. It's in Downloads.", title), android.widget.Toast.LENGTH_LONG).show()
+    }
+
     fun play(s: Addons.Stream) {
         val m = meta ?: return
         val title = video?.let { v -> "${m.name} · S${v.season}E${v.episode}" + (v.title.takeIf { it.isNotBlank() }?.let { " $it" } ?: "") } ?: m.name
@@ -318,18 +338,18 @@ fun AddonDetailsScreen(type: String, id: String, name: String, poster: String?) 
                             }
                         }
                     }
-                    if (on) SourceList(streams, status, ::play)
+                    if (on) SourceList(streams, status, ::play, ::download)
                     }
                 }
             } else if (type != "series") {
-                item { SourceList(streams, status, ::play) }
+                item { SourceList(streams, status, ::play, ::download) }
             }
         }
     }
 }
 
 @Composable
-private fun SourceList(streams: List<Addons.Stream>?, status: String?, onPlay: (Addons.Stream) -> Unit) {
+private fun SourceList(streams: List<Addons.Stream>?, status: String?, onPlay: (Addons.Stream) -> Unit, onDownload: (Addons.Stream) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(t("Sources"), style = TextStyle(color = Tokens.Cyan, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold))
         status?.let { Text(it, style = TextStyle(color = Tokens.Text, fontSize = Tokens.CaptionSize)) }
@@ -345,10 +365,16 @@ private fun SourceList(streams: List<Addons.Stream>?, status: String?, onPlay: (
                 val q = when { "2160" in t || "4k" in t || "uhd" in t -> 4; "1080" in t -> 3; "720" in t -> 2; "480" in t || "sd" in t -> 1; else -> 0 }
                 q * 2 + if (s.p2p) 0 else 1
             }.forEach { s ->
-                FocusSurface(onClick = { onPlay(s) }, modifier = Modifier.fillMaxWidth(), container = Tokens.Surface, shape = Tokens.SmallShape, scale = 1f) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text((if (s.p2p) "P2P · " else "") + s.addon, style = TextStyle(color = Tokens.Cyan, fontSize = Tokens.CaptionSize, fontWeight = FontWeight.SemiBold))
-                        Text(s.title, maxLines = 3, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Tokens.Text, fontSize = Tokens.CaptionSize))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    FocusSurface(onClick = { onPlay(s) }, modifier = Modifier.weight(1f), container = Tokens.Surface, shape = Tokens.SmallShape, scale = 1f) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text((if (s.p2p) "P2P · " else "") + s.addon, style = TextStyle(color = Tokens.Cyan, fontSize = Tokens.CaptionSize, fontWeight = FontWeight.SemiBold))
+                            Text(s.title, maxLines = 3, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Tokens.Text, fontSize = Tokens.CaptionSize))
+                        }
+                    }
+                    // Beside each source: saves it to Downloads (the icon is its own focus stop, so a TV remote reaches it).
+                    FocusSurface(onClick = { onDownload(s) }, container = Tokens.Surface, shape = Tokens.SmallShape, scale = 1f, modifier = Modifier.testTag("source_download")) {
+                        Icon(Icons.Rounded.Download, contentDescription = t("Download"), tint = if (s.p2p) Tokens.TextSecondary else Tokens.Cyan, modifier = Modifier.padding(12.dp).size(24.dp))
                     }
                 }
             }
