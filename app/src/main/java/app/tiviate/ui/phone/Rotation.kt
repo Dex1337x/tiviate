@@ -20,7 +20,8 @@ object Rotation {
         release()
         buttonFullscreen = on
         activity.requestedOrientation =
-            if (on) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            // Leaving fullscreen hands the screen back to the system (UNSPECIFIED): a portrait lock here stopped the phone turning until the app restarted.
+            if (on) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         // With auto-rotate off the viewer turns the screen only with this button, so keep the choice.
         val autoRotate = Settings.System.getInt(activity.contentResolver, Settings.System.ACCELEROMETER_ROTATION, 0) == 1
         if (!autoRotate) return
